@@ -39,9 +39,9 @@ spec:
       expression: "oldObject.spec.template.spec"
   validations:
     - expression: >-
-        variables.pod.containers.all(c, c.image.startsWith('registry.jithendar.com/jithendar/')) &&
-        (!has(variables.pod.initContainers) || variables.pod.initContainers.all(c, c.image.startsWith('registry.jithendar.com/jithendar/')))
-      message: "CI may only roll out images from registry.jithendar.com/jithendar/"
+        variables.pod.containers.all(c, c.image.startsWith('ghcr.io/mrjithendar/')) &&
+        (!has(variables.pod.initContainers) || variables.pod.initContainers.all(c, c.image.startsWith('ghcr.io/mrjithendar/')))
+      message: "CI may only roll out images from ghcr.io/mrjithendar/"
     - expression: >-
         size(variables.pod.containers) == size(variables.oldPod.containers) &&
         variables.pod.containers.all(c, variables.oldPod.containers.exists(o, o.name == c.name &&

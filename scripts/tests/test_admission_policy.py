@@ -143,10 +143,10 @@ class AdmissionPolicies(unittest.TestCase):
 
     def test_images_come_from_this_projects_registry(self) -> None:
         rule = next(e for e in self.expressions if "c.image.startsWith(" in e)
-        self.assertEqual(set(re.findall(r"c\.image\.startsWith\('([^']+)'\)", rule)), {"registry.jithendar.com/jithendar/"})
+        self.assertEqual(set(re.findall(r"c\.image\.startsWith\('([^']+)'\)", rule)), {"ghcr.io/mrjithendar/"})
         for name, spec in pod_specs(deployer_deployments()).items():
             for container in [*spec.get("containers", []), *(spec.get("initContainers") or [])]:
-                self.assertTrue(container["image"].startswith("registry.jithendar.com/jithendar/"), f"{name}/{container['name']}: {container['image']}")
+                self.assertTrue(container["image"].startswith("ghcr.io/mrjithendar/"), f"{name}/{container['name']}: {container['image']}")
 
 
 if __name__ == "__main__":

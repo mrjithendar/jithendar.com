@@ -1,5 +1,6 @@
-# Site: Deployment, Service, PodDisruptionBudget, NetworkPolicy (needs Secrets jithendar-com-env, harbor-pull and
-# postgres-db-credentials; the last is written by Terraform in the miniKube repo)
+# Site: Deployment, Service, PodDisruptionBudget, NetworkPolicy (needs Secrets jithendar-com-env and
+# postgres-db-credentials; the last is written by Terraform in the miniKube repo). The images are public on
+# ghcr.io/mrjithendar: no pull secret.
 # Since moks-cms D-105 (2026-11-26) the SEO agent is part of moks-cms: one image, moks-cms:latest, and every pod of this
 # Deployment runs it as two containers, `web` (the site, the image's default command) and `seo-agent` (workingDir /srv,
 # `python -m app.main`; its ConfigMap, Secrets, Services and NetworkPolicy stay in seo-agent-40-seo-agent.yaml). So
@@ -39,7 +40,7 @@ spec:
       # practice-catalog:latest (its CI restarts this Deployment when the catalog changes). moks-cms seeds new and
       # changed problems from PRACTICE_CATALOG_PATH when it starts.
       - name: practice-catalog
-        image: registry.jithendar.com/jithendar/practice-catalog:latest
+        image: ghcr.io/mrjithendar/practice-catalog:latest
         imagePullPolicy: Always
         command: ["sh", "-c", "cp -R /catalog/. /mnt/practice/"]
         resources:
@@ -163,7 +164,7 @@ spec:
         - configMapRef:
             name: jithendar-com-public
             optional: true
-        image: registry.jithendar.com/jithendar/moks-cms:latest
+        image: ghcr.io/mrjithendar/moks-cms:latest
         imagePullPolicy: Always
         lifecycle:
           preStop:
@@ -254,7 +255,7 @@ spec:
       # takes the site out of the Service; liveness restarts the agent alone. Its environment is the former seo-agent
       # Deployment's (seo-agent-40-seo-agent.yaml: ConfigMap seo-agent-config, Secrets seo-agent-env, seo-agent-rag).
       - name: seo-agent
-        image: registry.jithendar.com/jithendar/moks-cms:latest
+        image: ghcr.io/mrjithendar/moks-cms:latest
         imagePullPolicy: Always
         workingDir: /srv
         command: ["python", "-m", "app.main"]
@@ -341,8 +342,6 @@ spec:
           name: agent-tmp
       dnsPolicy: ClusterFirst
       enableServiceLinks: false
-      imagePullSecrets:
-      - name: harbor-pull
       restartPolicy: Always
       schedulerName: default-scheduler
       securityContext:

@@ -24,7 +24,7 @@ name: deploy to kubernetes
 # overwritten). A failure there fails that stage and changes nothing; the deployment itself stays done. It needs
 # secret JITHENDAR_CREWAI_KEY.
 # Rollback: moks-cms also pushes pr-<number>; `kubectl -n jithendar set image deployment/jithendar-com
-# web=registry.jithendar.com/jithendar/moks-cms:pr-<n> seo-agent=registry.jithendar.com/jithendar/moks-cms:pr-<n>`
+# web=ghcr.io/mrjithendar/moks-cms:pr-<n> seo-agent=ghcr.io/mrjithendar/moks-cms:pr-<n>`
 # runs an earlier release until the next deploy.
 #
 # What CI applies, all in namespace jithendar:

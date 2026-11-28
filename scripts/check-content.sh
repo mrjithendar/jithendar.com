@@ -8,10 +8,10 @@
 #
 #   scripts/check-content.sh [<moks-cms image>]     (default: the image in kubernetes/30-jithendar-com.yaml)
 #
-# Needs Docker and a login to registry.jithendar.com. CI runs it in check.yml (pull requests) and content.yml.
+# Needs Docker; the image is public on ghcr.io, so no login. CI runs it in check.yml (pull requests) and content.yml.
 set -euo pipefail
 root="$(cd "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-IMAGE="${1:-$(sed -n 's/^ *image: \(registry\.jithendar\.com\/jithendar\/moks-cms:[^ ]*\)$/\1/p' "$root/kubernetes/30-jithendar-com.yaml" | head -1)}"
+IMAGE="${1:-$(sed -n 's/^ *image: \(ghcr\.io\/mrjithendar\/moks-cms:[^ ]*\)$/\1/p' "$root/kubernetes/30-jithendar-com.yaml" | head -1)}"
 [[ -n "$IMAGE" ]] || { echo "No moks-cms image in kubernetes/30-jithendar-com.yaml" >&2; exit 1; }
 name="content-check-${GITHUB_RUN_ID:-local}-$$"
 site="$(mktemp -d)"
