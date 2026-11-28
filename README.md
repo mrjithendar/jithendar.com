@@ -87,17 +87,18 @@ with checksums. No secrets: providers say where their key is, never the key.
 
 ## The LLM gateway (LiteLLM)
 
-Every text model call of the site goes through LiteLLM in namespace `rag` (moks-cms D-109, moks-cms
-`docs/LLM_GATEWAY.md`): the SEO agent's flows and crews, Ask the Blog, the web app's drafts and enrichment, and the
-Python practice tutor. LiteLLM chooses the model behind each alias and holds the budgets, at https://jithendar.com/llm/ui
-(a team `jithendar.com` and one key per caller).
+Every model call of the site goes through LiteLLM in namespace `rag`, the only LLM gateway (moks-cms D-110, moks-cms
+`docs/LLM_GATEWAY.md`): the SEO agent's flows and crews, Ask the Blog, the web app's drafts, enrichment and AI
+visibility, and the Python practice tutor. LiteLLM chooses the model behind each alias, holds the provider keys and the
+budgets, at https://jithendar.com/llm/ui (a team `jithendar.com` and one key per caller). Its aliases are added by hand
+in that UI (moks-rag README lists the names); `SEO_CREW_MODELS` in `kubernetes/seo-agent-40-seo-agent.yaml` names them.
 
 - `kubernetes/30-jithendar-com.yaml` sets `LITELLM_BASE_URL` on both containers and allows egress to `rag/litellm:4000`.
 - The keys are not in Git. moks-rag `scripts/issue-litellm-keys.sh` writes them into `jithendar-com-env`
   (`LITELLM_API_KEY`, `LITELLM_PRACTICE_API_KEY`) and `seo-agent-env` (`LITELLM_API_KEY`, `LITELLM_ASK_API_KEY`).
   Then run `kubectl -n jithendar rollout restart deploy/jithendar-com`.
-- Without the keys, the site calls Anthropic directly as before. To go back, remove `LITELLM_API_KEY` from both Secrets
-  and restart.
+- Without the keys, the site makes no model calls: there is no fallback to a provider. Settings → AI & models → LiteLLM
+  shows whether the web app and the agent reach LiteLLM, and which aliases it lacks.
 
 ## Setting up this repository (once)
 

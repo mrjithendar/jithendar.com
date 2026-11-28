@@ -148,10 +148,11 @@ spec:
               name: jithendar-com-rag
               key: token
               optional: true
-        # LLM gateway (moks-cms D-109, docs/LLM_GATEWAY.md): LiteLLM in namespace rag (moks-rag) for the web app's drafts,
-        # keyword intents, SEO enrichment and the Python practice tutor. On only with a key too: LITELLM_API_KEY and
-        # LITELLM_PRACTICE_API_KEY in jithendar-com-env (envFrom), written by moks-rag scripts/issue-litellm-keys.sh. Models
-        # and budgets are LiteLLM's (its aliases moks-cms-default / moks-cms-fast; the team jithendar.com and each key).
+        # The only LLM gateway (moks-cms D-110, docs/LLM_GATEWAY.md): LiteLLM in namespace rag (moks-rag) for the web app's
+        # drafts, keyword intents, SEO enrichment, AI visibility and the Python practice tutor. Needs the keys too:
+        # LITELLM_API_KEY and LITELLM_PRACTICE_API_KEY in jithendar-com-env (envFrom), written by moks-rag
+        # scripts/issue-litellm-keys.sh; without them the web app makes no model calls. Models and budgets are LiteLLM's
+        # (aliases moks-cms-default / moks-cms-fast, added by hand in its Admin UI; the team jithendar.com and each key).
         - name: LITELLM_BASE_URL
           value: http://litellm.rag.svc.cluster.local:4000/v1
         - name: LITELLM_UI_URL
@@ -279,9 +280,9 @@ spec:
         - secretRef:
             name: seo-agent-env
         env:
-        # LLM gateway (moks-cms D-109): every flow, crew and Ask the Blog answer through LiteLLM. On only with the keys in
-        # seo-agent-env (LITELLM_API_KEY, LITELLM_ASK_API_KEY: moks-rag scripts/issue-litellm-keys.sh); without them the
-        # agent calls Anthropic directly as before.
+        # The only LLM gateway (moks-cms D-110): every flow, crew and Ask the Blog answer through LiteLLM. Needs the keys
+        # in seo-agent-env (LITELLM_API_KEY, LITELLM_ASK_API_KEY: moks-rag scripts/issue-litellm-keys.sh); without them
+        # the agent makes no model calls (no fallback to a provider).
         - name: LITELLM_BASE_URL
           value: http://litellm.rag.svc.cluster.local:4000/v1
         # Shared CloudNativePG cluster through PgBouncer (session mode), the same Secret the site uses.
