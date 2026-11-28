@@ -11,7 +11,9 @@
 # Secret seo-agent-rag (optional, scripts/create-seo-agent-rag-secret.sh): RAG_API_URL and RAG_BEARER_TOKEN for the shared
 # moks-rag service (the agent's own token with rag-api 0.2.0: write seo_intel, read cms_content); without it moks-rag is
 # off in the agent (seo-agent README "The shared knowledge base").
-# Secret seo-agent-env (never committed): ANTHROPIC_API_KEY, SEO_AGENT_TOKEN, SEO_AGENT_CALLBACK_TOKEN. The admin MCP
+# Secret seo-agent-env (never committed): SEO_AGENT_TOKEN, SEO_AGENT_CALLBACK_TOKEN, and LiteLLM's keys LITELLM_API_KEY and
+# LITELLM_ASK_API_KEY (moks-rag scripts/issue-litellm-keys.sh; every model call goes through LiteLLM, moks-cms D-110:
+# no provider key here; OPENAI_API_KEY only for the news desk's OpenAI cover images, if used). The admin MCP
 # needs no signing keys: its OAuth tokens are opaque and verified by hash in the shared Postgres (DECISIONS D-60).
 ---
 apiVersion: v1
@@ -24,14 +26,12 @@ data:
   APP_ENV: production
   # The site's callback listener in the same pod (container web, port 9465), D-105.
   SEO_AGENT_CALLBACK_URL: http://127.0.0.1:9465
-  SEO_DRAFT_MODEL: claude-sonnet-5-5
-  SEO_CLASSIFY_MODEL: claude-haiku-5-5
-  # Shared with the web app (same seo_llm_usage table): keep equal to the site's SEO_LLM_MONTHLY_BUDGET_USD.
-  SEO_LLM_MONTHLY_BUDGET_USD: "15"
-  ASK_BLOG_DAILY_BUDGET_USD: "1"
+  # Models and budgets are LiteLLM's (moks-cms D-110, docs/LLM_GATEWAY.md): the agent asks for the aliases
+  # LITELLM_MODEL (default moks-cms-default: drafting, crews) and LITELLM_MODEL_FAST (default moks-cms-fast: classifying,
+  # Ask the Blog), added by hand in LiteLLM's Admin UI; the budgets are the team jithendar.com's and each key's there.
   # Deployment switch for the public assistant ("false" = off whatever the admin saved). Whether it is on, and for whom,
   # is Admin → Automation & AI → Ask the Blog (off until an admin turns it on; docs/seo/RAG.md "Admin settings").
-  # ASK_BLOG_DAILY_BUDGET_USD above is the ceiling for the budget set there.
+  # Its spending limit is the budget of its own LiteLLM key (jithendar-ask).
   ASK_BLOG_ENABLED: "true"
   SEO_AGENT_FANOUT_CONCURRENCY: "2"
   SEO_AGENT_WEEKLY_MAX_ARTICLES: "10"
@@ -43,13 +43,14 @@ data:
   # Per-agent turns ("<crew>.<agent>"); the rest use CREW_MAX_ITER. The researcher needs several documentation pages.
   SEO_CREW_MAX_ITERS: '{"editorial.researcher":10,"editorial.writer":6,"editorial.reviewer":8}'
   CREW_MAX_RPM: "20"
-  # Anthropic client timeout per request: a full article body on Opus takes longer than the 120 s default. Keep below
-  # the crew adapter's 300 s wait.
+  # LiteLLM request timeout: a full article body on the Opus tier takes longer than the 120 s default. Keep below the
+  # crew adapter's 300 s wait.
   SEO_LLM_TIMEOUT_SECONDS: "240"
-  # Per-agent models ("<crew>.<agent>"): the analyst only summarises query numbers, so it runs on Haiku; the editor and
-  # the technical reviewer stay on SEO_DRAFT_MODEL. New articles: the writer and the technical reviewer (the two agents
-  # that produce the published body) run on Opus; researcher and SEO editor stay on SEO_DRAFT_MODEL (docs/seo/COSTS.md).
-  SEO_CREW_MODELS: '{"optimization.analyst":"claude-haiku-5-5","editorial.writer":"claude-opus-5-5","editorial.reviewer":"claude-opus-5-5"}'
+  # Per-agent models ("<crew>.<agent>"), as LiteLLM aliases: the analyst only summarises query numbers, so it runs on
+  # the fast alias; the editor and the technical reviewer stay on the default. New articles: the writer and the
+  # technical reviewer (the two agents that produce the published body) run on moks-cms-quality (Opus in LiteLLM; add
+  # it in the Admin UI); researcher and SEO editor stay on the default (moks-cms docs/seo/COSTS.md).
+  SEO_CREW_MODELS: '{"optimization.analyst":"moks-cms-fast","editorial.writer":"moks-cms-quality","editorial.reviewer":"moks-cms-quality"}'
   # Covers one editorial crew run plus its validation retry (2 × CREW_TIMEOUT_SECONDS).
   SEO_FLOW_TIMEOUT_SECONDS: "2700"
   # Embeddings: bge-m3 (1024 dimensions) on mk4's shared Ollama, namespace rag since 2026-11-26 (moks-rag repo,
