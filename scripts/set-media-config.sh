@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Add (or update) the Cloudflare R2 and Gemini settings in Secret jithendar/jithendar-com-env.
+# Add (or update) the Cloudflare R2 settings in Secret jithendar/jithendar-com-env. Image and video generation need
+# nothing here: they go through LiteLLM (moks-cms docs/MEDIA_GENERATION.md).
 #   KUBE_CONTEXT=mk4 scripts/set-media-config.sh
 #   (kube context: KUBE_CONTEXT=<name>, else the current context with a confirmation prompt; scripts/lib/kube-context.sh)
 # Prompts for each value (secrets are read silently and never printed), writes them with a patch file
@@ -27,10 +28,6 @@ ask R2_BUCKET "R2 bucket name" plain
 ask R2_ACCESS_KEY_ID "R2 access key ID" silent
 ask R2_SECRET_ACCESS_KEY "R2 secret access key" silent
 ask R2_PUBLIC_BASE_URL "Public media URL, e.g. https://media.jithendar.com (optional)" plain
-echo
-echo "Gemini image generation (aistudio.google.com → API keys). Leave both empty to keep it off."
-ask GEMINI_API_KEY "Gemini API key" silent
-ask GEMINI_IMAGE_MODEL "Image model code from ai.google.dev/gemini-api/docs/models (e.g. gemini-3.1-flash-image)" plain
 
 [[ ${#KEYS[@]} -gt 0 ]] || { echo "Nothing to change."; exit 0; }
 
