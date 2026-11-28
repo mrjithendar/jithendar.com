@@ -40,14 +40,12 @@ spec:
           restartPolicy: Never
           automountServiceAccountToken: false
           enableServiceLinks: false
-          imagePullSecrets: [{ name: harbor-pull }]
           securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
           containers:
             - name: trigger
-              # The one moks-cms image (D-105: the web app and the SEO agent); the agent's code is in /srv. Until a person
-              # applies this file, the CronJob keeps the old seo-agent:latest, which still works: it only POSTs to
-              # Service seo-agent, which now selects the site's pods.
-              image: registry.jithendar.com/jithendar/moks-cms:latest
+              # The one moks-cms image (D-105: the web app and the SEO agent); the agent's code is in /srv. CI never
+              # applies CronJobs: a person applies this file after a change to it.
+              image: ghcr.io/mrjithendar/moks-cms:latest
               imagePullPolicy: Always
               workingDir: /srv
               command: ["python", "-m", "app.trigger", "dispatch"]

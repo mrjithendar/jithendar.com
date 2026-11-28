@@ -2,7 +2,7 @@
 
 The website [jithendar.com](https://jithendar.com): its identity, articles and images, and everything that deploys it
 to the mk4 cluster. The software it runs is [moks-cms](https://github.com/moks-tech/moks-cms), which only tests its
-code and pushes the CMS image `registry.jithendar.com/jithendar/moks-cms:pr-<number>`. That image serves any site and
+code and pushes the CMS image `ghcr.io/mrjithendar/moks-cms:pr-<number>`. That image serves any site and
 reads the site's files at run time. Until 2026-11-16 the site lived in moks-cms as `sites/jithendar.com/`. Its history
 up to then came along with it.
 
@@ -39,7 +39,7 @@ cd ../moks-cms/services/www
 SITE_DIR=../../../jithendar.com npm run dev          # links content/ and public/images/, copies site.json and config/
 ```
 
-Or check the content the way CI does (needs Docker and `docker login registry.jithendar.com`):
+Or check the content the way CI does (needs Docker):
 
 ```bash
 scripts/check-content.sh                             # the CMS image named in kubernetes/30-jithendar-com.yaml
@@ -104,7 +104,6 @@ in that UI (moks-rag README lists the names); `SEO_CREW_MODELS` in `kubernetes/s
 
 The workflows need these, which moved here from moks-cms:
 
-- **Harbor** (pull the CMS image for the content check): secrets `HARBOR_USERNAME` and `HARBOR_PASSWORD`.
 - **Content push** (content.yml): secret `JITHENDAR_API_KEY`, an API key created by an admin in Admin → API keys with
   the scopes `images:write` and `posts:draft`. It needs a moks-cms release that has `PUT /api/v1/images/…` and
   `PUT /api/v1/posts/by-path/…`, and storage configured (Admin → Storage). Without the secret the run fails.

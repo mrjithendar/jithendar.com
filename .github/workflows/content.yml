@@ -21,7 +21,7 @@ name: content
 #    It needs the repository secret JITHENDAR_API_KEY (Admin → API keys, scopes images:write and posts:draft; such a
 #    key cannot publish or delete).
 #
-# Harbor (secrets HARBOR_USERNAME, HARBOR_PASSWORD) is only for pulling the moks-cms image the check starts.
+# The moks-cms image the check starts is public on ghcr.io: no registry login.
 
 on:
   workflow_dispatch:
@@ -54,14 +54,6 @@ jobs:
           fetch-depth: 0
           # Videos and other large files are kept in Git LFS (.gitattributes): GitHub refuses files over 100 MB.
           lfs: true
-      - name: Log in to Harbor
-        env:
-          HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
-          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
-        run: |
-          set -euo pipefail
-          [[ -n "$HARBOR_USERNAME" && -n "$HARBOR_PASSWORD" ]] || { echo "::error::Secrets HARBOR_USERNAME and HARBOR_PASSWORD must be set"; exit 1; }
-          printf '%s' "$HARBOR_PASSWORD" | docker login registry.jithendar.com --username "$HARBOR_USERNAME" --password-stdin
       - name: Check the content with the CMS that will serve it
         run: scripts/check-content.sh
       - name: Push images and articles to the site
