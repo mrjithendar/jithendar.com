@@ -92,16 +92,6 @@ spec:
           value: http://127.0.0.1:8080
         - name: SEO_AGENT_CALLBACK_PORT
           value: '9465'
-        - name: GEMINI_IMAGE_SIZE
-          value: 1K
-        - name: GEMINI_IMAGE_TIMEOUT_MS
-          value: '90000'
-        - name: GEMINI_IMAGE_USER_HOURLY_LIMIT
-          value: '10'
-        - name: GEMINI_IMAGE_USER_CONCURRENCY
-          value: '1'
-        - name: GEMINI_IMAGE_DAILY_LIMIT
-          value: '50'
         # No REDIS_URL (removed 2026-11-09): sessions, rate limits and API keys live in Postgres (src/lib/redis.ts).
         # Do not add it back to jithendar-com-env either: envFrom would pick it up. Still true with the cache bus below.
         # Cache bus: cross-replica cache invalidation over the shared Valkey, PUBLISH/SUBSCRIBE only (ACL user

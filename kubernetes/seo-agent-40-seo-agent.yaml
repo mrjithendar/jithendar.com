@@ -88,10 +88,9 @@ data:
   ADMIN_MCP_KICKOFFS_PER_HOUR: "10"
   # News desk (moks-cms docs/news). No NEWS_DESK_ENABLED: Admin → Newsroom → Settings decides (off until an admin
   # switches it on). Setting it to "false" here (and restarting) forces the desk off whatever the switch says: the
-  # emergency override. Cover provider: template (free) unless configured (IMAGES.md); OpenAI also needs
-  # OPENAI_API_KEY in Secret seo-agent-env.
+  # emergency override. Cover provider: template (free) unless configured (IMAGES.md); "litellm" uses the site's
+  # LiteLLM image model through the web app (moks-cms D-112), so the agent needs no image key.
   NEWS_IMAGE_PROVIDER: template
-  NEWS_OPENAI_IMAGE_MODEL: gpt-image-1
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.observability:4318
   OTEL_SERVICE_NAME: seo-agent
   LOG_LEVEL: INFO
