@@ -27,8 +27,9 @@ data:
   # The site's callback listener in the same pod (container web, port 9465), D-105.
   SEO_AGENT_CALLBACK_URL: http://127.0.0.1:9465
   # Models and budgets are LiteLLM's (moks-cms D-110, docs/LLM_GATEWAY.md): the agent asks for the aliases
-  # LITELLM_MODEL (default moks-cms-default: drafting, crews) and LITELLM_MODEL_FAST (default moks-cms-fast: classifying,
-  # Ask the Blog), added by hand in LiteLLM's Admin UI; the budgets are the team jithendar.com's and each key's there.
+  # LITELLM_MODEL (default cms-claude-sonnet-latest: drafting, crews) and LITELLM_MODEL_FAST (default
+  # ops-claude-haiku-latest: classifying, Ask the Blog), added by hand in LiteLLM's Admin UI; the budgets are the team
+  # jithendar.com's and each key's there.
   # Deployment switch for the public assistant ("false" = off whatever the admin saved). Whether it is on, and for whom,
   # is Admin → Automation & AI → Ask the Blog (off until an admin turns it on; docs/seo/RAG.md "Admin settings").
   # Its spending limit is the budget of its own LiteLLM key (jithendar-ask).
@@ -50,7 +51,7 @@ data:
   # the fast alias; the editor and the technical reviewer stay on the default. New articles: the writer and the
   # technical reviewer (the two agents that produce the published body) run on moks-cms-quality (Opus in LiteLLM; add
   # it in the Admin UI); researcher and SEO editor stay on the default (moks-cms docs/seo/COSTS.md).
-  SEO_CREW_MODELS: '{"optimization.analyst":"moks-cms-fast","editorial.writer":"moks-cms-quality","editorial.reviewer":"moks-cms-quality"}'
+  SEO_CREW_MODELS: '{"optimization.analyst":"ops-claude-haiku-latest","editorial.writer":"moks-cms-quality","editorial.reviewer":"moks-cms-quality"}'
   # Covers one editorial crew run plus its validation retry (2 × CREW_TIMEOUT_SECONDS).
   SEO_FLOW_TIMEOUT_SECONDS: "2700"
   # Embeddings: bge-m3 (1024 dimensions) on mk4's shared Ollama, namespace rag since 2026-11-26 (moks-rag repo,

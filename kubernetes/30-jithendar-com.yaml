@@ -152,7 +152,8 @@ spec:
         # drafts, keyword intents, SEO enrichment, AI visibility and the Python practice tutor. Needs the keys too:
         # LITELLM_API_KEY and LITELLM_PRACTICE_API_KEY in jithendar-com-env (envFrom), written by moks-rag
         # scripts/issue-litellm-keys.sh; without them the web app makes no model calls. Models and budgets are LiteLLM's
-        # (aliases moks-cms-default / moks-cms-fast, added by hand in its Admin UI; the team jithendar.com and each key).
+        # (aliases cms-claude-sonnet-latest / ops-claude-haiku-latest, added by hand in its Admin UI; the team
+        # jithendar.com and each key).
         - name: LITELLM_BASE_URL
           value: http://litellm.rag.svc.cluster.local:4000/v1
         - name: LITELLM_UI_URL
