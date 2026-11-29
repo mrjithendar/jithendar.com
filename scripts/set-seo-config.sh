@@ -5,7 +5,7 @@
 #   KUBE_CONTEXT=mk4 scripts/set-seo-config.sh /path/to/service-account.json
 #   (kube context: KUBE_CONTEXT=<name>, else the current context with a confirmation prompt; scripts/lib/kube-context.sh)
 # It MERGES keys into the existing Secret/ConfigMap (other keys are kept) and prints no secret values.
-# Then restart: kubectl -n jithendar rollout restart deployment/jithendar-com
+# Then restart: kubectl -n jithendar rollout restart deployment/jithendar-com deployment/jithendar-com-worker
 set -euo pipefail
 # shellcheck source=/dev/null
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib/kube-context.sh"
@@ -34,5 +34,5 @@ else
   kubectl -n "$NS" create configmap jithendar-com-public --from-literal="SEO_GSC_PROPERTY=$GSC" --from-literal="SEO_GA4_PROPERTY_ID=$GA4" >/dev/null
 fi
 echo "ConfigMap $NS/jithendar-com-public: SEO_GSC_PROPERTY, SEO_GA4_PROPERTY_ID set."
-echo "Restart: kubectl -n $NS rollout restart deployment/jithendar-com"
+echo "Restart: kubectl -n $NS rollout restart deployment/jithendar-com deployment/jithendar-com-worker"
 echo "Then: Admin → SEO intelligence → Integrations → Test connection."

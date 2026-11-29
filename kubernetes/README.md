@@ -1,13 +1,14 @@
 # jithendar.com manifests for the mk4 minikube cluster
 
 Everything jithendar.com runs on the mk4 cluster, in one flat folder. Exported from the live cluster on 2026-10-29
-with cluster-generated fields removed, not deployed by Argo CD. The file name says which of two groups a manifest
+with cluster-generated fields removed, not deployed by Argo CD. The file name says which group a manifest
 belongs to; each group is applied on its own, and `scripts/manifests.sh <group>` prints it for `kubectl … -f -`.
 
 | Group | Files | Applied by |
 |---|---|---|
 | `site` | `00-…` to `85-…`, listed in `kustomization.yaml` | CI (`deploy-kubernetes.yml`) on merge: all of it except the two token Secrets and the ClusterRole/ClusterRoleBinding in `85-`, which `scripts/setup-ci-applier.sh` and `setup-ci-deployer.sh` apply |
-| `seo-agent` | `seo-agent-*.yaml` (SEO v4 agent: its ConfigMap, Services and NetworkPolicy, which select the site's pods since D-105 (the agent is their `seo-agent` container in `30-jithendar-com.yaml`, see "SEO agent in the site pod"), the retired Deployment at 0 replicas, and `seo-agent-60-dispatcher.yaml`: one CronJob that starts the flow schedules kept in the database every minute; the schedules are edited in Admin → CrewAI console → Schedules). Kong entities for `/mcp/*` are in `kong/seo-agent-mcp.deck.yaml` (decK, not kubectl) | a person the first time (`scripts/manifests.sh seo-agent \| kubectl apply -f -`), after `scripts/create-seo-agent-secrets.sh` and pgvector (moks-cms `services/www/docs/seo/MANUAL_SETUP.md` §13–15 and "v4"); then CI applies the application objects on merge (ConfigMap, Deployment, Services, NetworkPolicies) and restarts the agent when its ConfigMap changed. The CronJobs stay with a person |
+| `seo-agent` | `seo-agent-*.yaml` (the SEO agent: its ConfigMap, the flow run pod's template, Deployment, Services, the NetworkPolicies of the agent and of run pods, and `seo-agent-60-dispatcher.yaml`: one CronJob that starts the flow schedules kept in the database every minute; the schedules are edited in Admin → CrewAI console → Schedules). Kong entities for `/mcp/*` are in `kong/seo-agent-mcp.deck.yaml` (decK, not kubectl) | kubectl apply -f -`), after `scripts/create-seo-agent-secrets.sh` and pgvector (moks-cms `services/www/docs/seo/MANUAL_SETUP.md` §13–15 and "v4"); then CI applies the application objects on merge (ConfigMap, Deployment, Services, NetworkPolicies) and restarts the agent when its ConfigMap changed. The CronJobs stay with a person |
+| `flow-runs` | `flow-runs-*.yaml`: ServiceAccounts `flow-runner` and `seo-agent-manager`, and the agent's Role ("Flow runs in their own pods" below) | a person, never CI |
 
 ## Site (`kustomization.yaml`)
 
@@ -95,40 +96,58 @@ kubectl -n keda logs deploy/keda-operator -c keda-operator --tail=50
 monitoring's AuthorizationPolicy in the miniKube repo). Pods `Pending` after a scale-up: no worker has the room the
 topology spread allows.
 
-## SEO agent in the site pod (D-105)
+## Flow runs in their own pods (D-114)
 
-Since 2026-11-26 the SEO agent is part of moks-cms (its `seo-agent/` folder) and there is one image,
-`moks-cms:latest`. Every `jithendar-com` pod runs it twice: container `web` (the site) and container `seo-agent`
-(workingDir `/srv`, `python -m app.main`, user 10001, its own `/tmp`, memory limit and liveness probe, no readiness
-probe, so the site's readiness never depends on the agent). The site calls its own pod's agent
-(`SEO_AGENT_URL=http://127.0.0.1:8080`) and the agent calls back the same way (`SEO_AGENT_CALLBACK_URL` in
-`seo-agent-config`). Services `seo-agent`, `seo-agent-mcp` and `seo-agent-metrics` (Prometheus job `seo-agent`) and
-NetworkPolicy `seo-agent` select the site's pods. There is one agent per site pod (KEDA: 2 to 8); moks-cms
-`seo-agent/app/runs.py` keeps several agents from failing each other's runs (D-105).
+How it works: moks-cms `docs/seo/EXECUTION.md`. Here everything is in namespace `jithendar`:
 
-Logs and commands: `kubectl -n jithendar logs deploy/jithendar-com -c seo-agent`, `kubectl -n jithendar exec
-deploy/jithendar-com -c seo-agent -- python -c ...`. A restart of the site restarts its agents: flow runs in a pod
-that stops are failed within a minute by another pod's agent ("interrupted by a restart"); rerun them.
+| What | Manifest |
+|---|---|
+| `jithendar-com`: pages only (`WEB_ROLE=web`), KEDA scales it | `30-jithendar-com.yaml` |
+| `jithendar-com-worker`: background work and the agent's callbacks, 1 replica | `30-jithendar-com.yaml` |
+| `seo-agent`: the agent service and execution manager, image `moks-cms-runner` | `seo-agent-40-seo-agent.yaml` |
+| The run pod's template (ConfigMap `seo-agent-flow-job`) and its network rules | `seo-agent-40-seo-agent.yaml` |
+| The run pods' and the agent's ServiceAccounts, and the agent's right to make Jobs | `flow-runs-10-access.yaml` |
 
-Switch-over, once (in this order):
+This replaces the agent as a container of every site pod (D-105). Every flow run is one Job; the pod is removed about
+30 s after it ends. Logs stay in Loki and on the admin run page. A run pod reads only the keys it needs from the
+namespace's Secrets, as files, when it starts.
 
-1. moks-cms #202 merged and its release pushed `moks-cms:latest` with the agent inside (job summary "moks-cms image
-   (web app + SEO agent)").
-2. moks-rag: bge-m3's NetworkPolicy also admits `app: jithendar-com` from namespace `jithendar` (the agent's embeddings).
-3. Merge this repository's pull request: the deploy applies both groups. The site rolls one pod at a time with the new
-   container; Deployment `seo-agent` goes to 0 replicas, so the old agent pod stops.
-4. A person applies the dispatcher CronJob (CI never applies CronJobs):
-   `scripts/manifests.sh seo-agent | kubectl apply -f -` (or just the CronJob from `seo-agent-60-dispatcher.yaml`).
-5. Check: `kubectl -n jithendar get pods -l app=jithendar-com` shows `2/2` containers (plus the sidecar: `3/3`),
-   `kubectl -n jithendar exec deploy/jithendar-com -c seo-agent -- python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8080/readyz').read().decode())"`,
-   Admin → AI & SEO opens, a flow run from the console finishes, Prometheus `up{job="seo-agent"}` has one series per pod.
-6. Then delete the retired Deployment: `kubectl -n jithendar delete deployment seo-agent` (and its manifest in a
-   follow-up pull request).
+**What sharing the namespace means.** Kubernetes cannot limit "may create Jobs" to some Jobs: if the agent service were
+taken over, it could start a pod that mounts any Secret here (the site's included) or runs as any ServiceAccount here,
+and could delete other Jobs. Run pods themselves have no Kubernetes rights. There is also no quota on flow pods (a quota
+or LimitRange here would count the site too): the ceiling is **Flow pods at once**, which runs started by other runs do
+not wait for.
 
-Rolling this switch-over back (to the separate `seo-agent` image) is no longer an option: that image was in Harbor,
-which has been removed (k8s-deployments #46). Roll the site back to an earlier `ghcr.io/mrjithendar/moks-cms` tag
-instead: `pr-<n>` from a merged pull request, `manual-<run>` from a manual release. GHCR has only releases made since
-the move to it, so images from before the move cannot be named here.
+```bash
+kubectl -n jithendar get pods -l app=flow-run      # what is running now
+kubectl -n jithendar logs deploy/seo-agent -f      # the manager: "Asked Kubernetes for a pod", "flow pod removed"
+kubectl -n jithendar exec deploy/seo-agent -c seo-agent -- python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8080/readyz').read().decode())"
+```
+
+### Switch-over, once, in this order
+
+The deploy refuses, changing nothing, while an image cannot be pulled or one of the two ServiceAccounts is missing
+(`scripts/preflight-deploy.py`). It cannot see the rest: without the moks-rag change (step 2) run pods and Ask the Blog
+cannot reach the embeddings model.
+
+1. moks-cms released with D-114: both `ghcr.io/mrjithendar/moks-cms:latest` and `moks-cms-runner:latest` exist, and the
+   new `moks-cms-runner` package is **public** (the release job says so if it is not).
+2. Merged and live: moks-rag (bge-m3 admits the run pods and the agent) and practice-programming (the executor admits
+   the worker).
+3. A person creates the ServiceAccounts and the agent's rights (CI cannot):
+   ```bash
+   scripts/manifests.sh flow-runs | kubectl apply -f -
+   ```
+4. When no flow run is in progress (AI & SEO → Runs), merge this pull request. The deploy creates the worker, moves the
+   agent to its own Deployment and restarts the site without the agent container.
+5. A person applies the dispatcher CronJob (CI never applies CronJobs):
+   `kubectl apply -f kubernetes/seo-agent-60-dispatcher.yaml`
+6. Set **AI & SEO → Settings → Agent limits → Flow pods at once** (0 = no limit).
+7. Check: `/readyz` above says `"execution": "kubernetes"` with no notes; run a flow from the console and see its pod
+   appear and disappear; a scheduled publish happens; Prometheus `up{job="seo-agent"}` and `up{job="jithendar-com"}`.
+
+Back to the agent inside the site's processes: set `FLOW_EXECUTION: local` in `seo-agent-config`. To return to one
+Deployment, revert this change (runs that have pods finish first).
 
 ## Traefik (gone)
 

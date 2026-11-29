@@ -4,6 +4,8 @@
 #
 #   site               kustomization.yaml (00-… to 85-…): the site, routing, mesh, CI accounts
 #   seo-agent          seo-agent-*.yaml: SEO v4 agent service + the flow dispatcher CronJob (applied by hand, docs/seo/MANUAL_SETUP.md)
+#   flow-runs          flow-runs-*.yaml: the ServiceAccounts of the agent and its flow run pods, and the agent's right to
+#                      make them (by hand only).
 #
 #   scripts/manifests.sh site | kubectl apply -f -
 #   scripts/manifests.sh seo-agent | kubectl diff -f -
@@ -22,7 +24,7 @@ case "$group" in
     # site.json and config/ live at the repository root, outside kubernetes/ (configMapGenerator in kustomization.yaml).
     kubectl kustomize --load-restrictor=LoadRestrictionsNone "$dir"
     ;;
-  seo-agent)
+  seo-agent | flow-runs)
     shopt -s nullglob
     files=("$dir/$group"-*.yaml)
     [[ ${#files[@]} -gt 0 ]] || { echo "No kubernetes/$group-*.yaml files" >&2; exit 1; }
@@ -33,7 +35,7 @@ case "$group" in
     done
     ;;
   *)
-    echo "usage: $0 site|seo-agent" >&2
+    echo "usage: $0 site|seo-agent|flow-runs" >&2
     exit 2
     ;;
 esac

@@ -1,5 +1,5 @@
 # Observability for jithendar.com: lets the cluster's monitoring stack (namespace monitoring) read this site.
-# - Service jithendar-com-metrics (headless): Prometheus finds every site pod through its DNS A records and
+# - Service jithendar-com-metrics (headless): Prometheus finds every web and worker pod through its DNS A records and
 #   scrapes /metrics on port 9464, which is never exposed through the ingress.
 # - Role/RoleBinding alloy-logs: Alloy (monitoring/alloy) may read the pods and logs in this namespace only.
 ---
@@ -14,7 +14,7 @@ metadata:
 spec:
   clusterIP: None
   selector:
-    app: jithendar-com
+    jithendar.com/metrics: site
   ports:
   - name: metrics
     port: 9464

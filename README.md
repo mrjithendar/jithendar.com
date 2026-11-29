@@ -121,10 +121,12 @@ kubectl -n rag get secret rag-secrets -o jsonpath='{.data.LITELLM_MASTER_KEY}' |
 
 ### The keys
 
-- `kubernetes/30-jithendar-com.yaml` sets `LITELLM_BASE_URL` on both containers and allows egress to `rag/litellm:4000`.
+- `kubernetes/30-jithendar-com.yaml` (web and worker) and `seo-agent-config` set `LITELLM_BASE_URL`, and the network
+  policies allow `rag/litellm:4000`.
 - The keys are not in Git. moks-rag `scripts/issue-litellm-keys.sh` writes them into `jithendar-com-env`
   (`LITELLM_API_KEY`, `LITELLM_PRACTICE_API_KEY`) and `seo-agent-env` (`LITELLM_API_KEY`, `LITELLM_ASK_API_KEY`).
-  Then run `kubectl -n jithendar rollout restart deploy/jithendar-com`.
+  Then run `kubectl -n jithendar rollout restart deploy/seo-agent deploy/jithendar-com deploy/jithendar-com-worker`
+  (flow run pods read the Secret when they start).
 - Without the keys, the site makes no model calls: there is no fallback to a provider. Settings → AI & models → LiteLLM
   shows whether the web app and the agent reach LiteLLM, and which aliases it lacks.
 
@@ -139,13 +141,15 @@ The workflows need these, which moved here from moks-cms:
   API key (Admin → API keys) with the scopes `crewai:read` and `crewai:import`. Without it the configuration is checked,
   not restored. For editing from the admin: a fine-grained GitHub token with Contents and Pull requests (read and write)
   on this repository only, saved in AI & SEO → Configuration → Settings, or as the Secret the site Deployment reads:
-  `kubectl -n jithendar create secret generic jithendar-com-crewconfig --from-literal=token=github_pat_…`.
+  `kubectl -n jithendar create secret generic jithendar-com-crewconfig --from-literal=token=github_pat_…`
+  (then restart `deploy/jithendar-com` and `deploy/jithendar-com-worker`).
 - **Hybrid RAG** (moks-rag, optional; moks-cms `docs/RAG.md`): the site syncs published posts to rag-api's
   `cms_content` with a token in Secret `jithendar-com-rag` (key `token`). With rag-api 0.2.0 the site gets its own
   token, which may read and write `cms_content` only: from a moks-rag checkout, `scripts/issue-service-token.sh moks-cms`
   (it writes the Secret and restarts rag-api). Until then a copy of rag-api's shared token works:
   `kubectl -n jithendar create secret generic jithendar-com-rag --from-literal=token="$(kubectl -n rag get secret rag-secrets -o jsonpath='{.data.RAG_BEARER_TOKEN}' | base64 -d)"`.
-  Either way, then `kubectl -n jithendar rollout restart deploy/jithendar-com`. Without the Secret the sync stays off.
+  Either way, then `kubectl -n jithendar rollout restart deploy/jithendar-com deploy/jithendar-com-worker`. Without the
+  Secret the sync stays off.
   Then, once, Admin → Integrations → Hybrid RAG → Reindex all posts (the backfill; rag-api skips posts it already has
   unchanged). The SEO agent's token: `scripts/create-seo-agent-rag-secret.sh`.
 - **Manifests** (deploy-kubernetes.yml): `scripts/setup-ci-applier.sh` (secret `MK4_CI_APPLY_TOKEN`, variable `MINIKUBE_DEPLOY=true`).

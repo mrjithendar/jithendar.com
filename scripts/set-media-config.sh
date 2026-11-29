@@ -5,7 +5,7 @@
 #   (kube context: KUBE_CONTEXT=<name>, else the current context with a confirmation prompt; scripts/lib/kube-context.sh)
 # Prompts for each value (secrets are read silently and never printed), writes them with a patch file
 # that only this user can read, and deletes it afterwards. Leave a prompt empty to keep the current value.
-# Then restart the site: kubectl -n jithendar rollout restart deployment/jithendar-com
+# Then restart the site: kubectl -n jithendar rollout restart deployment/jithendar-com deployment/jithendar-com-worker
 set -euo pipefail
 # shellcheck source=/dev/null
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib/kube-context.sh"
@@ -46,4 +46,4 @@ trap 'rm -f "$patch"' EXIT
 } > "$patch"
 kubectl -n "$NS" patch secret "$SECRET" --type merge --patch-file "$patch" >/dev/null
 echo "Updated ${KEYS[*]} in $NS/$SECRET (values not shown)."
-echo "Restart to apply: kubectl -n $NS rollout restart deployment/jithendar-com"
+echo "Restart to apply: kubectl -n $NS rollout restart deployment/jithendar-com deployment/jithendar-com-worker"

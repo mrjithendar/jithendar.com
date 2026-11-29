@@ -1,9 +1,11 @@
 name: deploy to kubernetes
 
 # Deploys the whole site from kubernetes/ to the mk4 cluster. Every manifest names :latest with imagePullPolicy Always,
-# so a deploy is "apply, then restart": a restarted Deployment pulls the newest :latest. The site's pods run the one
-# moks-cms image twice, as containers `web` and `seo-agent` (30-jithendar-com.yaml), and roll one pod at a time
-# (maxSurge 1, maxUnavailable 0: no downtime). site.json and config/ are ConfigMap jithendar-com-site
+# so a deploy is "apply, then restart": a restarted Deployment pulls the newest :latest. The moks-cms image runs as
+# jithendar-com (pages) and jithendar-com-worker (background work), and moks-cms-runner as seo-agent (moks-cms D-114);
+# flow run pods are not Deployments: they run the build seo-agent runs, so they move with it. Each rolls one pod at a
+# time (maxSurge 1, maxUnavailable 0: no downtime). Nothing is applied when an image cannot be pulled or a
+# ServiceAccount is missing (scripts/preflight-deploy.py). site.json and config/ are ConfigMap jithendar-com-site
 # (kubernetes/kustomization.yaml), so a change to them is deployed here too and rolls the site. Articles and images
 # never pass through here: content.yml pushes them through the site's API. The practice problems ship in
 # practice-catalog (mrjithendar/practice-programming, which also deploys the practice executor).
@@ -23,9 +25,10 @@ name: deploy to kubernetes
 # this commit as the revision, verifies; an admin's change made on the site since the last sync is kept, never
 # overwritten). A failure there fails that stage and changes nothing; the deployment itself stays done. It needs
 # secret JITHENDAR_CREWAI_KEY.
-# Rollback: moks-cms also pushes pr-<number>; `kubectl -n jithendar set image deployment/jithendar-com
-# web=ghcr.io/mrjithendar/moks-cms:pr-<n> seo-agent=ghcr.io/mrjithendar/moks-cms:pr-<n>`
-# runs an earlier release until the next deploy.
+# Rollback: moks-cms also pushes pr-<number> for both images. `kubectl -n jithendar set image
+# deployment/jithendar-com web=ghcr.io/mrjithendar/moks-cms:pr-<n>`, the same for deployment/jithendar-com-worker, and
+# `kubectl -n jithendar set image deployment/seo-agent seo-agent=ghcr.io/mrjithendar/moks-cms-runner:pr-<n>` (its run
+# pods follow it) run an earlier release until the next deploy.
 #
 # What CI applies, all in namespace jithendar:
 #   site               everything in kubernetes/kustomization.yaml except Secrets and cluster-wide RBAC: the
@@ -53,6 +56,7 @@ on:
       - 'config/**'
       - 'scripts/manifests.sh'
       - 'scripts/ci-app-manifests.py'
+      - 'scripts/preflight-deploy.py'
       - '.github/jithendar-ci-applier.yaml'
       - '.github/workflows/deploy-kubernetes.yml'
   pull_request:
@@ -62,6 +66,7 @@ on:
       - 'config/**'
       - 'scripts/manifests.sh'
       - 'scripts/ci-app-manifests.py'
+      - 'scripts/preflight-deploy.py'
       - '.github/jithendar-ci-applier.yaml'
       - '.github/workflows/deploy-kubernetes.yml'
 
@@ -98,9 +103,12 @@ jobs:
           for group in site seo-agent; do
             echo "::group::$group"
             flags=(); [[ "$group" == site ]] && flags=(--all)
-            scripts/manifests.sh "$group" | python scripts/ci-app-manifests.py "${flags[@]}" > /dev/null
+            scripts/manifests.sh "$group" | python scripts/ci-app-manifests.py "${flags[@]}" > "$RUNNER_TEMP/$group.yaml"
             echo "::endgroup::"
           done
+      # Early warning only (a pull request can be merged red): the deploy checks again before it changes anything.
+      - name: Every image named can be pulled
+        run: python scripts/preflight-deploy.py images "$RUNNER_TEMP/site.yaml" "$RUNNER_TEMP/seo-agent.yaml"
 
   deploy:
     if: >-
@@ -132,6 +140,8 @@ jobs:
             scripts/manifests.sh "$group" | python scripts/ci-app-manifests.py "${flags[@]}" --rollouts "$RUNNER_TEMP/$group.rollouts" > "$RUNNER_TEMP/$group.yaml"
             cat "$RUNNER_TEMP/$group.rollouts" >> "$RUNNER_TEMP/rollouts.txt"
           done
+      - name: Every image named can be pulled
+        run: python scripts/preflight-deploy.py images "$RUNNER_TEMP/site.yaml" "$RUNNER_TEMP/seo-agent.yaml"
       - name: Apply to mk4
         id: apply
         env:
@@ -147,6 +157,9 @@ jobs:
           trap 'rm -f "$KUBECONFIG"' EXIT
           (umask 077; perl -pe 's/\$\{(MK4_[A-Z_]+)\}/$ENV{$1}/g' .github/jithendar-ci-applier.yaml > "$KUBECONFIG")
           groups=(site seo-agent)
+
+          # A ServiceAccount a person has still to create would leave its Deployment without pods: stop here instead.
+          python scripts/preflight-deploy.py accounts "$RUNNER_TEMP/site.yaml" "$RUNNER_TEMP/seo-agent.yaml"
 
           # Every object must pass the API server's validation and admission before anything changes.
           for g in "${groups[@]}"; do

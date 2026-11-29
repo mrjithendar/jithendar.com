@@ -6,7 +6,7 @@
 #   KUBE_CONTEXT=mk4 scripts/set-reddit-config.sh
 #   (kube context: KUBE_CONTEXT=<name>, else the current context with a confirmation prompt; scripts/lib/kube-context.sh)
 # It MERGES keys into the existing Secret (other keys are kept) and prints no secret values.
-# Then restart: kubectl -n jithendar rollout restart deployment/jithendar-com
+# Then restart: kubectl -n jithendar rollout restart deployment/jithendar-com deployment/jithendar-com-worker
 set -euo pipefail
 # shellcheck source=/dev/null
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib/kube-context.sh"
@@ -29,5 +29,5 @@ kubectl -n "$NS" get secret jithendar-com-env >/dev/null
 kubectl -n "$NS" patch secret jithendar-com-env --type merge -p "$PATCH" >/dev/null
 unset CLIENT_SECRET PATCH
 echo "Secret $NS/jithendar-com-env: REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET${UA:+ and REDDIT_USER_AGENT} set."
-echo "Restart: kubectl -n $NS rollout restart deployment/jithendar-com"
+echo "Restart: kubectl -n $NS rollout restart deployment/jithendar-com deployment/jithendar-com-worker"
 echo "Then: Admin → Promotion → Settings → Test connection."

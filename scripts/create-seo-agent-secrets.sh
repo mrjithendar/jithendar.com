@@ -34,6 +34,6 @@ fi
 tokens | k patch secret jithendar-com-env --type merge --patch-file /dev/stdin >/dev/null
 unset agent_token callback_token
 
-echo "Stored seo-agent-env and the site's SEO_AGENT_TOKEN / SEO_AGENT_CALLBACK_TOKEN in $NS. Restart the site's pods (the"
-echo "web app and the agent are two containers of each, moks-cms D-105, so one restart gives both the new tokens):"
-echo "  kubectl -n $NS rollout restart deploy/jithendar-com"
+echo "Stored seo-agent-env and the site's SEO_AGENT_TOKEN / SEO_AGENT_CALLBACK_TOKEN in $NS. Restart what reads them"
+echo "(new flow run pods read them by themselves, moks-cms D-114):"
+echo "  kubectl -n $NS rollout restart deploy/seo-agent deploy/jithendar-com deploy/jithendar-com-worker"

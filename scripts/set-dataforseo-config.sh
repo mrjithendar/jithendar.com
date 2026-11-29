@@ -21,5 +21,5 @@ PATCH="$(jq -n --arg l "$LOGIN" --arg p "$PASSWORD" '{data: {DATAFORSEO_LOGIN: (
 kubectl -n "$NS" get secret jithendar-com-env >/dev/null
 kubectl -n "$NS" patch secret jithendar-com-env --type merge -p "$PATCH" >/dev/null
 echo "Secret $NS/jithendar-com-env: DATAFORSEO_LOGIN and DATAFORSEO_PASSWORD set."
-echo "Restart: kubectl -n $NS rollout restart deployment/jithendar-com"
+echo "Restart: kubectl -n $NS rollout restart deployment/jithendar-com deployment/jithendar-com-worker"
 echo "Then: Settings → Data sources → DataForSEO → Enabled, set the market and the monthly cap, and Integrations → DataForSEO → Run now."
