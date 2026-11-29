@@ -90,8 +90,8 @@ def main(argv: list[str]) -> int:
                 repo, tag = reference(image)
                 problems.append(f"{REGISTRY}{repo}:{tag} cannot be pulled without a login: publish it (and make the package public) before deploying a manifest that names it")
     else:
-        # Only accounts of this namespace's own workloads: a run pod's template names one in another namespace.
-        own = [d for d in documents if d and d.get("kind") in ("Deployment", "StatefulSet")]
+        # The workloads' accounts, and the one in the flow run pod's template (a ConfigMap): without it no run gets a pod.
+        own = [d for d in documents if d and d.get("kind") in ("Deployment", "StatefulSet", "ConfigMap")]
         for name in named(own, "serviceAccountName"):
             if not account_exists(name):
                 problems.append(f"ServiceAccount {NAMESPACE}/{name} does not exist: a person creates it first (kubernetes/README.md)")

@@ -47,11 +47,11 @@ class Preflight(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertIn("::error::ghcr.io/o/runner:latest cannot be pulled", err)
 
-    def test_a_missing_account_of_this_namespace_stops_the_deploy(self) -> None:
+    def test_a_missing_account_stops_the_deploy_including_the_run_pods(self) -> None:
         code, err = run("accounts", account_exists=lambda name: False)
         self.assertEqual(1, code)
         self.assertIn("ServiceAccount jithendar/manager does not exist", err)
-        self.assertNotIn("flow-runner", err)  # the run pod's lives in another namespace
+        self.assertIn("ServiceAccount jithendar/flow-runner does not exist", err)
 
 
 if __name__ == "__main__":

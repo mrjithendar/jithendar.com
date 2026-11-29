@@ -1,0 +1,56 @@
+# What has to exist before flow runs get pods of their own (moks-cms D-114, docs/seo/EXECUTION.md): one Job, so one pod,
+# per run, made by Deployment seo-agent, in this namespace beside the site (owner decision 2026-11-29).
+# Applied by a person, never by CI (it grants identity and rights):
+#   scripts/manifests.sh flow-runs | kubectl apply -f -
+# The run pods' network rules are NetworkPolicy flow-run in seo-agent-40-seo-agent.yaml, which CI applies.
+---
+# The run pods' identity: no rights at all, no token in the pod. bge-m3 (moks-rag) knows it by name.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: flow-runner
+  namespace: jithendar
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+automountServiceAccountToken: false
+---
+# The agent service (Deployment seo-agent).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: seo-agent-manager
+  namespace: jithendar
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+automountServiceAccountToken: false
+---
+# What the agent service may do: Jobs, and reading pods to say why one failed. No Secrets, no exec, no logs.
+# It only lists and deletes Jobs it labelled itself (app.kubernetes.io/managed-by: seo-agent-manager), but a Role cannot
+# be limited to them, and whoever may create a Job here can mount any Secret of this namespace and run as any of its
+# ServiceAccounts. Treat the agent service as having that reach.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: flow-run-manager
+  namespace: jithendar
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: flow-run-manager
+  namespace: jithendar
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: flow-run-manager
+subjects:
+  - kind: ServiceAccount
+    name: seo-agent-manager
+    namespace: jithendar

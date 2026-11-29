@@ -1,10 +1,10 @@
 # SEO platform v4 agent service (moks-cms seo-agent/, docs/seo/FLOWS.md, CREWS.md, MCP.md, EXECUTION.md). Since
 # moks-cms D-114 it is its own Deployment again, from the runner image (ghcr.io/mrjithendar/moks-cms-runner: Ubuntu, no
 # web server), and it runs no flow itself: it records each run and, as the execution manager, makes one Kubernetes Job,
-# so one pod, per run in namespace jithendar-runs (flow-runs-*.yaml). It also serves Ask the Blog, the schedules and the
+# so one pod, per run in this namespace. It also serves Ask the Blog, the schedules and the
 # MCP servers. Two ports: 8080 the internal API (web and worker pods, dispatcher CronJob, Prometheus) and 8090 the MCP
 # edge (/mcp/public, /mcp/admin; Kong only, via Service seo-agent-mcp and kubernetes/kong/seo-agent-mcp.deck.yaml).
-# CI applies this file's application objects; ServiceAccount seo-agent-manager and its rights are in flow-runs-10-*.yaml,
+# CI applies this file's application objects; the ServiceAccounts and the manager's rights are in flow-runs-10-access.yaml,
 # applied by a person (README "Flow runs in their own pods": what must exist before this is deployed).
 # Secret seo-agent-env (never committed): SEO_AGENT_TOKEN, SEO_AGENT_CALLBACK_TOKEN, and LiteLLM's keys LITELLM_API_KEY and
 # LITELLM_ASK_API_KEY (moks-rag scripts/issue-litellm-keys.sh; every model call goes through LiteLLM, moks-cms D-110).
@@ -22,7 +22,7 @@ data:
   SEO_AGENT_CALLBACK_URL: http://jithendar-com-internal.jithendar:9465
   # D-114: every flow run is a pod of its own. "local" (and WEB_ROLE removed from the site) turns that off.
   FLOW_EXECUTION: kubernetes
-  FLOW_RUNS_NAMESPACE: jithendar-runs
+  FLOW_RUNS_NAMESPACE: jithendar
   FLOW_JOB_TEMPLATE: /etc/seo-agent/job/job.yaml
   # This ConfigMap, mounted as files: the manager passes every key to each run pod, so a setting is written once.
   FLOW_ENV_DIR: /etc/seo-agent/config
@@ -101,6 +101,8 @@ data:
 # restartPolicy Never and the agent's configuration above). Resources are those of the former seo-agent container.
 # Image: the tag sha-{build} becomes the manager's own build, so a release reaches run pods only when this site is
 # deployed (and the web app, worker and manager restart onto it), never in between.
+# The pod spec has no activeDeadlineSeconds (the Job has it): a pod with one counts against the practice sandboxes'
+# ResourceQuota, scope Terminating.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -128,7 +130,7 @@ data:
               imagePullPolicy: IfNotPresent
               command: ["python", "-m", "app.runner"]
               env:
-                # Credentials are files, never in the pod spec (scripts/create-flow-runner-secrets.sh).
+                # Credentials are files (the secrets volume below), never in the pod spec.
                 - { name: SEO_AGENT_SECRETS_DIR, value: /var/run/secrets/seo-agent }
               resources:
                 requests: { cpu: 250m, memory: 768Mi }
@@ -139,10 +141,30 @@ data:
                 - { name: secrets, mountPath: /var/run/secrets/seo-agent, readOnly: true }
           volumes:
             - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
-            - { name: secrets, secret: { secretName: flow-runner-secrets, defaultMode: 0440 } }
+            # Only what a run uses, each key a file of that name, from the Secrets this namespace already has. Not here:
+            # SEO_AGENT_TOKEN (a run serves nothing), Ask the Blog's LiteLLM key, the site's own Secrets. A pod reads them
+            # when it starts, so a rotated value reaches the next run by itself.
+            - name: secrets
+              projected:
+                defaultMode: 0440
+                sources:
+                  - secret: { name: postgres-db-credentials, items: [{ key: uri, path: DATABASE_URL }] }
+                  - secret:
+                      name: seo-agent-env
+                      items:
+                        - { key: SEO_AGENT_CALLBACK_TOKEN, path: SEO_AGENT_CALLBACK_TOKEN }
+                        - { key: LITELLM_API_KEY, path: LITELLM_API_KEY }
+                  - secret: { name: seo-agent-env, optional: true, items: [{ key: SEO_AGENT_SETTINGS_KEY, path: SEO_AGENT_SETTINGS_KEY }] }
+                  - secret: { name: seo-agent-db-credentials, optional: true, items: [{ key: uri, path: SEO_AGENT_DATABASE_URL }] }
+                  - secret:
+                      name: seo-agent-rag
+                      optional: true
+                      items:
+                        - { key: RAG_API_URL, path: RAG_API_URL }
+                        - { key: RAG_BEARER_TOKEN, path: RAG_BEARER_TOKEN }
 ---
 # The agent service and execution manager. Its ServiceAccount token is mounted: it may create, read and delete Jobs in
-# namespace jithendar-runs and read their pods, and nothing else anywhere (flow-runs-10-namespace.yaml).
+# this namespace and read its pods (flow-runs-10-access.yaml says what that reaches).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -265,6 +287,41 @@ spec:
       ports: [{ port: 6443, protocol: TCP }]
     - to: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16] } }]
       ports: [{ port: 443, protocol: TCP }]
+---
+# What a flow run pod may reach; it serves nothing. No public internet and not the Kubernetes API: models go through
+# LiteLLM, embeddings through bge-m3, and everything that needs the internet (crawls, syncs, feeds, media) is the
+# worker's, asked for by callback. An embeddings provider outside the cluster (EMBEDDINGS_PROVIDER=api) would need an
+# egress rule here. Only these pods: a namespace-wide default-deny would cut off every pod here that has no policy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: flow-run
+  namespace: jithendar
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  podSelector: { matchLabels: { app: flow-run } }
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    # The sidecar's own metrics.
+    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } } }]
+      ports: [{ port: 15020, protocol: TCP }, { port: 15090, protocol: TCP }]
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: istio-system } } }]
+      ports: [{ port: 15012, protocol: TCP }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: postgres-db } }, podSelector: { matchLabels: { cnpg.io/cluster: postgres-cluster } } }]
+      ports: [{ port: 5432, protocol: TCP }]
+    - to: [{ podSelector: { matchLabels: { app: jithendar-com-worker } } }]
+      ports: [{ port: 9465, protocol: TCP }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: rag } }, podSelector: { matchLabels: { app: litellm } } }]
+      ports: [{ port: 4000, protocol: TCP }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: rag } }, podSelector: { matchLabels: { app: rag-api } } }]
+      ports: [{ port: 8000, protocol: TCP }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: rag } }, podSelector: { matchLabels: { app: bge-m3 } } }]
+      ports: [{ port: 11434, protocol: TCP }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }, podSelector: { matchLabels: { app: otel-collector } } }]
+      ports: [{ port: 4318, protocol: TCP }]
 ---
 # Headless Service so Prometheus can find the pod; scrape job seo-agent in the k8s-deployments repo. The manager adds
 # what the run pods counted to its own metrics (moks-cms docs/seo/EXECUTION.md).

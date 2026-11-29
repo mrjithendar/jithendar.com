@@ -125,8 +125,8 @@ kubectl -n rag get secret rag-secrets -o jsonpath='{.data.LITELLM_MASTER_KEY}' |
   policies allow `rag/litellm:4000`.
 - The keys are not in Git. moks-rag `scripts/issue-litellm-keys.sh` writes them into `jithendar-com-env`
   (`LITELLM_API_KEY`, `LITELLM_PRACTICE_API_KEY`) and `seo-agent-env` (`LITELLM_API_KEY`, `LITELLM_ASK_API_KEY`).
-  Then run `scripts/create-flow-runner-secrets.sh` (flow run pods have their own copy) and
-  `kubectl -n jithendar rollout restart deploy/seo-agent deploy/jithendar-com deploy/jithendar-com-worker`.
+  Then run `kubectl -n jithendar rollout restart deploy/seo-agent deploy/jithendar-com deploy/jithendar-com-worker`
+  (flow run pods read the Secret when they start).
 - Without the keys, the site makes no model calls: there is no fallback to a provider. Settings → AI & models → LiteLLM
   shows whether the web app and the agent reach LiteLLM, and which aliases it lacks.
 

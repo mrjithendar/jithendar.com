@@ -6,7 +6,7 @@
 #   jithendar-com-worker  the same image doing the background work (WEB_ROLE=worker): scheduled publishing, the job queue,
 #                         backups, and the SEO agent's callbacks (crawls, syncs, feed fetches, media). No public traffic.
 # The SEO agent is its own Deployment again (seo-agent-40-seo-agent.yaml), and every flow run is a pod of its own in
-# namespace jithendar-runs (flow-runs-*.yaml). The two Deployments' web containers differ in WEB_ROLE only
+# this namespace (seo-agent-40-seo-agent.yaml). The two Deployments' web containers differ in WEB_ROLE only
 # (scripts/tests/test_worker.py keeps them so).
 # Exported from the live mk4 cluster (namespace jithendar) on 2026-10-29; cluster-generated fields removed.
 ---
@@ -762,10 +762,7 @@ spec:
     - podSelector:
         matchLabels:
           app: seo-agent
-    - namespaceSelector:
-        matchLabels:
-          kubernetes.io/metadata.name: jithendar-runs
-      podSelector:
+    - podSelector:
         matchLabels:
           app: flow-run
     ports:

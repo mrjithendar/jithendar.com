@@ -1,5 +1,5 @@
 """Flow runs in their own pods (moks-cms D-114): the web and worker Deployments, the manager's rights, the run pod's
-template and the run namespace."""
+template and its network rules, all in namespace jithendar."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def env(container: dict) -> dict:
 
 SITE = "30-jithendar-com.yaml"
 AGENT = "seo-agent-40-seo-agent.yaml"
-RUNS = "flow-runs-10-namespace.yaml"
+ACCESS = "flow-runs-10-access.yaml"
 WEB = one(SITE, "Deployment", "jithendar-com")["spec"]["template"]
 WORKER = one(SITE, "Deployment", "jithendar-com-worker")["spec"]["template"]
 MANAGER = one(AGENT, "Deployment", "seo-agent")["spec"]["template"]
@@ -77,14 +77,14 @@ class PracticeCatalog(unittest.TestCase):
 
 
 class Manager(unittest.TestCase):
-    def test_it_may_only_handle_jobs_and_read_pods_in_the_run_namespace(self) -> None:
-        role = one(RUNS, "Role", "flow-run-manager")
-        self.assertEqual("jithendar-runs", role["metadata"]["namespace"])
+    def test_it_may_only_handle_jobs_and_read_pods_in_this_namespace(self) -> None:
+        role = one(ACCESS, "Role", "flow-run-manager")
+        self.assertEqual("jithendar", role["metadata"]["namespace"])
         self.assertEqual(
             [(["batch"], ["jobs"], ["create", "get", "list", "delete"]), ([""], ["pods"], ["get", "list"])],
             [(r["apiGroups"], r["resources"], r["verbs"]) for r in role["rules"]],
         )
-        binding = one(RUNS, "RoleBinding", "flow-run-manager")
+        binding = one(ACCESS, "RoleBinding", "flow-run-manager")
         self.assertEqual([{"kind": "ServiceAccount", "name": "seo-agent-manager", "namespace": "jithendar"}], binding["subjects"])
         self.assertEqual("seo-agent-manager", MANAGER["spec"]["serviceAccountName"])
 
@@ -92,7 +92,7 @@ class Manager(unittest.TestCase):
         container = MANAGER["spec"]["containers"][0]
         mounts = {m["name"]: m["mountPath"] for m in container["volumeMounts"]}
         self.assertEqual("kubernetes", CONFIG["FLOW_EXECUTION"])
-        self.assertEqual("jithendar-runs", CONFIG["FLOW_RUNS_NAMESPACE"])
+        self.assertEqual("jithendar", CONFIG["FLOW_RUNS_NAMESPACE"])
         self.assertEqual(mounts["config"], CONFIG["FLOW_ENV_DIR"])
         self.assertEqual(f"{mounts['job']}/job.yaml", CONFIG["FLOW_JOB_TEMPLATE"])
 
@@ -121,31 +121,55 @@ class RunPod(unittest.TestCase):
         container = POD["spec"]["containers"][0]
         self.assertNotIn("envFrom", container)
         self.assertEqual([], [e for e in container["env"] if "valueFrom" in e])
-        self.assertEqual(["flow-runner-secrets"], [v["secret"]["secretName"] for v in POD["spec"]["volumes"] if "secret" in v])
+        self.assertEqual([], [v for v in POD["spec"]["volumes"] if "secret" in v])  # never a whole Secret
+
+    def test_it_gets_only_the_keys_a_run_uses(self) -> None:
+        volume = next(v for v in POD["spec"]["volumes"] if v["name"] == "secrets")
+        sources = [source["secret"] for source in volume["projected"]["sources"]]
+        # Every source names its keys: a source without "items" would mount the whole Secret.
+        self.assertEqual(
+            {
+                ("postgres-db-credentials", "uri", "DATABASE_URL", False),
+                ("seo-agent-env", "SEO_AGENT_CALLBACK_TOKEN", "SEO_AGENT_CALLBACK_TOKEN", False),
+                ("seo-agent-env", "LITELLM_API_KEY", "LITELLM_API_KEY", False),
+                ("seo-agent-env", "SEO_AGENT_SETTINGS_KEY", "SEO_AGENT_SETTINGS_KEY", True),
+                ("seo-agent-db-credentials", "uri", "SEO_AGENT_DATABASE_URL", True),
+                ("seo-agent-rag", "RAG_API_URL", "RAG_API_URL", True),
+                ("seo-agent-rag", "RAG_BEARER_TOKEN", "RAG_BEARER_TOKEN", True),
+            },
+            {(s["name"], item["key"], item["path"], s.get("optional", False)) for s in sources for item in s["items"]},
+        )
+
+    def test_it_stays_out_of_the_practice_sandboxes_quota(self) -> None:
+        # That ResourceQuota (scope Terminating) counts pods that have a deadline of their own; the Job carries ours.
+        self.assertNotIn("activeDeadlineSeconds", POD["spec"])
 
     def test_the_network_gives_it_no_internet_and_no_api_server(self) -> None:
-        self.assertEqual(["Ingress", "Egress"], one(RUNS, "NetworkPolicy", "default-deny")["spec"]["policyTypes"])
-        policy = one(RUNS, "NetworkPolicy", "flow-run")["spec"]
+        policy = one(AGENT, "NetworkPolicy", "flow-run")["spec"]
+        self.assertEqual(["Ingress", "Egress"], policy["policyTypes"])
         self.assertEqual(policy["podSelector"]["matchLabels"]["app"], POD["metadata"]["labels"]["app"])
         self.assertEqual([], [t for rule in policy["egress"] for t in rule["to"] if "ipBlock" in t])
 
-    def test_the_namespace_is_restricted_and_meshed(self) -> None:
-        labels = one(RUNS, "Namespace", "jithendar-runs")["metadata"]["labels"]
-        self.assertEqual(("restricted", "enabled"), (labels["pod-security.kubernetes.io/enforce"], labels["istio-injection"]))
+    def test_no_policy_selects_every_pod_of_the_shared_namespace(self) -> None:
+        for path in KUBERNETES.glob("*.yaml"):
+            for d in documents(path.name):
+                if d.get("kind") == "NetworkPolicy":
+                    self.assertTrue(d["spec"]["podSelector"], f"{path.name}: {d['metadata']['name']} selects every pod")
 
-    def test_the_mesh_lets_run_pods_call_the_worker(self) -> None:
-        policy = one("75-mesh.yaml", "AuthorizationPolicy", "allow-known-callers")
-        self.assertIn("jithendar-runs", policy["spec"]["rules"][0]["from"][0]["source"]["namespaces"])
+    def test_the_worker_takes_callbacks_from_run_pods_of_this_namespace(self) -> None:
+        sources = [f for rule in one(SITE, "NetworkPolicy", "jithendar-com")["spec"]["ingress"] if {"port": 9465, "protocol": "TCP"} in rule["ports"] for f in rule["from"]]
+        self.assertIn({"podSelector": {"matchLabels": {"app": "flow-run"}}}, sources)
 
 
-class OwnersNumbers(unittest.TestCase):
-    def test_the_limits_are_left_out_while_a_number_is_missing(self) -> None:
+class ByHand(unittest.TestCase):
+    def test_the_flow_runs_group_is_identity_and_rights_only(self) -> None:
         out = subprocess.run([str(ROOT / "scripts" / "manifests.sh"), "flow-runs"], capture_output=True, text=True, check=True)
-        kinds = [d["kind"] for d in yaml.safe_load_all(out.stdout) if d]
-        unset = "SET-ME" in yaml.safe_dump(documents("flow-runs-20-limits.yaml"))
-        self.assertEqual(not unset, "ResourceQuota" in kinds and "LimitRange" in kinds)
-        self.assertEqual(unset, "left out" in out.stderr)
-        self.assertIn("Namespace", kinds)
+        got = [(d["kind"], d["metadata"]["name"], d["metadata"]["namespace"]) for d in yaml.safe_load_all(out.stdout) if d]
+        self.assertEqual(
+            [("ServiceAccount", "flow-runner", "jithendar"), ("ServiceAccount", "seo-agent-manager", "jithendar"),
+             ("Role", "flow-run-manager", "jithendar"), ("RoleBinding", "flow-run-manager", "jithendar")],
+            got,
+        )
 
 
 if __name__ == "__main__":
