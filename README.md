@@ -15,8 +15,9 @@ up to then came along with it.
 | `docs/` | Sources of the articles' figures, and scripts that check the articles (never shipped) |
 | [`crewconfig/`](crewconfig/README.md) | The CrewAI configuration: every crew with its agents and tasks, flow, skill, schedule, content source and category, and (read-only) the tools, prompt guardrails and model providers. Written and edited from the admin (AI & SEO → Configuration) or here; restored on the site after every deployment |
 | [`kubernetes/`](kubernetes/README.md) | Every manifest the site runs on mk4: the site (CMS image tag, ConfigMap `jithendar-com-site` from `site.json` and `config/`, practice catalog) and the SEO agent. The practice executor deploys from practice-programming |
-| `scripts/` | Deploy (`manifests.sh`, `ci-app-manifests.py`), content check (`check-content.sh`), content push (`push-content.py`), first-time Secrets (`create-*.sh`), site settings (`set-*-config.sh`), CI access (`setup-ci-*.sh`) |
-| `.github/workflows/` | `content.yml` (articles and images, through the site's API), `deploy-kubernetes.yml` (the whole app from `kubernetes/`, then the CrewAI configuration), `crewconfig.yml` (the CrewAI configuration, through the site's API), `check.yml` (pull requests) |
+| `litellm/` | `models.json`: the model aliases the site asks LiteLLM for, created by the `litellm-models` workflow ([below](#the-llm-gateway-litellm)) |
+| `scripts/` | Deploy (`manifests.sh`, `ci-app-manifests.py`), content check (`check-content.sh`), content push (`push-content.py`), the site's LiteLLM models (`litellm-models.py`), first-time Secrets (`create-*.sh`), site settings (`set-*-config.sh`), CI access (`setup-ci-*.sh`) |
+| `.github/workflows/` | `content.yml` (articles and images, through the site's API), `deploy-kubernetes.yml` (the whole app from `kubernetes/`, then the CrewAI configuration), `crewconfig.yml` (the CrewAI configuration, through the site's API), `litellm-models.yml` (the site's models in LiteLLM, by hand only), `check.yml` (pull requests) |
 
 ## Workflows
 
@@ -26,6 +27,7 @@ up to then came along with it.
 | `deploy-kubernetes.yml` | A merged pull request that changes `kubernetes/`, `site.json` or `config/`, or a manual run | Applies the whole app from the manifests (server dry run, diff, apply, restart, wait, smoke test), including ConfigMap `jithendar-com-site` with `site.json` and `config/`. Every manifest names `:latest`, so a restart pulls the newest image: a merged pull request or a manual run restarts every Deployment it applies in namespace `jithendar` (`jithendar-com`, `seo-agent`). Each Deployment is restarted only if it exists; a missing one is skipped with a warning |
 
 | `crewconfig.yml` | Called by `deploy-kubernetes.yml` after each successful deploy, a push to `master` that changes `crewconfig/`, or a manual run | Checks `crewconfig/` (`scripts/crewconfig.py check`), waits until the site's database, migrations and SEO agent are ready, then imports it through the site's API in one transaction, verified and recorded with the commit. An item an admin changed on the site since the last sync is kept and reported (policy `skip`); a manual run can overwrite, refuse on conflicts, remove what is gone, or only plan. A refused or failed import changes nothing and fails the job |
+| `litellm-models.yml` | A manual run only | Creates in LiteLLM the aliases of `litellm/models.json` that are missing and allows them for the site's team and keys; with **apply** off it only reports ([below](#the-llm-gateway-litellm)) |
 
 To move to a moks-cms release by hand, or back to an earlier one, change its tag in `kubernetes/30-jithendar-com.yaml`
 (or the seo-agent manifests) in a pull request. Merging it applies the change.
@@ -90,8 +92,34 @@ with checksums. No secrets: providers say where their key is, never the key.
 Every model call of the site goes through LiteLLM in namespace `rag`, the only LLM gateway (moks-cms D-110, moks-cms
 `docs/LLM_GATEWAY.md`): the SEO agent's flows and crews, Ask the Blog, the web app's drafts, enrichment and AI
 visibility, and the Python practice tutor. LiteLLM chooses the model behind each alias, holds the provider keys and the
-budgets, at https://jithendar.com/llm/ui (a team `jithendar.com` and one key per caller). Its aliases are added by hand
-in that UI (moks-rag README lists the names); `SEO_CREW_MODELS` in `kubernetes/seo-agent-40-seo-agent.yaml` names them.
+budgets, at https://jithendar.com/llm/ui (a team `jithendar.com` and one key per caller). The site asks for its
+aliases by name (`SEO_CREW_MODELS` in `kubernetes/seo-agent-40-seo-agent.yaml` names some); they are added in that UI or
+by the workflow below.
+
+### Creating the site's models (`litellm-models`)
+
+`litellm/models.json` lists each alias the site asks for, the provider model behind it and the name of the credential
+LiteLLM uses (Models + Endpoints → LLM Credentials; add the credentials there first). Actions → `litellm-models` → Run
+workflow (or `scripts/litellm-models.py` with `LITELLM_MASTER_KEY` set):
+
+- **apply** off (the default) only says what would change. **apply** on creates the aliases LiteLLM does not have and
+  allows them for team `jithendar.com` and its four keys.
+- **test** sends one tiny paid request to each chat alias; image and video aliases are not tested.
+- It only adds. An alias that exists is never changed or deleted (edit it in the UI), nothing is taken off a team's or
+  key's list, and budgets are not touched. Nothing runs on a push or a deployment.
+- The team and the keys must exist (moks-rag `scripts/issue-litellm-keys.sh`).
+- Video is not listed: to use it, add `{"name": "moks-cms-video", "model": "<provider/model>", "credential": "<name>",
+  "mode": "video_generation"}`. AI visibility aliases (`moks-cms-visibility-*`) are added the same way, only for the
+  assistants switched on, each pointing at a model with web search (moks-cms `docs/LLM_GATEWAY.md`).
+
+Once, give the repository LiteLLM's master key (it is the gateway's admin key; the workflow uses it from `master` only):
+
+```bash
+kubectl -n rag get secret rag-secrets -o jsonpath='{.data.LITELLM_MASTER_KEY}' | base64 -d \
+  | gh secret set LITELLM_MASTER_KEY -R mrjithendar/jithendar.com
+```
+
+### The keys
 
 - `kubernetes/30-jithendar-com.yaml` sets `LITELLM_BASE_URL` on both containers and allows egress to `rag/litellm:4000`.
 - The keys are not in Git. moks-rag `scripts/issue-litellm-keys.sh` writes them into `jithendar-com-env`

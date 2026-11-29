@@ -1,0 +1,57 @@
+name: litellm-models
+
+# Creates in LiteLLM (namespace rag) the models this site asks for, from litellm/models.json, and allows them for team
+# jithendar.com and its keys (scripts/litellm-models.py, through LiteLLM's API at https://jithendar.com/llm).
+#
+# Runs only by hand (Actions → litellm-models → Run workflow), never on a push or a deployment: a merge creates no
+# model. With "apply" off it only says what it would do. It adds; it never changes or deletes a model, and sets no
+# budget.
+#
+# Needs the repository secret LITELLM_MASTER_KEY (README, "The LLM gateway"). No provider API key: each model names a
+# credential already stored in LiteLLM.
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Create the missing models and allow them (off: only show what would change)'
+        type: boolean
+        default: false
+      test:
+        description: Send one tiny paid request to each chat model
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: litellm-models
+  cancel-in-progress: false
+
+jobs:
+  models:
+    # master only: the secret is the gateway's admin key.
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Models, team and keys in LiteLLM
+        env:
+          LITELLM_URL: https://jithendar.com/llm
+          LITELLM_MASTER_KEY: ${{ secrets.LITELLM_MASTER_KEY }}
+          APPLY: ${{ inputs.apply }}
+          TEST: ${{ inputs.test }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$LITELLM_MASTER_KEY" ]]; then
+            echo '::error::Secret LITELLM_MASTER_KEY is not set (README, "The LLM gateway")'
+            exit 1
+          fi
+          args=()
+          if [[ "$APPLY" == true ]]; then args+=(--apply); fi
+          if [[ "$TEST" == true ]]; then args+=(--test); fi
+          python3 scripts/litellm-models.py "${args[@]}"
