@@ -21,6 +21,10 @@ on:
         description: Send one tiny paid request to each chat model
         type: boolean
         default: true
+  push:
+    branches: [master]
+    paths:
+      - 'litellm/**'
 
 permissions:
   contents: read
