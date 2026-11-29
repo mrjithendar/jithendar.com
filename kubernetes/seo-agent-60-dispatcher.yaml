@@ -43,9 +43,9 @@ spec:
           securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
           containers:
             - name: trigger
-              # The one moks-cms image (D-105: the web app and the SEO agent); the agent's code is in /srv. CI never
+              # The runner image (moks-cms D-114): the agent without the web app; its code is in /srv. CI never
               # applies CronJobs: a person applies this file after a change to it.
-              image: ghcr.io/mrjithendar/moks-cms:latest
+              image: ghcr.io/mrjithendar/moks-cms-runner:latest
               imagePullPolicy: Always
               workingDir: /srv
               command: ["python", "-m", "app.trigger", "dispatch"]
@@ -59,8 +59,8 @@ spec:
               securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
 ---
 # The dispatcher's pods (label app: seo-agent-trigger, as the per-flow trigger pods had) may reach only seo-agent's
-# internal API and DNS: the site's pods on 8080, their seo-agent container (D-105). seo-agent's own NetworkPolicy
-# (seo-agent-40-seo-agent.yaml, on the site's pods) admits them on 8080.
+# internal API and DNS: Deployment seo-agent on 8080 (D-114). seo-agent's own NetworkPolicy
+# (seo-agent-40-seo-agent.yaml) admits them on 8080.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -71,7 +71,7 @@ spec:
   podSelector: { matchLabels: { app: seo-agent-trigger } }
   policyTypes: ["Ingress", "Egress"]
   egress:
-    - to: [{ podSelector: { matchLabels: { app: jithendar-com } } }]
+    - to: [{ podSelector: { matchLabels: { app: seo-agent } } }]
       ports: [{ port: 8080, protocol: TCP }]
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]

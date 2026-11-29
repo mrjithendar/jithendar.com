@@ -1,0 +1,34 @@
+# The ceiling of the run namespace. Every SET-ME is the owner's number: scripts/manifests.sh flow-runs leaves this file
+# out, saying so, while one is left. Then: scripts/manifests.sh flow-runs | kubectl apply -f -
+#
+# What one run pod takes (its container and the Istio sidecar): requests 270m CPU and 832Mi; limits 3 CPU (1 + the
+# sidecar's 2) and 1536Mi. It also uses up to 5 database connections of the role's 50, shared with the site.
+# The quota must leave room above "Flow pods at once" (AI & SEO → Settings → Agent limits) for runs that other runs
+# start: those never wait for a slot.
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: flow-runs
+  namespace: jithendar-runs
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  hard:
+    pods: SET-ME
+    requests.cpu: SET-ME
+    requests.memory: SET-ME
+    limits.memory: SET-ME
+---
+# Per container. max.cpu must be at least 2 (the sidecar's limit) and max.memory at least 1280Mi (the run's limit).
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: flow-runs
+  namespace: jithendar-runs
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  limits:
+    - type: Container
+      max:
+        cpu: SET-ME
+        memory: SET-ME

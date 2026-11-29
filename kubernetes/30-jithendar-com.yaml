@@ -1,10 +1,13 @@
 # Site: Deployment, Service, PodDisruptionBudget, NetworkPolicy (needs Secrets jithendar-com-env and
 # postgres-db-credentials; the last is written by Terraform in the miniKube repo). The images are public on
 # ghcr.io/mrjithendar: no pull secret.
-# Since moks-cms D-105 (2026-11-26) the SEO agent is part of moks-cms: one image, moks-cms:latest, and every pod of this
-# Deployment runs it as two containers, `web` (the site, the image's default command) and `seo-agent` (workingDir /srv,
-# `python -m app.main`; its ConfigMap, Secrets, Services and NetworkPolicy stay in seo-agent-40-seo-agent.yaml). So
-# there is one agent per site pod (KEDA: 2-8); moks-cms seo-agent/app/runs.py makes several agents safe.
+# Since moks-cms D-114 the site is split (moks-cms docs/seo/EXECUTION.md):
+#   jithendar-com         pages, admin and public API only (WEB_ROLE=web); KEDA scales these;
+#   jithendar-com-worker  the same image doing the background work (WEB_ROLE=worker): scheduled publishing, the job queue,
+#                         backups, and the SEO agent's callbacks (crawls, syncs, feed fetches, media). No public traffic.
+# The SEO agent is its own Deployment again (seo-agent-40-seo-agent.yaml), and every flow run is a pod of its own in
+# namespace jithendar-runs (flow-runs-*.yaml). The two Deployments' web containers differ in WEB_ROLE only
+# (scripts/tests/test_worker.py keeps them so).
 # Exported from the live mk4 cluster (namespace jithendar) on 2026-10-29; cluster-generated fields removed.
 ---
 apiVersion: apps/v1
@@ -33,6 +36,7 @@ spec:
       labels:
         app: jithendar-com
         app.kubernetes.io/part-of: jithendar-com
+        jithendar.com/metrics: site
     spec:
       automountServiceAccountToken: false
       initContainers:
@@ -83,14 +87,13 @@ spec:
           value: "true"
         - name: LOG_LEVEL
           value: info
-        # SEO v3 (docs/seo/AGENTS.md): where the seo-agent service is, and the cluster-internal port its callbacks use.
-        # The callback listener starts only when SEO_ORCHESTRATOR=crewai (or its v3 alias langgraph) (set in jithendar-com-env/-public, off by
-        # default: legacy v2 path) and SEO_AGENT_CALLBACK_TOKEN is set.
-        # The agent is this pod's own `seo-agent` container (D-105): runs, LLM budget holds and Ask the Blog stay with
-        # the agent of the pod that serves the request. Its callbacks come back the same way (SEO_AGENT_CALLBACK_URL in
-        # seo-agent-config).
+        # What this Deployment does (D-114): "web" here, "worker" in jithendar-com-worker.
+        - name: WEB_ROLE
+          value: web
+        # SEO v3 (docs/seo/AGENTS.md): where the seo-agent service is, and the cluster-internal port its callbacks use
+        # (the listener runs in the worker only).
         - name: SEO_AGENT_URL
-          value: http://127.0.0.1:8080
+          value: http://seo-agent.jithendar:8080
         - name: SEO_AGENT_CALLBACK_PORT
           value: '9465'
         # No REDIS_URL (removed 2026-11-09): sessions, rate limits and API keys live in Postgres (src/lib/redis.ts).
@@ -189,6 +192,294 @@ spec:
         - containerPort: 9464
           name: metrics
           protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: "/api/health"
+            port: http
+            scheme: HTTP
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 3
+        resources:
+          limits:
+            cpu: '2'
+            # 1Gi left ~150Mi headroom (780-874Mi in use, 2026-11-12): an OOM kill takes a replica out mid-request.
+            memory: 1536Mi
+          requests:
+            cpu: 250m
+            memory: 512Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        startupProbe:
+          failureThreshold: 30
+          httpGet:
+            path: "/api/health"
+            port: http
+            scheme: HTTP
+          periodSeconds: 2
+          successThreshold: 1
+          timeoutSeconds: 1
+        terminationMessagePath: "/dev/termination-log"
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: "/tmp"
+          name: tmp
+        - mountPath: "/app/.next/cache"
+          name: next-cache
+        # Articles live in Postgres and /images/… in R2, both pushed through the site's API (scripts/push-content.py,
+        # .github/workflows/content.yml). These two stay mounted, empty, only so the test fixture site baked into the
+        # moks-cms image is never served or imported as drafts at start (lib/bundled-posts.ts).
+        - mountPath: "/app/content"
+          name: content
+          readOnly: true
+        - mountPath: "/app/public/images"
+          name: images
+          readOnly: true
+        # site.json and config/ from ConfigMap jithendar-com-site (kustomization.yaml generates it from the files at the
+        # repository root; moks-cms src/config/site-files.ts reads them from /app/site at server start).
+        - mountPath: "/app/site"
+          name: site
+          readOnly: true
+        # The practice catalog (init container "practice-catalog").
+        - mountPath: "/app/practice"
+          name: practice
+          readOnly: true
+      dnsPolicy: ClusterFirst
+      enableServiceLinks: false
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext:
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 30
+      topologySpreadConstraints:
+      - labelSelector:
+          matchLabels:
+            app: jithendar-com
+        # Spread only the current revision, and count only nodes the pods may run on (not the tainted control plane).
+        matchLabelKeys:
+        - pod-template-hash
+        nodeTaintsPolicy: Honor
+        maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        # Required: with ScheduleAnyway both replicas once landed on one node, so one node failure was a full outage.
+        whenUnsatisfiable: DoNotSchedule
+      volumes:
+      - emptyDir:
+          sizeLimit: 64Mi
+        name: tmp
+      - emptyDir:
+          sizeLimit: 256Mi
+        name: next-cache
+      - emptyDir:
+          sizeLimit: 1Mi
+        name: content
+      - emptyDir:
+          sizeLimit: 1Mi
+        name: images
+      # Keys are flat (a ConfigMap key cannot hold "/"): config.<name>.json is config/<name>.json. A new file in config/
+      # needs an entry here and in kustomization.yaml.
+      - configMap:
+          name: jithendar-com-site
+          items:
+          - key: site.json
+            path: site.json
+          - key: config.gone.json
+            path: config/gone.json
+          - key: config.hire-me-profile.json
+            path: config/hire-me-profile.json
+          - key: config.redirects.json
+            path: config/redirects.json
+        name: site
+      - emptyDir:
+          sizeLimit: 16Mi
+        name: practice
+---
+# The background work (WEB_ROLE=worker): the same pod as above, never behind the public Service.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: jithendar-com-worker
+    app.kubernetes.io/part-of: jithendar-com
+  name: jithendar-com-worker
+  namespace: jithendar
+spec:
+  progressDeadlineSeconds: 600
+  # One is enough; several are safe (jobs are claimed in the database). Not autoscaled.
+  replicas: 1
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: jithendar-com-worker
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: jithendar-com-worker
+        app.kubernetes.io/part-of: jithendar-com
+        jithendar.com/metrics: site
+    spec:
+      automountServiceAccountToken: false
+      initContainers:
+      # The Python practice problems: the catalog that moks-tech/practice-programming builds and pushes as
+      # practice-catalog:latest (its CI restarts this Deployment when the catalog changes). moks-cms seeds new and
+      # changed problems from PRACTICE_CATALOG_PATH when it starts.
+      - name: practice-catalog
+        image: ghcr.io/mrjithendar/practice-catalog:latest
+        imagePullPolicy: Always
+        command: ["sh", "-c", "cp -R /catalog/. /mnt/practice/"]
+        resources:
+          limits:
+            cpu: 200m
+            memory: 64Mi
+          requests:
+            cpu: 10m
+            memory: 16Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: "/mnt/practice"
+          name: practice
+      containers:
+      - env:
+        - name: PRACTICE_CATALOG_PATH
+          value: /app/practice/python/catalog.generated.json
+        - name: APP_ENV
+          value: production
+        - name: SITE_URL
+          value: https://jithendar.com
+        # Visitors arrive through Cloudflare's proxy: their address and country are CF-Connecting-IP / CF-IPCountry,
+        # used only when the gateway saw one of Cloudflare's addresses (src/lib/client-ip.ts, docs/DEPLOYMENT.md
+        # "Client addresses"). "gateway" = DNS only, no Cloudflare proxy.
+        - name: TRUSTED_EDGE
+          value: cloudflare
+        - name: OTEL_EXPORTER_OTLP_ENDPOINT
+          value: http://otel-collector.observability:4318
+        - name: OTEL_SERVICE_NAME
+          value: jithendar-com
+        # Deployment switch for Ask the Blog (widget and /api/ask). It only allows the feature: an admin turns it on, and
+        # chooses signed-in readers or everyone, in Admin → Automation & AI → Ask the Blog. Set here (not in
+        # jithendar-com-public) so it is in Git; "false" switches the widget and /api/ask off whatever is saved.
+        - name: ASK_BLOG_ENABLED
+          value: "true"
+        - name: LOG_LEVEL
+          value: info
+        # What this Deployment does (D-114): "web" here, "worker" in jithendar-com-worker.
+        - name: WEB_ROLE
+          value: worker
+        # SEO v3 (docs/seo/AGENTS.md): where the seo-agent service is, and the cluster-internal port its callbacks use
+        # (the listener runs in the worker only).
+        - name: SEO_AGENT_URL
+          value: http://seo-agent.jithendar:8080
+        - name: SEO_AGENT_CALLBACK_PORT
+          value: '9465'
+        # No REDIS_URL (removed 2026-11-09): sessions, rate limits and API keys live in Postgres (src/lib/redis.ts).
+        # Do not add it back to jithendar-com-env either: envFrom would pick it up. Still true with the cache bus below.
+        # Cache bus: cross-replica cache invalidation over the shared Valkey, PUBLISH/SUBSCRIBE only (ACL user
+        # site-cachebus, channel jithendar:*, no key access; src/lib/cache-bus.ts, docs/redis-site-cachebus.md). Its own
+        # Secret, written by Terraform in the miniKube repo, and an explicit env entry, never envFrom. optional: the site
+        # starts before the Secret exists and then keeps per-process caches with their TTL, as without it.
+        - name: CACHE_BUS_REDIS_URL
+          valueFrom:
+            secretKeyRef:
+              name: redis-site-cachebus-credentials
+              key: uri
+              optional: true
+        # CrewAI configuration in Git (crewconfig/ of this repository; moks-cms docs/seo/CREWCONFIG.md): where the
+        # admin's AI & SEO → Configuration reads and writes it. Settings saved there win over these. The GitHub token is
+        # a fine-grained token with Contents and Pull requests (read and write) on this repository only, in its own
+        # Secret made by a person (README "CrewAI configuration"), never in Git. optional: without it the admin can still
+        # save a token itself, or the repository editor stays off; deployments restore crewconfig/ either way.
+        - name: CREWAI_CONFIG_REPO
+          value: mrjithendar/jithendar.com
+        - name: CREWAI_CONFIG_BRANCH
+          value: master
+        - name: CREWAI_CONFIG_PATH
+          value: crewconfig
+        - name: CREWAI_CONFIG_GITHUB_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: jithendar-com-crewconfig
+              key: token
+              optional: true
+        # Hybrid RAG (moks-rag, namespace rag; moks-cms docs/RAG.md, D-104): background jobs keep published posts in
+        # rag-api's cms_content collection. The token is the site's own (rag-api 0.2.0: moks-rag
+        # scripts/issue-service-token.sh moks-cms, allowed cms_content only) or, before that, a copy of rag-api's
+        # shared RAG_BEARER_TOKEN, in its own Secret made by a person (README "Hybrid RAG"), never in Git. optional:
+        # without it the sync is off and nothing is sent. Settings saved in Admin → Integrations → Hybrid RAG win over these.
+        - name: RAG_API_URL
+          value: http://rag-api.rag.svc.cluster.local:8000
+        - name: RAG_COLLECTION
+          value: cms_content
+        - name: RAG_SERVICE_NAME
+          value: moks-cms
+        - name: RAG_BEARER_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: jithendar-com-rag
+              key: token
+              optional: true
+        # The only LLM gateway (moks-cms D-110, docs/LLM_GATEWAY.md): LiteLLM in namespace rag (moks-rag) for the web app's
+        # drafts, keyword intents, SEO enrichment, AI visibility and the Python practice tutor. Needs the keys too:
+        # LITELLM_API_KEY and LITELLM_PRACTICE_API_KEY in jithendar-com-env (envFrom), written by moks-rag
+        # scripts/issue-litellm-keys.sh; without them the web app makes no model calls. Models and budgets are LiteLLM's
+        # (aliases cms-claude-sonnet-latest / ops-claude-haiku-latest, added by hand in its Admin UI; the team
+        # jithendar.com and each key).
+        - name: LITELLM_BASE_URL
+          value: http://litellm.rag.svc.cluster.local:4000/v1
+        - name: LITELLM_UI_URL
+          value: https://jithendar.com/llm/ui
+        # Shared CloudNativePG cluster (namespace postgres-db, role and database jithendar), through its PgBouncer
+        # pooler (session mode, so the migrations' advisory lock works). Secret written by Terraform in the miniKube
+        # repo (minikube-infrastructure/postgres.tf, postgres_databases.jithendar); env wins over the stale
+        # DATABASE_URL still in jithendar-com-env.
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: postgres-db-credentials
+              key: uri
+        envFrom:
+        - secretRef:
+            name: jithendar-com-env
+        - configMapRef:
+            name: jithendar-com-public
+            optional: true
+        image: ghcr.io/mrjithendar/moks-cms:latest
+        imagePullPolicy: Always
+        livenessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: "/api/health"
+            port: http
+            scheme: HTTP
+          periodSeconds: 20
+          successThreshold: 1
+          timeoutSeconds: 3
+        name: web
+        ports:
+        - containerPort: 3000
+          name: http
+          protocol: TCP
+        - containerPort: 9464
+          name: metrics
+          protocol: TCP
         - containerPort: 9465
           name: agent-callback
           protocol: TCP
@@ -249,97 +540,6 @@ spec:
         - mountPath: "/app/practice"
           name: practice
           readOnly: true
-      # The SEO agent (moks-cms seo-agent/, D-105): the same image as `web`, its own command, user, environment, memory
-      # limit and probes, so a crew run that runs out of memory restarts this container and not the site. No readiness
-      # probe on purpose: the pod is ready when the site is (and this container has started), so an agent problem never
-      # takes the site out of the Service; liveness restarts the agent alone. Its environment is the former seo-agent
-      # Deployment's (seo-agent-40-seo-agent.yaml: ConfigMap seo-agent-config, Secrets seo-agent-env, seo-agent-rag).
-      - name: seo-agent
-        image: ghcr.io/mrjithendar/moks-cms:latest
-        imagePullPolicy: Always
-        workingDir: /srv
-        command: ["python", "-m", "app.main"]
-        ports:
-        - containerPort: 8080
-          name: agent-http
-          protocol: TCP
-        - containerPort: 8090
-          name: agent-mcp
-          protocol: TCP
-        envFrom:
-        - configMapRef:
-            name: seo-agent-config
-        - secretRef:
-            name: seo-agent-env
-        env:
-        # The only LLM gateway (moks-cms D-110): every flow, crew and Ask the Blog answer through LiteLLM. Needs the keys
-        # in seo-agent-env (LITELLM_API_KEY, LITELLM_ASK_API_KEY: moks-rag scripts/issue-litellm-keys.sh); without them
-        # the agent makes no model calls (no fallback to a provider).
-        - name: LITELLM_BASE_URL
-          value: http://litellm.rag.svc.cluster.local:4000/v1
-        # Shared CloudNativePG cluster through PgBouncer (session mode), the same Secret the site uses.
-        - name: DATABASE_URL
-          valueFrom:
-            secretKeyRef:
-              name: postgres-db-credentials
-              key: uri
-        # Optional, and preferred when present: the agent's own database role with only the privileges its SQL needs
-        # (moks-cms seo-agent/scripts/db-role.sql; runbook in docs/seo/SECURITY.md). Unset until someone creates
-        # Secret seo-agent-db-credentials; then DATABASE_URL above is used.
-        - name: SEO_AGENT_DATABASE_URL
-          valueFrom:
-            secretKeyRef:
-              name: seo-agent-db-credentials
-              key: uri
-              optional: true
-        # The shared moks-rag service (rag-api). Optional: until scripts/create-seo-agent-rag-secret.sh has created
-        # Secret seo-agent-rag, neither is set and the agent runs with moks-rag off.
-        - name: RAG_API_URL
-          valueFrom:
-            secretKeyRef:
-              name: seo-agent-rag
-              key: RAG_API_URL
-              optional: true
-        - name: RAG_BEARER_TOKEN
-          valueFrom:
-            secretKeyRef:
-              name: seo-agent-rag
-              key: RAG_BEARER_TOKEN
-              optional: true
-        # Measured as its own Deployment (moks-cms docs/seo/FLOWS.md "Resources"): ~310 MiB idle with the model loaded,
-        # ~700 MiB peak during a full reindex; the limit leaves room for a crew run.
-        resources:
-          limits:
-            cpu: '1'
-            memory: 1280Mi
-          requests:
-            cpu: 250m
-            memory: 768Mi
-        startupProbe:
-          httpGet:
-            path: "/healthz"
-            port: agent-http
-          periodSeconds: 2
-          failureThreshold: 45
-          timeoutSeconds: 2
-        livenessProbe:
-          httpGet:
-            path: "/healthz"
-            port: agent-http
-          periodSeconds: 20
-          failureThreshold: 3
-          timeoutSeconds: 3
-        securityContext:
-          runAsUser: 10001
-          runAsGroup: 10001
-          allowPrivilegeEscalation: false
-          capabilities:
-            drop:
-            - ALL
-          readOnlyRootFilesystem: true
-        volumeMounts:
-        - mountPath: "/tmp"
-          name: agent-tmp
       dnsPolicy: ClusterFirst
       enableServiceLinks: false
       restartPolicy: Always
@@ -351,18 +551,6 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       terminationGracePeriodSeconds: 30
-      topologySpreadConstraints:
-      - labelSelector:
-          matchLabels:
-            app: jithendar-com
-        # Spread only the current revision, and count only nodes the pods may run on (not the tainted control plane).
-        matchLabelKeys:
-        - pod-template-hash
-        nodeTaintsPolicy: Honor
-        maxSkew: 1
-        topologyKey: kubernetes.io/hostname
-        # Required: with ScheduleAnyway both replicas once landed on one node, so one node failure was a full outage.
-        whenUnsatisfiable: DoNotSchedule
       volumes:
       - emptyDir:
           sizeLimit: 64Mi
@@ -393,10 +581,6 @@ spec:
       - emptyDir:
           sizeLimit: 16Mi
         name: practice
-      # The seo-agent container's /tmp (HOME, CrewAI's storage dir; nothing persistent).
-      - emptyDir:
-          sizeLimit: 256Mi
-        name: agent-tmp
 ---
 apiVersion: v1
 kind: Service
@@ -420,9 +604,9 @@ spec:
   sessionAffinity: None
   type: ClusterIP
 ---
-# SEO v3: the seo-agent's callback API on the site pods (port 9465). Separate from the public Service on purpose: the
-# Istio VirtualService routes only jithendar-com:80, so nothing outside the cluster can reach this port; the
-# NetworkPolicy below admits only seo-agent pods to it, and every request needs SEO_AGENT_CALLBACK_TOKEN.
+# SEO v3: the seo-agent's callback API, on the worker pod (port 9465, D-114). Separate from the public Service on
+# purpose: the Istio VirtualService routes only jithendar-com:80, so nothing outside the cluster can reach this port; the
+# NetworkPolicy below admits only the agent and the flow run pods to it, and every request needs SEO_AGENT_CALLBACK_TOKEN.
 apiVersion: v1
 kind: Service
 metadata:
@@ -438,7 +622,7 @@ spec:
     protocol: TCP
     targetPort: agent-callback
   selector:
-    app: jithendar-com
+    app: jithendar-com-worker
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -482,15 +666,14 @@ spec:
       podSelector:
         matchLabels:
           cnpg.io/cluster: postgres-cluster
-  # The SEO agent's internal API (admin run API, /api/ask proxy): the site calls its own pod's agent on 127.0.0.1, which
-  # no NetworkPolicy sees; this admits the other site pods' agents too (Service seo-agent), as before the seo-agent pods.
+  # The SEO agent's internal API (admin run API, /api/ask proxy; Service seo-agent).
   - ports:
     - port: 8080
       protocol: TCP
     to:
     - podSelector:
         matchLabels:
-          app: jithendar-com
+          app: seo-agent
   # Python practice executor API (kubernetes/practice-executor-*.yaml; PRACTICE_EXECUTOR_URL=http://practice-executor.jithendar).
   - ports:
     - port: 8080
@@ -511,7 +694,7 @@ spec:
       podSelector:
         matchLabels:
           app: rag-api
-  # LiteLLM, the LLM gateway (LITELLM_BASE_URL above, moks-cms D-109), for both containers of the pod. moks-rag's
+  # LiteLLM, the LLM gateway (LITELLM_BASE_URL above, moks-cms D-109), for the web and worker pods. moks-rag's
   # AuthorizationPolicy litellm-callers admits namespace jithendar on port 4000. Every other rag service stays closed
   # to this namespace (the agent's bge-m3 rule is in seo-agent-40-seo-agent.yaml).
   - ports:
@@ -574,18 +757,25 @@ spec:
     ports:
     - port: 9464
       protocol: TCP
-  # SEO v3: callbacks from the SEO agent only (token-protected as well). Its own pod's agent calls 127.0.0.1 (no
-  # NetworkPolicy involved); this admits another site pod's agent through Service jithendar-com-internal.
+  # SEO v3: callbacks from the SEO agent and its flow run pods only (token-protected as well). Only the worker listens.
   - from:
     - podSelector:
         matchLabels:
-          app: jithendar-com
+          app: seo-agent
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: jithendar-runs
+      podSelector:
+        matchLabels:
+          app: flow-run
     ports:
     - port: 9465
       protocol: TCP
   podSelector:
-    matchLabels:
-      app: jithendar-com
+    matchExpressions:
+    - key: app
+      operator: In
+      values: [jithendar-com, jithendar-com-worker]
   policyTypes:
   - Ingress
   - Egress
@@ -601,8 +791,10 @@ metadata:
   namespace: jithendar
 spec:
   podSelector:
-    matchLabels:
-      app: jithendar-com
+    matchExpressions:
+    - key: app
+      operator: In
+      values: [jithendar-com, jithendar-com-worker]
   policyTypes:
   - Egress
   egress:

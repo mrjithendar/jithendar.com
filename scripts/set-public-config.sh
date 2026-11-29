@@ -5,7 +5,7 @@
 #   KUBE_CONTEXT=mk4 scripts/set-public-config.sh
 #   (kube context: KUBE_CONTEXT=<name>, else the current context with a confirmation prompt; scripts/lib/kube-context.sh)
 # Leave a prompt empty to leave that setting unset. Then restart:
-#   kubectl -n jithendar rollout restart deployment/jithendar-com
+#   kubectl -n jithendar rollout restart deployment/jithendar-com deployment/jithendar-com-worker
 set -euo pipefail
 # shellcheck source=/dev/null
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib/kube-context.sh"
@@ -27,4 +27,4 @@ read -r -p "Generate a new IndexNow key? [y/N]: " gen
 
 kubectl -n "$NS" create configmap jithendar-com-public "${args[@]}" --dry-run=client -o yaml \
   | kubectl -n "$NS" apply -f -
-echo "ConfigMap $NS/jithendar-com-public updated. Restart: kubectl -n $NS rollout restart deployment/jithendar-com"
+echo "ConfigMap $NS/jithendar-com-public updated. Restart: kubectl -n $NS rollout restart deployment/jithendar-com deployment/jithendar-com-worker"

@@ -1,0 +1,152 @@
+"""Flow runs in their own pods (moks-cms D-114): the web and worker Deployments, the manager's rights, the run pod's
+template and the run namespace."""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+KUBERNETES = ROOT / "kubernetes"
+
+
+def documents(name: str) -> list[dict]:
+    return [d for d in yaml.safe_load_all((KUBERNETES / name).read_text(encoding="utf-8")) if d]
+
+
+def one(name: str, kind: str, resource: str) -> dict:
+    return next(d for d in documents(name) if d["kind"] == kind and d["metadata"]["name"] == resource)
+
+
+def env(container: dict) -> dict:
+    return {e["name"]: e for e in container["env"]}
+
+
+SITE = "30-jithendar-com.yaml"
+AGENT = "seo-agent-40-seo-agent.yaml"
+RUNS = "flow-runs-10-namespace.yaml"
+WEB = one(SITE, "Deployment", "jithendar-com")["spec"]["template"]
+WORKER = one(SITE, "Deployment", "jithendar-com-worker")["spec"]["template"]
+MANAGER = one(AGENT, "Deployment", "seo-agent")["spec"]["template"]
+CONFIG = one(AGENT, "ConfigMap", "seo-agent-config")["data"]
+JOB = yaml.safe_load(one(AGENT, "ConfigMap", "seo-agent-flow-job")["data"]["job.yaml"])
+POD = JOB["spec"]["template"]
+
+
+class WebAndWorker(unittest.TestCase):
+    def test_the_web_pod_runs_the_site_only(self) -> None:
+        self.assertEqual(["web"], [c["name"] for c in WEB["spec"]["containers"]])
+        self.assertEqual("web", env(WEB["spec"]["containers"][0])["WEB_ROLE"]["value"])
+
+    def test_the_worker_is_the_web_container_with_another_role(self) -> None:
+        web, worker = WEB["spec"]["containers"][0], WORKER["spec"]["containers"][0]
+        self.assertEqual("worker", env(worker)["WEB_ROLE"]["value"])
+        self.assertEqual({k: v for k, v in env(web).items() if k != "WEB_ROLE"}, {k: v for k, v in env(worker).items() if k != "WEB_ROLE"})
+        for field in ("image", "envFrom", "volumeMounts", "resources", "securityContext"):
+            self.assertEqual(web[field], worker[field], field)
+        self.assertEqual(WEB["spec"]["volumes"], WORKER["spec"]["volumes"])
+        self.assertEqual(WEB["spec"]["initContainers"], WORKER["spec"]["initContainers"])
+
+    def test_only_the_worker_takes_callbacks_and_only_web_pods_take_visitors(self) -> None:
+        self.assertEqual({"app": "jithendar-com-worker"}, one(SITE, "Service", "jithendar-com-internal")["spec"]["selector"])
+        self.assertEqual({"app": "jithendar-com"}, one(SITE, "Service", "jithendar-com")["spec"]["selector"])
+        self.assertNotEqual(WEB["metadata"]["labels"]["app"], WORKER["metadata"]["labels"]["app"])
+        self.assertEqual("http://jithendar-com-internal.jithendar:9465", CONFIG["SEO_AGENT_CALLBACK_URL"])
+
+    def test_prometheus_still_finds_both(self) -> None:
+        selector = one("70-observability.yaml", "Service", "jithendar-com-metrics")["spec"]["selector"]
+        for template in (WEB, WORKER):
+            self.assertTrue(selector.items() <= template["metadata"]["labels"].items())
+
+
+class PracticeCatalog(unittest.TestCase):
+    def test_the_ci_deployer_may_restart_every_deployment_that_loads_the_catalog(self) -> None:
+        loads = {
+            d["metadata"]["name"]
+            for d in documents(SITE)
+            if d["kind"] == "Deployment" and any("practice-catalog" in c["image"] for c in d["spec"]["template"]["spec"].get("initContainers", []))
+        }
+        role = one("80-ci-deployer.yaml", "Role", "github-ci-deployer")
+        may = {n for rule in role["rules"] if "patch" in rule["verbs"] for n in rule.get("resourceNames", [])}
+        self.assertEqual({"jithendar-com", "jithendar-com-worker"}, loads)
+        self.assertLessEqual(loads, may)
+
+
+class Manager(unittest.TestCase):
+    def test_it_may_only_handle_jobs_and_read_pods_in_the_run_namespace(self) -> None:
+        role = one(RUNS, "Role", "flow-run-manager")
+        self.assertEqual("jithendar-runs", role["metadata"]["namespace"])
+        self.assertEqual(
+            [(["batch"], ["jobs"], ["create", "get", "list", "delete"]), ([""], ["pods"], ["get", "list"])],
+            [(r["apiGroups"], r["resources"], r["verbs"]) for r in role["rules"]],
+        )
+        binding = one(RUNS, "RoleBinding", "flow-run-manager")
+        self.assertEqual([{"kind": "ServiceAccount", "name": "seo-agent-manager", "namespace": "jithendar"}], binding["subjects"])
+        self.assertEqual("seo-agent-manager", MANAGER["spec"]["serviceAccountName"])
+
+    def test_its_configuration_points_at_what_is_mounted(self) -> None:
+        container = MANAGER["spec"]["containers"][0]
+        mounts = {m["name"]: m["mountPath"] for m in container["volumeMounts"]}
+        self.assertEqual("kubernetes", CONFIG["FLOW_EXECUTION"])
+        self.assertEqual("jithendar-runs", CONFIG["FLOW_RUNS_NAMESPACE"])
+        self.assertEqual(mounts["config"], CONFIG["FLOW_ENV_DIR"])
+        self.assertEqual(f"{mounts['job']}/job.yaml", CONFIG["FLOW_JOB_TEMPLATE"])
+
+    def test_the_configuration_passed_to_run_pods_holds_no_secret(self) -> None:
+        secret = re.compile(r"(_API_KEY|_PASSWORD|_SECRET|DATABASE_URL|_CALLBACK_TOKEN|_BEARER_TOKEN|_SETTINGS_KEY)$|^SEO_AGENT_TOKEN$")
+        self.assertEqual([], [k for k in CONFIG if secret.search(k)])
+
+
+class RunPod(unittest.TestCase):
+    def test_it_is_the_runner_with_nothing_to_spare(self) -> None:
+        spec, container = POD["spec"], POD["spec"]["containers"][0]
+        self.assertEqual("flow", container["name"])
+        manager = MANAGER["spec"]["containers"][0]["image"]
+        # The manager's repository, at the manager's own build (never :latest, which a release moves at any time).
+        self.assertEqual(manager.rsplit(":", 1)[0] + ":sha-{build}", container["image"])
+        self.assertIn("moks-cms-runner", container["image"])
+        self.assertEqual(["python", "-m", "app.runner"], container["command"])
+        self.assertEqual("flow-runner", spec["serviceAccountName"])
+        self.assertTrue(spec["securityContext"]["runAsNonRoot"])
+        self.assertEqual("RuntimeDefault", spec["securityContext"]["seccompProfile"]["type"])
+        self.assertEqual({"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}}, container["securityContext"])
+        self.assertTrue(container["resources"]["requests"] and container["resources"]["limits"])
+        self.assertFalse([v for v in spec["volumes"] if "hostPath" in v])
+
+    def test_credentials_are_files_never_environment(self) -> None:
+        container = POD["spec"]["containers"][0]
+        self.assertNotIn("envFrom", container)
+        self.assertEqual([], [e for e in container["env"] if "valueFrom" in e])
+        self.assertEqual(["flow-runner-secrets"], [v["secret"]["secretName"] for v in POD["spec"]["volumes"] if "secret" in v])
+
+    def test_the_network_gives_it_no_internet_and_no_api_server(self) -> None:
+        self.assertEqual(["Ingress", "Egress"], one(RUNS, "NetworkPolicy", "default-deny")["spec"]["policyTypes"])
+        policy = one(RUNS, "NetworkPolicy", "flow-run")["spec"]
+        self.assertEqual(policy["podSelector"]["matchLabels"]["app"], POD["metadata"]["labels"]["app"])
+        self.assertEqual([], [t for rule in policy["egress"] for t in rule["to"] if "ipBlock" in t])
+
+    def test_the_namespace_is_restricted_and_meshed(self) -> None:
+        labels = one(RUNS, "Namespace", "jithendar-runs")["metadata"]["labels"]
+        self.assertEqual(("restricted", "enabled"), (labels["pod-security.kubernetes.io/enforce"], labels["istio-injection"]))
+
+    def test_the_mesh_lets_run_pods_call_the_worker(self) -> None:
+        policy = one("75-mesh.yaml", "AuthorizationPolicy", "allow-known-callers")
+        self.assertIn("jithendar-runs", policy["spec"]["rules"][0]["from"][0]["source"]["namespaces"])
+
+
+class OwnersNumbers(unittest.TestCase):
+    def test_the_limits_are_left_out_while_a_number_is_missing(self) -> None:
+        out = subprocess.run([str(ROOT / "scripts" / "manifests.sh"), "flow-runs"], capture_output=True, text=True, check=True)
+        kinds = [d["kind"] for d in yaml.safe_load_all(out.stdout) if d]
+        unset = "SET-ME" in yaml.safe_dump(documents("flow-runs-20-limits.yaml"))
+        self.assertEqual(not unset, "ResourceQuota" in kinds and "LimitRange" in kinds)
+        self.assertEqual(unset, "left out" in out.stderr)
+        self.assertIn("Namespace", kinds)
+
+
+if __name__ == "__main__":
+    unittest.main()

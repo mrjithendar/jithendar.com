@@ -1,0 +1,117 @@
+# Where flow run pods live (moks-cms D-114, docs/seo/EXECUTION.md): one Job, so one pod, per run, made by Deployment
+# jithendar/seo-agent. Applied by a person, never by CI (it grants identity and rights):
+#   scripts/manifests.sh flow-runs | kubectl apply -f -
+#   scripts/create-flow-runner-secrets.sh
+# The namespace holds only what a run needs: whoever may create a Job here can mount its Secrets.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: jithendar-runs
+  labels:
+    app.kubernetes.io/part-of: jithendar-com
+    istio-injection: enabled
+    # Every pod, the Istio sidecar included (CNI, native sidecar): non-root, no capabilities, seccomp, no host access.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+# The run pods' identity: no rights at all, no token in the pod. The mesh and bge-m3 know it by name.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: flow-runner
+  namespace: jithendar-runs
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+automountServiceAccountToken: false
+---
+# The agent service (Deployment jithendar/seo-agent).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: seo-agent-manager
+  namespace: jithendar
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+automountServiceAccountToken: false
+---
+# All it may do anywhere: Jobs here, and reading their pods to say why one failed. No Secrets, no exec, no logs.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: flow-run-manager
+  namespace: jithendar-runs
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: flow-run-manager
+  namespace: jithendar-runs
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: flow-run-manager
+subjects:
+  - kind: ServiceAccount
+    name: seo-agent-manager
+    namespace: jithendar
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: jithendar-runs
+spec:
+  mtls:
+    mode: STRICT
+---
+# Nothing in or out unless a rule below says so.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: jithendar-runs
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+# What a run pod may reach. No public internet and not the Kubernetes API: models go through LiteLLM, embeddings through
+# bge-m3, and everything that needs the internet (crawls, syncs, feeds, media) is the worker's, asked for by callback.
+# An embeddings provider outside the cluster (EMBEDDINGS_PROVIDER=api) would need an egress rule here.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: flow-run
+  namespace: jithendar-runs
+spec:
+  podSelector: { matchLabels: { app: flow-run } }
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    # The sidecar's own metrics only; a run pod serves nothing.
+    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } } }]
+      ports: [{ port: 15020, protocol: TCP }, { port: 15090, protocol: TCP }]
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: istio-system } } }]
+      ports: [{ port: 15012, protocol: TCP }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: postgres-db } }, podSelector: { matchLabels: { cnpg.io/cluster: postgres-cluster } } }]
+      ports: [{ port: 5432, protocol: TCP }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: jithendar } }, podSelector: { matchLabels: { app: jithendar-com-worker } } }]
+      ports: [{ port: 9465, protocol: TCP }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: rag } }, podSelector: { matchLabels: { app: litellm } } }]
+      ports: [{ port: 4000, protocol: TCP }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: rag } }, podSelector: { matchLabels: { app: rag-api } } }]
+      ports: [{ port: 8000, protocol: TCP }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: rag } }, podSelector: { matchLabels: { app: bge-m3 } } }]
+      ports: [{ port: 11434, protocol: TCP }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }, podSelector: { matchLabels: { app: otel-collector } } }]
+      ports: [{ port: 4318, protocol: TCP }]

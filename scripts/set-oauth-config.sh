@@ -46,4 +46,4 @@ trap 'rm -f "$patch"' EXIT
 } > "$patch"
 kubectl -n "$NS" patch secret "$SECRET" --type merge --patch-file "$patch" >/dev/null
 echo "Updated ${KEYS[*]} in $NS/$SECRET (values not shown)."
-echo "Restart to apply: kubectl -n $NS rollout restart deployment/jithendar-com"
+echo "Restart to apply: kubectl -n $NS rollout restart deployment/jithendar-com deployment/jithendar-com-worker"
