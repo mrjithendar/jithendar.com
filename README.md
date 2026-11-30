@@ -152,7 +152,9 @@ The workflows need these, which moved here from moks-cms:
   Secret the sync stays off.
   Then, once, Admin → Integrations → Hybrid RAG → Reindex all posts (the backfill; rag-api skips posts it already has
   unchanged). The SEO agent's token: `scripts/create-seo-agent-rag-secret.sh`.
-- **Manifests** (deploy-kubernetes.yml): `scripts/setup-ci-applier.sh` (secret `MK4_CI_APPLY_TOKEN`, variable `MINIKUBE_DEPLOY=true`).
+- **Manifests** (deploy-kubernetes.yml, on the Contabo k3s cluster through an SSH tunnel): mrjithendar/k8s-deployments →
+  Actions → Contabo k3s CI access writes the `CONTABO_K3S_*` secrets here (`contabo-k3s/ci-access.yml` there); variable
+  `MINIKUBE_DEPLOY=true`. `scripts/setup-ci-applier.sh` is mk4's (secret `MK4_CI_APPLY_TOKEN`).
 - **moks-cms → this repository**: in moks-cms, variable `RELEASE_NOTIFY_REPOS=moks-tech/jithendar.com` and secret
   `RELEASE_NOTIFY_TOKEN` (a fine-grained token with Contents: read and write on this repository).
 

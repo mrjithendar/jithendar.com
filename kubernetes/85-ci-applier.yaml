@@ -16,8 +16,10 @@
 # write Secrets (as committed here), or touch any other namespace or anything else cluster-wide. Separate from
 # github-ci-deployer (80-ci-deployer.yaml), which only restarts Deployments.
 #
-# CI cannot apply the ClusterRole and ClusterRoleBinding in this file (cluster-wide RBAC stays with a person):
-# scripts/setup-ci-applier.sh applies the whole file and stores the token as the repository secret MK4_CI_APPLY_TOKEN.
+# CI cannot apply the ClusterRole and ClusterRoleBinding in this file (cluster-wide RBAC stays with a person). On the
+# Contabo cluster, mrjithendar/k8s-deployments → Actions → Contabo k3s CI access applies the whole file and stores
+# the token as the repository secret CONTABO_K3S_CI_APPLY_TOKEN (on mk4: scripts/setup-ci-applier.sh,
+# MK4_CI_APPLY_TOKEN).
 # Run it again after changing them.
 apiVersion: v1
 kind: ServiceAccount
@@ -127,7 +129,8 @@ subjects:
   namespace: jithendar
 ---
 # Long-lived token for the kubeconfig; the token controller fills in data.token. Delete this Secret to revoke it
-# (ROTATE=1 scripts/setup-ci-applier.sh does that and issues a new one).
+# (Contabo k3s CI access with rotate_tokens does that and issues a new one; on mk4: ROTATE=1
+# scripts/setup-ci-applier.sh).
 apiVersion: v1
 kind: Secret
 metadata:
