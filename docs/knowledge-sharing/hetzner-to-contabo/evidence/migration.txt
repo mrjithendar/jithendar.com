@@ -1,0 +1,30 @@
+The move as of 30 November 2026, 13:45 UTC, from pull requests and workflow runs (all public).
+
+== k8s-deployments (https://github.com/mrjithendar/k8s-deployments)
+#50  2026-11-29 06:17  Add ovh-k3s: OVHcloud k3s nodes (replaced the next morning)
+#51  2026-11-30 05:12  Replace ovh-k3s with contabo-k3s
+#52-#57                instance ids, takeover guard, Cloudflare checks, master moved to the EU region
+#58  06:59             Cloudflare round-robin DNS (load_balancer = "dns")
+#59  07:40             cluster traffic over a Contabo private network
+#60-#67                drains, nodes read from the Contabo account, network cards after reinstalls, faster Ansible
+#68  10:24             the platform stack (minikube-infrastructure) on the Contabo cluster
+#71  11:21             flannel VXLAN instead of WireGuard; k3s's own metrics-server kept
+#73  11:46             other repositories reach the API through an SSH tunnel as kube-tunnel, own ServiceAccounts
+#75  11:50             public Grafana, Tempo, PostgreSQL backups, Cloudflare Access from the environment
+#76  11:51             workflow "Migrate cluster": Secrets, namespace labels, databases, volumes
+#77, #78               CI access for the flow-run ServiceAccounts; Helm's metrics-server forgotten where k3s runs its own
+28 pull requests (#51-#78) between 05:12 and 12:24 UTC, all but #72 (a dependency bump) for Contabo.
+
+== Application repositories, deploys to Contabo through the SSH tunnel
+jithendar.com #43 (11:47), practice-programming #8 (13:06), moks-rag #26 (13:18), monitoring #6 (13:18): merged
+
+== Images for amd64 (mk4 is Arm64, Contabo amd64)
+moks-cms #241 and practice-programming #9 (13:06): every image built for linux/amd64 and linux/arm64, natively
+moks-rag-api: still arm64 only
+
+== Where it stands
+Done:        4 servers, k3s, private network, Cloudflare DNS records; CI access for the four repositories
+In progress: the platform apply (Create Contabo k3s): last run stopped at the otel-collector Helm release left by the
+             first, failed apply; amd64 images (moks-cms's first multi-arch release, moks-rag-api)
+Not started: Migrate cluster: check, secrets, databases, volumes; trial run; cutover; deleting Hetzner
+The site is served by mk4.
