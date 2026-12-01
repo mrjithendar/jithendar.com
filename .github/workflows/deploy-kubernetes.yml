@@ -15,11 +15,15 @@ name: deploy to kubernetes
 #   push to master → a merged pull request or a direct commit that touches the paths below: apply, restart every
 #                    Deployment it applies. ([skip ci] in the commit message skips it.)
 #   manual run     → Actions → deploy to kubernetes → Run workflow, on the default branch: the same; use it after a
-#                    moks-cms release to roll the site onto the new :latest.
+#                    moks-cms release to roll onto the new :latest. Input `restart` (2026-12-01): everything (default),
+#                    website (the Deployments running ghcr.io/mrjithendar/moks-cms) or crews (those running
+#                    moks-cms-runner, the SEO agent), picked by image (scripts/rollouts-by-image.py). The moks-cms
+#                    release's summary says which images it built: restart those.
 #   pull request   → plan only (job `plan`): render the groups of kubernetes/ (scripts/manifests.sh), keep the objects
 #                    CI applies (scripts/ci-app-manifests.py), list the rest. No cluster access.
-# A changed ConfigMap also restarts its group's Deployments. A Deployment is restarted only if it exists in namespace
-# jithendar; a missing one is skipped with a warning.
+# A changed ConfigMap also restarts its group's Deployments, whatever `restart` says. A Deployment is restarted only if
+# it exists in namespace jithendar; a missing one is skipped with a warning. The site group restarts and becomes ready
+# before the seo-agent group restarts: the web app applies the database migrations the agent needs when it starts.
 # Each deploy: render, point the Kubernetes API NetworkPolicies (label kube-api-egress) at the cluster's live API server
 # address (scripts/kube-api-egress.py: EndpointSlice default/kubernetes, so a new control plane address never blocks
 # the pods that use the API), server-side dry run, diff, apply, restart, wait for every Deployment and StatefulSet, smoke-test
@@ -39,9 +43,12 @@ name: deploy to kubernetes
 #                      (including CI's own), quotas, PeerAuthentication and AuthorizationPolicy.
 #                      Owner decision 2026-11-14 (moks-cms, services/www/docs/DEPLOYMENT.md): a merged pull request can
 #                      therefore change what CI itself may do in the namespace.
-#   seo-agent          application objects only; its CronJobs stay with a person
+#   seo-agent          application objects, and the flow dispatcher CronJob (seo-flow-dispatcher, since 2026-12-01:
+#                      it starts every scheduled CrewAI flow, and the move to Contabo had left it behind). Until the
+#                      Role in 85-ci-applier.yaml lets CI manage CronJobs (it applies that Role itself, in this same
+#                      deploy), the CronJob is left out with a warning and the next deploy applies it.
 # Never applied by CI: Secrets, ClusterRoles and ClusterRoleBindings, ClusterIssuers, the RuntimeClass, admission
-# policies, CronJobs. Nothing is ever deleted (no --prune).
+# policies, any other CronJob. Nothing is ever deleted (no --prune).
 #
 # Cluster access: ServiceAccount jithendar/github-ci-applier (kubernetes/85-ci-applier.yaml) on the Contabo cluster,
 # through an SSH tunnel (.github/actions/contabo-k3s-api: its API only answers the administrators' addresses). Secrets
@@ -52,6 +59,12 @@ name: deploy to kubernetes
 
 on:
   workflow_dispatch:
+    inputs:
+      restart:
+        description: "Restart after applying: everything, only the website (moks-cms image) or only the crews (moks-cms-runner image, the SEO agent)"
+        type: choice
+        options: [everything, website, crews]
+        default: everything
   push:
     branches: [master]
     # The same paths for both events.
@@ -63,6 +76,7 @@ on:
       - 'scripts/ci-app-manifests.py'
       - 'scripts/preflight-deploy.py'
       - 'scripts/kube-api-egress.py'
+      - 'scripts/rollouts-by-image.py'
       - '.github/actions/contabo-k3s-api/**'
       - '.github/workflows/deploy-kubernetes.yml'
   pull_request:
@@ -74,6 +88,7 @@ on:
       - 'scripts/ci-app-manifests.py'
       - 'scripts/preflight-deploy.py'
       - 'scripts/kube-api-egress.py'
+      - 'scripts/rollouts-by-image.py'
       - '.github/actions/contabo-k3s-api/**'
       - '.github/workflows/deploy-kubernetes.yml'
 
@@ -164,9 +179,24 @@ jobs:
         run: python scripts/kube-api-egress.py "$RUNNER_TEMP/site.yaml" "$RUNNER_TEMP/seo-agent.yaml"
       - name: Apply to contabo-k3s
         id: apply
+        env:
+          RESTART: ${{ github.event.inputs.restart || 'everything' }}
         run: |
           set -euo pipefail
           groups=(site seo-agent)
+
+          # The flow dispatcher CronJob needs the CronJob rights the Role in 85-ci-applier.yaml gives; CI applies that
+          # Role itself (site group), but every dry run comes before any apply. Until the Role has them, leave the
+          # CronJob out: the Role is applied below, and the next deploy applies the CronJob.
+          if ! kubectl auth can-i create cronjobs.batch --quiet || ! kubectl auth can-i patch cronjobs.batch --quiet; then
+            echo "::warning::github-ci-applier may not manage CronJobs yet, so the flow dispatcher CronJob is left out of this deploy. This deploy applies the Role that allows it; run the deploy once more to apply the CronJob."
+            python - "$RUNNER_TEMP/seo-agent.yaml" <<'PY'
+          import sys, yaml
+          path = sys.argv[1]
+          docs = [d for d in yaml.safe_load_all(open(path, encoding="utf-8")) if d and d.get("kind") != "CronJob"]
+          open(path, "w", encoding="utf-8").write(yaml.safe_dump_all(docs, sort_keys=False))
+          PY
+          fi
 
           # A ServiceAccount a person has still to create would leave its Deployment without pods: stop here instead.
           python scripts/preflight-deploy.py accounts "$RUNNER_TEMP/site.yaml" "$RUNNER_TEMP/seo-agent.yaml"
@@ -190,29 +220,47 @@ jobs:
 
           for g in "${groups[@]}"; do kubectl apply -f "$RUNNER_TEMP/$g.yaml"; done
 
-          # A restart pulls the newest :latest (imagePullPolicy Always): every Deployment this deploy applies.
+          # A restart pulls the newest :latest (imagePullPolicy Always): every Deployment this deploy applies, or
+          # with `restart` website / crews only those running that image (scripts/rollouts-by-image.py).
           ns=jithendar
-          mapfile -t wanted < <(grep '^deployment/' "$RUNNER_TEMP/rollouts.txt" || true)
+          case "$RESTART" in
+            website) image=ghcr.io/mrjithendar/moks-cms ;;
+            crews) image=ghcr.io/mrjithendar/moks-cms-runner ;;
+            *) image="" ;;
+          esac
+          if [[ -n "$image" ]]; then
+            mapfile -t wanted < <(python scripts/rollouts-by-image.py "$image" "$RUNNER_TEMP/site.yaml" "$RUNNER_TEMP/seo-agent.yaml" | grep '^deployment/' || true)
+          else
+            mapfile -t wanted < <(grep '^deployment/' "$RUNNER_TEMP/rollouts.txt" || true)
+          fi
           # Pods read a ConfigMap only when they start (envFrom), so a changed ConfigMap also restarts its group's
-          # Deployments; otherwise the new values would wait for the next image release.
+          # Deployments, whatever `restart` says; otherwise the new values would wait for the next image release.
           for g in "${groups[@]}"; do
             if grep -qE '^(diff|---|\+\+\+) .*\.ConfigMap\.' "$RUNNER_TEMP/$g.diff"; then
               mapfile -t -O "${#wanted[@]}" wanted < <(grep '^deployment/' "$RUNNER_TEMP/$g.rollouts" || true)
             fi
           done
-          # Restart a Deployment only if it exists in the namespace. --ignore-not-found prints nothing for a missing
-          # one (skipped with a warning); any other error (forbidden, unreachable) still fails the run.
+          # Group by group (site first): restart, then wait until ready, so the web app has applied its migrations
+          # before the agent starts. Restart a Deployment only if it exists in the namespace. --ignore-not-found prints
+          # nothing for a missing one (skipped with a warning); any other error (forbidden, unreachable) still fails.
           restarted=(); skipped=()
-          for workload in "${wanted[@]}"; do
-            [[ " ${restarted[*]} ${skipped[*]} " == *" $workload "* ]] && continue
-            found=$(kubectl -n "$ns" get "$workload" --ignore-not-found -o name)
-            if [[ -n "$found" ]]; then
-              kubectl -n "$ns" rollout restart "$workload"
-              restarted+=("$workload")
-            else
-              echo "::warning::$workload does not exist in namespace $ns; not restarted"
-              skipped+=("$workload")
-            fi
+          for g in "${groups[@]}"; do
+            mine=()
+            for workload in "${wanted[@]}"; do
+              grep -qxF "$workload" "$RUNNER_TEMP/$g.rollouts" || continue
+              [[ " ${restarted[*]} ${skipped[*]} " == *" $workload "* ]] && continue
+              found=$(kubectl -n "$ns" get "$workload" --ignore-not-found -o name)
+              if [[ -n "$found" ]]; then
+                kubectl -n "$ns" rollout restart "$workload"
+                restarted+=("$workload"); mine+=("$workload")
+              else
+                echo "::warning::$workload does not exist in namespace $ns; not restarted"
+                skipped+=("$workload")
+              fi
+            done
+            for workload in "${mine[@]}"; do
+              kubectl -n "$ns" rollout status "$workload" --timeout=5m || echo "::warning::$workload was not ready within 5 minutes after its restart (checked again below)"
+            done
           done
 
           failed=0
@@ -229,10 +277,11 @@ jobs:
           {
             echo '### Applied to contabo-k3s'
             if [[ $changed -eq 1 ]]; then echo '- Changes applied (see the "Changes" group in the log).'; else echo '- No changes: the cluster already matched.'; fi
+            echo "- Restart: $RESTART"
             if [[ ${#restarted[@]} -gt 0 ]]; then echo "- Restarted in $ns: ${restarted[*]}"; fi
             if [[ ${#skipped[@]} -gt 0 ]]; then echo "- Not restarted (not found in $ns): ${skipped[*]}"; fi
             echo "- Ready: $(paste -sd ' ' "$RUNNER_TEMP/rollouts.txt")"
-            echo '- Not applied by CI: Secrets, ClusterRoles and ClusterRoleBindings, ClusterIssuers, RuntimeClass, admission policies, CronJobs; and for seo-agent also RBAC, ServiceAccounts and quotas. The practice executor deploys from moks-tech/practice-programming.'
+            echo '- Not applied by CI: Secrets, ClusterRoles and ClusterRoleBindings, ClusterIssuers, RuntimeClass, admission policies, CronJobs other than the flow dispatcher; and for seo-agent also RBAC, ServiceAccounts and quotas. The practice executor deploys from moks-tech/practice-programming.'
           } >> "$GITHUB_STEP_SUMMARY"
       # The site is checked even when another workload failed to roll out, so that failure cannot hide a broken site.
       # Cloudflare answers 403 to GitHub-hosted runners, so the app is tested through a port-forward to the site

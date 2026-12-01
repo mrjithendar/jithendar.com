@@ -8,7 +8,9 @@
 # seo-agent-61-news-triggers.yaml (three news desk flows) and seo-agent-62-promotion-triggers.yaml (two promotion
 # flows). Their times are the built-in schedules of moks-cms migration 0037, unchanged.
 #
-# Applied by a person with the rest of the seo-agent group; CI never applies CronJobs. Order (once): the moks-cms
+# Applied by every deploy since 2026-12-01 (scripts/ci-app-manifests.py CI_CRONJOBS: this one CronJob only; on
+# 2026-11-30 the move to Contabo left it behind and no scheduled flow ran for 16 hours). Before that a person applied
+# it. Order when it was introduced (once): the moks-cms
 # release with migration 0037 is running, then the seo-agent release with /schedules/dispatch, then
 #   kubectl -n jithendar delete cronjob -l app=seo-agent-trigger      # the fifteen old CronJobs
 #   scripts/manifests.sh seo-agent | kubectl apply -f -                # this file
@@ -43,8 +45,8 @@ spec:
           securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
           containers:
             - name: trigger
-              # The runner image (moks-cms D-114): the agent without the web app; its code is in /srv. CI never
-              # applies CronJobs: a person applies this file after a change to it.
+              # The runner image (moks-cms D-114): the agent without the web app; its code is in /srv. Every deploy
+              # applies this CronJob (CI_CRONJOBS).
               image: ghcr.io/mrjithendar/moks-cms-runner:latest
               imagePullPolicy: Always
               workingDir: /srv

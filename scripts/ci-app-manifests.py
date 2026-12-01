@@ -14,7 +14,7 @@ Two selections (.github/workflows/deploy-kubernetes.yml):
            can therefore change what CI itself may do in namespace jithendar.
 
 Never applied by CI in either selection: Secrets (CI cannot read or write them), cluster-wide RBAC, ClusterIssuers,
-the gVisor RuntimeClass, admission policies and CronJobs.
+the gVisor RuntimeClass, admission policies and CronJobs, except the one in CI_CRONJOBS (below).
 
 A kind in neither list stops the run (exit 2), so a new kind gets a deliberate decision. So does a value still
 SET-ME: a number the owner has not chosen yet, named with its field. Except in a kind of WAIT_FOR_OWNER (the
@@ -72,8 +72,14 @@ MANUAL = {
     ("admissionregistration.k8s.io", "ValidatingAdmissionPolicyBinding"),
     ("security.istio.io", "PeerAuthentication"),  # mTLS posture: a commit must not be able to relax it
     ("security.istio.io", "AuthorizationPolicy"),  # 75-mesh.yaml allow-known-callers: a commit must not be able to widen it
-    ("batch", "CronJob"),  # seo-agent reindex: a schedule that runs workloads stays a person's decision
+    ("batch", "CronJob"),  # a schedule that runs workloads stays a person's decision, except CI_CRONJOBS
 }
+
+# The CronJobs CI applies after all (namespace, name), in the default selection only. The flow dispatcher starts every
+# scheduled CrewAI flow; on 2026-11-30 the move to Contabo left it behind (a person had applied it on mk4) and no
+# scheduled flow ran for 16 hours. It only POSTs seo-agent's /schedules/dispatch; the schedules themselves stay in the
+# site's database (Admin → CrewAI console → Schedules). Keep in step with the Role in kubernetes/85-ci-applier.yaml.
+CI_CRONJOBS = {(NAMESPACE, "seo-flow-dispatcher")}
 
 ROLLOUT_KINDS = {"Deployment": "deployment", "StatefulSet": "statefulset"}
 
@@ -135,6 +141,8 @@ def main() -> int:
                 problems.append(f"{label}: CI applies only namespace {NAMESPACE}")
             else:
                 applied.append(doc)
+        elif key == ("batch", "CronJob") and not args.all and (namespace, name) in CI_CRONJOBS:
+            applied.append(doc)
         elif key in MANUAL:
             manual.append(label)
         else:
