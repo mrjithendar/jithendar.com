@@ -1,0 +1,53 @@
+# Flow Weekly SEO pipeline: steps run by the SEO agent's flow engine (custom_flow). The agent checks the steps before every save and every run.
+key: weekly_seo_pipeline
+label: Weekly SEO pipeline
+description: "Mondays, in place of the daily search pipeline: the Search Console and GA4 syncs and Promotion, then the technical audit, the weekly recommendations (only when the Search Console sync and the audit succeeded) and internal linking into the drafts those recommendations opened. A failed step is reported and the steps that do not depend on it still run."
+categories:
+  - seo
+  - automation
+tags: []
+enabled: true
+disabled_reason: null
+definition: spec
+flow_name: custom_flow
+start: manual
+crews: []
+spec:
+  inputs: []
+  steps:
+    - id: gsc
+      kind: flow
+      label: Search Console sync
+      flow: gsc_sync_flow
+      on_failure: continue
+    - id: ga4
+      kind: flow
+      label: GA4 sync
+      flow: ga4_sync_flow
+      on_failure: continue
+    - id: promotion
+      kind: flow
+      label: Promotion
+      flow: promotion_flow
+      needs:
+        - gsc
+      on_failure: continue
+    - id: audit
+      kind: flow
+      label: Technical audit
+      flow: tech_audit_flow
+      on_failure: continue
+    - id: recommendations
+      kind: flow
+      label: Weekly recommendations
+      flow: weekly_recommendations_flow
+      needs:
+        - gsc
+        - audit
+      on_failure: continue
+    - id: linking
+      kind: flow
+      label: Internal linking
+      flow: internal_linking_flow
+      needs:
+        - recommendations

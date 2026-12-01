@@ -1,7 +1,7 @@
-# Flow News ingest: defined in code by the SEO agent (news_ingest_flow). Its name, categories, tags and switch are editable; `runtime` is read-only.
+# Flow Content ingest: defined in code by the SEO agent (news_ingest_flow). Its name, categories, tags and switch are editable; `runtime` is read-only.
 key: news_ingest_flow
-label: News ingest
-description: Fetches and stores items from the news sources.
+label: Content ingest
+description: Fetches and stores new items from the content sources.
 categories:
   - content
   - automation

@@ -924,6 +924,10 @@
       "sha256": "11b0c910a04ea08ddfb1e51f05fdc5b4fbb3df46b40a44da5c4d6b35cc88f95c"
     },
     {
+      "path": "flows/daily_search_pipeline.yaml",
+      "sha256": "38a3591fa49617a620a81be5131b1c914abe1bb2df0dd7f7c69be7ec2ba75313"
+    },
+    {
       "path": "flows/ga4_sync_flow.yaml",
       "sha256": "a85fc835c6ffda821c2070cbcb97111cbd7392ebcd2c2501a6533c5ee4eba7fc"
     },
@@ -945,27 +949,27 @@
     },
     {
       "path": "flows/news_draft_flow.yaml",
-      "sha256": "a89cf2ac03046f08fe07eb7d5991055c9cf0eb59669b999daadd978b8cb8d8bf"
+      "sha256": "152e9a30cee16225a68cc1a99873ccb35a99893e9e598054b99e5e0d26c8caca"
     },
     {
       "path": "flows/news_image_flow.yaml",
-      "sha256": "e58e17cd3b8ad30a95f3de301d01a012dfc5f86dba9d4260018aae698423a064"
+      "sha256": "4e5fc7bb89abc560f682312f8bd280a4fc4a0af2191ba517573db28ac1e8701e"
     },
     {
       "path": "flows/news_ingest_flow.yaml",
-      "sha256": "2c3b4c22c5d3b2a3a156383fcde95d1de9c89f228c1e9e87d1d8a1606b088939"
+      "sha256": "8040905ab9480cb2b32ddf7e29539b4a9cc6bcf2217f379ff30ee108a71bd0fe"
     },
     {
       "path": "flows/news_playground_flow.yaml",
-      "sha256": "8e459b41a5bfe57fbecfc0d7474aa8030a3730585df3276c755447f823eada7b"
+      "sha256": "bf8f427c416c8147c472d3038b66555ef1adfcc106e7c6d300769517614ab2ef"
     },
     {
       "path": "flows/news_style_review_flow.yaml",
-      "sha256": "86587be7515d653b697003c58f61d2fcb20cca44ea9bd22d6331e5c55d1443af"
+      "sha256": "ba10b9ef340b9f398f4c4e2a526e25bdd91b9e20b6055b44ecc6a6a68799131a"
     },
     {
       "path": "flows/news_train_flow.yaml",
-      "sha256": "02b33798409d6408dfde500148ede2d9633b33e21cc0564a74931c6aec230cdc"
+      "sha256": "3c81143be25696352acacb64dc370e0ddf331654aeeb512d5eb99e6dc3e5a074"
     },
     {
       "path": "flows/optimize_article_flow.yaml",
@@ -996,8 +1000,16 @@
       "sha256": "49a2a6ad362391e4f250547a08a7c5cf05c834bc21054291a2baa29099e2ca98"
     },
     {
+      "path": "flows/weekly_index_pipeline.yaml",
+      "sha256": "4579318ced9be6f9b9f91f206acdd14805be3f65b52ac6254801ddd270b54b7c"
+    },
+    {
       "path": "flows/weekly_recommendations_flow.yaml",
       "sha256": "45a25e6c0fc6d89c17c39bef32493da0f587349da780471fc3c9ce9fe78c89e4"
+    },
+    {
+      "path": "flows/weekly_seo_pipeline.yaml",
+      "sha256": "a36c92e574b5e8f19d7d40c86e63fce94cf1e2aaa1031085387e879a91661a3b"
     },
     {
       "path": "prompts/guardrails.yaml",
@@ -1005,7 +1017,7 @@
     },
     {
       "path": "schedules/schedules.yaml",
-      "sha256": "3a8e6c6ae9c38b2f8f103fcc222b2638adcaf507fc0776e665f21b44c407095c"
+      "sha256": "ea16b25813967cfe5273160cc52239b718d7056de3550601aa947ef4b3712ad2"
     },
     {
       "path": "schemas/agent.schema.json",

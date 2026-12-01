@@ -1,0 +1,26 @@
+# Flow Weekly index pipeline: steps run by the SEO agent's flow engine (custom_flow). The agent checks the steps before every save and every run.
+key: weekly_index_pipeline
+label: Weekly index pipeline
+description: "Sundays: the incremental article reindex, then the SEO models (decay, query clusters, intent, priority, related) and the retrieval eval, which start when the reindex has ended, whether or not it succeeded. The reindex hands the posts to the web app's sync jobs, which may still be sending them when the models start."
+categories:
+  - ai
+  - automation
+tags: []
+enabled: true
+disabled_reason: null
+definition: spec
+flow_name: custom_flow
+start: manual
+crews: []
+spec:
+  inputs: []
+  steps:
+    - id: reindex
+      kind: flow
+      label: Reindex
+      flow: reindex_flow
+      on_failure: continue
+    - id: models
+      kind: flow
+      label: ML models
+      flow: seo_ml_flow
