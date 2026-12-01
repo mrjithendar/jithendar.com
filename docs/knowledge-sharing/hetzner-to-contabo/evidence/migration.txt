@@ -1,4 +1,4 @@
-The move as of 30 November 2026, 13:45 UTC, from pull requests and workflow runs (all public).
+The move as of 1 December 2026, from pull requests and workflow runs (all public). Times are UTC.
 
 == k8s-deployments (https://github.com/mrjithendar/k8s-deployments)
 #50  2026-11-29 06:17  Add ovh-k3s: OVHcloud k3s nodes (replaced the next morning)
@@ -19,12 +19,22 @@ The move as of 30 November 2026, 13:45 UTC, from pull requests and workflow runs
 jithendar.com #43 (11:47), practice-programming #8 (13:06), moks-rag #26 (13:18), monitoring #6 (13:18): merged
 
 == Images for amd64 (mk4 is Arm64, Contabo amd64)
-moks-cms #241 and practice-programming #9 (13:06): every image built for linux/amd64 and linux/arm64, natively
-moks-rag-api: still arm64 only
+moks-cms #241 and practice-programming #9 (13:06): every image built for linux/amd64 and linux/arm64, natively;
+moks-cms's first multi-arch release failed (Ubuntu archive unreachable), #242 (13:26) added a mirror fallback and its
+release published both architectures
+moks-rag #27 (1 Dec 02:56): moks-rag-api for both architectures; #28 (1 Dec 03:14) split moks-rag-stack into one Argo CD
+Application per component on Contabo
 
-== Where it stands
-Done:        4 servers, k3s, private network, Cloudflare DNS records; CI access for the four repositories
-In progress: the platform apply (Create Contabo k3s): last run stopped at the otel-collector Helm release left by the
-             first, failed apply; amd64 images (moks-cms's first multi-arch release, moks-rag-api)
-Not started: Migrate cluster: check, secrets, databases, volumes; trial run; cutover; deleting Hetzner
-The site is served by mk4.
+== Workflow runs on 30 November (k8s-deployments)
+Create Contabo k3s: first success 06:59-07:15 (3 worker records added beside mk4's at Cloudflare); platform stack
+             ("infrastructure only") succeeded 12:24-12:39, edge on the workers live from then
+Migrate cluster: secrets 12:51 (labels + 15 Secrets); volumes 12:58 failed by design ("in use on mk4"); databases
+             12:59-13:05, a trial copy while mk4 served (58M dumped; 147, 120 and 81 tables restored)
+jithendar.com deploy to Contabo: succeeded 13:34-13:37 against that copy
+
+== Where it stands (1 December)
+Done:        4 servers, k3s, private network, Cloudflare DNS records (round-robin beside mk4's record); platform stack;
+             CI access for the four repositories; images for both architectures; applications deployed on Contabo;
+             Secrets copied; a trial database copy
+Not yet:     volumes; the cutover (stop old, final copy, removing mk4's DNS record); deleting Hetzner
+Both clusters are in Cloudflare's rotation.

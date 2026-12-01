@@ -48,7 +48,7 @@ mk4, the k3s cluster that ran jithendar.com on Hetzner, was built on Ampere serv
 
 In this part I show how I rebuilt them so one tag works on both CPUs: one native GitHub Actions job per architecture, a publish job that joins the builds with `docker buildx imagetools`, and a check that refuses any tag missing a CPU. No QEMU, and no change to the manifests that pull them.
 
-This is part 3 of a five-part series on moving jithendar.com's k3s cluster from Hetzner to Contabo. [Part 2](/blog/contabo-k3s-terraform-ansible-github-actions) built the cluster, and [part 4](/blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac) covers how GitHub Actions reaches it.
+This is part 3 of a six-part series on moving jithendar.com's k3s cluster from Hetzner to Contabo. [Part 2](/blog/contabo-k3s-terraform-ansible-github-actions) built the cluster, and [part 4](/blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac) covers how GitHub Actions reaches it.
 
 ## The first deploy to Contabo
 

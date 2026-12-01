@@ -20,6 +20,7 @@ related:
   - blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac
   - blog/cloudnativepg-postgres-cluster-minikube-terraform
   - blog/keda-autoscaling-requests-per-second-jithendar-com
+  - blog/hetzner-to-contabo-k3s-cloud-cost-comparison
 sources:
   - title: "pg_dump"
     url: https://www.postgresql.org/docs/current/app-pgdump.html
@@ -41,7 +42,7 @@ By the end of November the Contabo cluster had everything Git could give it. Git
 
 This part shows how I moved it with one GitHub Actions workflow, "Migrate cluster": the scripts, the real output of the trial run on 30 November, and the cutover plan with its rollback. What it moves is listed in one settings file, so you can reuse it between any two k3s clusters.
 
-This is part 5 of a five-part series on moving jithendar.com's k3s cluster from Hetzner to Contabo. [Part 1](/blog/hetzner-to-contabo-k3s-migration-plan) has the plan; [Part 4](/blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac) shows how GitHub Actions reaches the cluster.
+This is part 5 of a six-part series on moving jithendar.com's k3s cluster from Hetzner to Contabo. [Part 1](/blog/hetzner-to-contabo-k3s-migration-plan) has the plan; [Part 4](/blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac) shows how GitHub Actions reaches the cluster.
 
 ## Only what Git doesn't have
 
@@ -230,4 +231,4 @@ Expected output: the home page's HTML, over the gateway's Let's Encrypt certific
 - Run a trial while the old cluster serves: it shows what needs stopping and how long the copy takes.
 - Round-robin DNS let Contabo take visitors early, at the price of two databases until the final copy.
 
-Previous: [Part 4: How GitHub Actions reaches the cluster now](/blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac) · Next: Part 6, the lessons and the real bills, follows after a month on Contabo.
+Previous: [Part 4: How GitHub Actions reaches the cluster now](/blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac) · Next: [Part 6: What the cluster costs, and what the move taught me](/blog/hetzner-to-contabo-k3s-cloud-cost-comparison)

@@ -17,6 +17,7 @@ featuredImage:
 related:
   - blog/contabo-k3s-terraform-ansible-github-actions
   - blog/k3s-cluster-migration-postgres-cutover
+  - blog/hetzner-to-contabo-k3s-cloud-cost-comparison
   - blog/kubernetes-node-out-of-memory-postmortem-mk4
   - blog/argocd-k3s-hetzner-terraform-helm
 sources:
@@ -34,13 +35,13 @@ sources:
     publisher: Contabo
 ---
 
-<Todo>Target keywords: hetzner to contabo migration; k3s cluster migration plan; migrate kubernetes cluster between cloud providers; cloudflare round robin dns cutover; kubernetes migration rollback plan. Open questions, also marked in the text: (1) the full error output when the fourth worker was refused (only the code primary_ip_limit is on record); (2) how and when the plan and the rollback were tested, what was checked and how long putting mk4's record back took; (3) how writes made on Contabo while both clusters were in the rotation were handled; (4) optional: the OVHcloud price for the same cluster, if you want a number next to "more expensive". Before publishing: re-check Hetzner's CX/CAX availability and the prices quoted (read on 30 November 2026); Part 6 (lessons and the real bills) is not linked yet. Figures: docs/knowledge-sharing/hetzner-to-contabo-series/diagrams/part1.py, evidence in ../evidence/part1.txt.</Todo>
+<Todo>Target keywords: hetzner to contabo migration; k3s cluster migration plan; migrate kubernetes cluster between cloud providers; cloudflare round robin dns cutover; kubernetes migration rollback plan. Open questions, also marked in the text: (1) the full error output when the fourth worker was refused (only the code primary_ip_limit is on record); (2) how and when the plan and the rollback were tested, what was checked and how long putting mk4's record back took; (3) how writes made on Contabo while both clusters were in the rotation were handled; (4) optional: the OVHcloud price for the same cluster, if you want a number next to "more expensive". Before publishing: re-check Hetzner's CX/CAX availability and the prices quoted (read on 30 November 2026); Figures: docs/knowledge-sharing/hetzner-to-contabo-series/diagrams/part1.py, evidence in ../evidence/part1.txt.</Todo>
 
 jithendar.com ran on mk4, a k3s cluster I built on Hetzner Cloud on 10 November 2026: one Arm control plane and three Arm workers in Falkenstein. Less than three weeks later it had run out of memory once, and Hetzner wouldn't let me add a fourth worker. On 30 November I started moving everything to four servers at Contabo.
 
 This article is the why and the plan. You'll see what the old and the new cluster look like, why I chose Contabo, and how I set the move up so that the site kept running, I could test the new cluster with real traffic, and going back was one DNS record away.
 
-This is part 1 of a five-part series on moving jithendar.com's k3s cluster from Hetzner to Contabo. The others cover [the build](/blog/contabo-k3s-terraform-ansible-github-actions), [the images](/blog/multi-arch-docker-images-github-actions-native-runners), [CI access](/blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac) and [the cutover](/blog/k3s-cluster-migration-postgres-cutover).
+This is part 1 of a six-part series on moving jithendar.com's k3s cluster from Hetzner to Contabo. The others cover [the build](/blog/contabo-k3s-terraform-ansible-github-actions), [the images](/blog/multi-arch-docker-images-github-actions-native-runners), [CI access](/blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac), [the cutover](/blog/k3s-cluster-migration-postgres-cutover) and [the costs](/blog/hetzner-to-contabo-k3s-cloud-cost-comparison).
 
 ## Why I left mk4
 
@@ -71,7 +72,7 @@ The create failed with Hetzner's `primary_ip_limit` [ASK JITHENDAR: paste the fu
 
 ### The cheap servers were gone
 
-When I checked on 30 November, Hetzner listed its whole Cost-Optimized line, CX and CAX alike, as not available. What I could actually order was a CPX32: 4 vCPU and 8 GB for €30.49 a month, where a CAX21 had cost €10.99. At Contabo, a Cloud VPS 6 has 6 vCPU and 12 GB, and the four servers I wanted, with their private network, came to €33.32 to €38.92 a month depending on the term, against €46.95 for mk4. Memory is what I ran out of, and Contabo gave me 44 GB for less than mk4's 28 GB. The full cost comparison will be part 6, once I have real bills.
+When I checked on 30 November, Hetzner listed its whole Cost-Optimized line, CX and CAX alike, as not available. What I could actually order was a CPX32: 4 vCPU and 8 GB for €30.49 a month, where a CAX21 had cost €10.99. At Contabo, a Cloud VPS 6 has 6 vCPU and 12 GB, and the four servers I wanted, with their private network, came to €33.32 to €38.92 a month depending on the term, against €46.95 for mk4. Memory is what I ran out of, and Contabo gave me 44 GB for less than mk4's 28 GB. The full cost comparison is [part 6](/blog/hetzner-to-contabo-k3s-cloud-cost-comparison).
 
 I didn't go straight to Contabo. I first wrote the cluster for OVHcloud and dropped it the next morning: for the same servers it was more expensive than Contabo [ASK JITHENDAR: the OVH monthly price you compared, if you want a number here].
 

@@ -1,24 +1,26 @@
 ---
-title: "Why I'm Moving jithendar.com from Hetzner to Contabo, and What the Same Cluster Costs Elsewhere"
+title: "What My k3s Cluster Costs at Contabo, Hetzner, AWS and Others, and What the Move Taught Me"
 slug: hetzner-to-contabo-k3s-cloud-cost-comparison
-description: "Why I'm moving my k3s cluster from Hetzner to Contabo, and what the same four servers cost on Hetzner, AWS, DigitalOcean and Vultr."
+description: "The same four k3s servers priced at Contabo, Hetzner, AWS, DigitalOcean and Vultr, what Contabo's low price cost me, and what the move taught me."
 seoTitle: "Hetzner to Contabo: k3s Migration and Cloud Cost Comparison"
-seoDescription: "The same four k3s servers priced at Contabo, Hetzner, AWS EC2 and Lightsail, DigitalOcean and Vultr, and what Contabo's low price costs in practice."
+seoDescription: "The same four k3s servers priced at Contabo, Hetzner, AWS, DigitalOcean and Vultr, what the low price costs in practice, and lessons from the move."
 author: jithendar-dharmapuri
 category: devops-sre
 tags: [Kubernetes, k3s, Contabo, Hetzner, Cloud Costs, AWS, DigitalOcean, Vultr, Migration, DevOps, SRE]
 contentType: analysis
 status: review
 featuredImage:
-  src: /images/hetzner-to-contabo/hetzner-to-contabo-overview.png
-  alt: "jithendar.com's k3s cluster before and after the move. Visitors reach Cloudflare. Before, on the left: mk4 on Hetzner Cloud in Falkenstein, Arm64. Cloudflare sends traffic to the Hetzner load balancer mk4-edge (LB11, €7.49 a month), which feeds three CAX21 workers with 4 vCPU and 8 GB each at €10.99 a month; the control plane is a CAX11 with 2 vCPU and 4 GB at €6.49. In all 14 vCPU and 28 GB for €46.95 a month plus volumes. A red note: on 28 November worker1 ran out of memory for 11 minutes, a rollout was left Pending, and a fourth worker was refused because 10 of 10 IPv4 addresses were in use. After, on the right: contabo-k3s on Contabo, region EU, amd64. No load balancer: Cloudflare round-robin DNS with one proxied record per worker, today beside mk4's. Three Cloud VPS 6 workers with 6 vCPU and 12 GB each at €6.00 to €7.50 a month, a Cloud VPS 4 control plane with 4 vCPU and 8 GB at €4.40 to €5.50, and a private network at €2.73 a month per server. In all 22 vCPU and 44 GB for €33.32 to €38.92 a month. A grey note: shared CPU, terms of 1 to 24 months, ports of 200 to 300 Mbit/s. A dotted arrow from the old cluster to the new one: the Migrate cluster workflow copies Secrets, databases and volumes."
+  src: /images/hetzner-to-contabo/hetzner-to-contabo-costs.png
+  alt: "What the same four servers cost a month at list prices on 30 November 2026, as horizontal bars on a scale from 0 to 1,000 euros. Contabo on a 24-month term: €33.32. Contabo at the higher rate its page shows beside it: €38.92, 1.2 times. Hetzner mk4 today, which is smaller: €46.95, 1.4 times. Hetzner CX, x86: €58.46, 1.8 times. Hetzner CAX, Arm: €75.46, 2.3 times. Hetzner CPX, x86: €208.96, 6.3 times. Vultr Regular Performance: $280, about €256, 7.7 times. DigitalOcean Basic: $336, about €307, 9.2 times. AWS Lightsail: $576, about €526, 15.8 times. AWS EC2 Graviton: $895, about €817, 24.5 times. AWS EC2 x86: $1,094, about €998, 30 times. A note below explains the sizes, which prices include tax, that Hetzner's CX and CAX lines are listed as not available, the exchange rate of 1.0957, and that EC2 includes 730 hours, 100 GB of gp3 per server and four public IPv4 addresses."
   width: 2002
-  height: 1282
+  height: 1486
 related:
+  - blog/hetzner-to-contabo-k3s-migration-plan
+  - blog/contabo-k3s-terraform-ansible-github-actions
+  - blog/multi-arch-docker-images-github-actions-native-runners
+  - blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac
+  - blog/k3s-cluster-migration-postgres-cutover
   - blog/kubernetes-node-out-of-memory-postmortem-mk4
-  - blog/argocd-k3s-hetzner-terraform-helm
-  - blog/keda-autoscaling-requests-per-second-jithendar-com
-  - blog/cloudnativepg-postgres-cluster-minikube-terraform
 sources:
   - title: "Contabo: VPS pricing"
     url: https://contabo.com/en/pricing/
@@ -71,79 +73,45 @@ sources:
   - title: "LowEndTalk: Contabo CPU steal discussion"
     url: https://lowendtalk.com/discussion/comment/3368654/
     publisher: LowEndTalk
-  - title: "k3s: Basic network options (flannel backends)"
-    url: https://docs.k3s.io/networking/basic-network-options
-    publisher: k3s
 ---
 
-<Todo>Drafted 2026-11-30 while the move is still under way, from the repositories, their workflow runs and each provider's own price pages. The evidence and the price calculation are in docs/knowledge-sharing/hetzner-to-contabo. Before publishing: (1) Check that "Why I'm leaving mk4" gives your reasons, and add why you dropped OVHcloud after one day. (2) Replace Contabo's list prices with your invoices (1-month terms, the VAT for your country, any setup fee), and mk4's estimate with Hetzner's last bill, volumes included; then update costs.py and rebuild the figures. (3) After the cutover, update "Where the move stands" and the steps figure, and fill in "What I'll measure" with a week of CPU steal and the site's latency. (4) Re-check the prices on the day you publish; they were read on 30 November 2026. (5) Decide whether to say this work was done with an AI assistant (see the AI use policy). (6) Then set status to published with a publishedAt time.</Todo>
+<Todo>Target keywords: contabo vs hetzner; k3s hosting cost comparison; cheapest kubernetes hosting europe; contabo cpu steal; small kubernetes cluster cloud cost. Prices are list prices read on 30 November 2026; the evidence and the calculation are in docs/knowledge-sharing/hetzner-to-contabo. Before publishing: (1) [ASK JITHENDAR: your real Contabo invoice: the term you chose for each server, the VAT for your country and any setup fee] (2) [ASK JITHENDAR: Hetzner's last bill for mk4, volumes included] Then update diagrams/costs.py and rebuild the figures. (3) After a week on Contabo past the cutover: CPU steal per worker and the site's response times, in "What I'll measure next". (4) Re-read every price on the day you publish.</Todo>
 
-jithendar.com runs on `mk4`, a small k3s cluster I built on Hetzner Cloud on 10 November 2026: one Arm control plane and three Arm workers in Falkenstein. By the end of the month it had no memory to spare, and I could not add a server to it. So I am moving everything to four servers at Contabo.
+Five parts in, the cluster is built, the images run on both CPUs, the pipelines reach it through SSH and the data has a way across. This last part is about money, and about what I'd tell myself before starting.
 
-The move is not finished. As I write this on 30 November, the Contabo cluster runs k3s on all four servers, but nothing there serves visitors yet: every visitor is still answered by mk4. This article covers why I'm moving, what the same cluster would cost at Hetzner, AWS, DigitalOcean and Vultr, why Contabo is so much cheaper, and what that low price has already cost me in a day of work.
+I priced the same four servers at six providers on 30 November, worked out why Contabo is so much cheaper, and added up what that low price cost me in work. The script that does the sums is in the repository, so you can run it for your own cluster.
 
-## Summary
-
-| | mk4 (Hetzner) | contabo-k3s (Contabo) |
-|---|---|---|
-| **Servers** | 1 × CAX11 control plane, 3 × CAX21 workers | 1 × Cloud VPS 4 control plane, 3 × Cloud VPS 6 workers |
-| **CPU architecture** | Arm64 (Ampere) | amd64 |
-| **vCPU and memory** | 14 vCPU, 28 GB | 22 vCPU, 44 GB |
-| **In front of it** | Hetzner load balancer `mk4-edge` | No load balancer: Cloudflare round-robin DNS, one record per worker |
-| **Private network** | Included | €2.73 a month per server |
-| **List price a month** | €46.95, plus volumes | €33.32 on a 24-month term, €38.92 at the higher price Contabo shows beside it |
-| **Billing** | By the hour, capped at the monthly price | Terms from one month up to 24 months |
-| **Status, 30 November** | Serves every visitor | k3s running; platform still being installed; serves nothing yet |
-
-![jithendar.com's k3s cluster before and after the move. Visitors reach Cloudflare. Before, on the left: mk4 on Hetzner Cloud in Falkenstein, Arm64. Cloudflare sends traffic to the Hetzner load balancer mk4-edge (LB11, €7.49 a month), which feeds three CAX21 workers with 4 vCPU and 8 GB each at €10.99 a month; the control plane is a CAX11 with 2 vCPU and 4 GB at €6.49. In all 14 vCPU and 28 GB for €46.95 a month plus volumes. A red note: on 28 November worker1 ran out of memory for 11 minutes, a rollout was left Pending, and a fourth worker was refused because 10 of 10 IPv4 addresses were in use. After, on the right: contabo-k3s on Contabo, region EU, amd64. No load balancer: Cloudflare round-robin DNS with one proxied record per worker, today beside mk4's. Three Cloud VPS 6 workers with 6 vCPU and 12 GB each at €6.00 to €7.50 a month, a Cloud VPS 4 control plane with 4 vCPU and 8 GB at €4.40 to €5.50, and a private network at €2.73 a month per server. In all 22 vCPU and 44 GB for €33.32 to €38.92 a month. A grey note: shared CPU, terms of 1 to 24 months, ports of 200 to 300 Mbit/s. A dotted arrow from the old cluster to the new one: the Migrate cluster workflow copies Secrets, databases and volumes.](/images/hetzner-to-contabo/hetzner-to-contabo-overview.svg)
-
-## Why I'm leaving mk4
-
-![What went wrong on mk4 and what Contabo changes, in four pairs. Out of memory: on 28 November worker1 was NotReady for 11 minutes, then a site pod stayed Pending because no node had the 1.25 GiB it requests; on Contabo each worker has 12 GB, 44 GB in the cluster instead of 28. No room to add a node: Hetzner's project limit of 10 primary IPs, all 10 in use by 4 servers with two each and the load balancer with two; on Contabo there is no load balancer to feed, Cloudflare round-robin DNS points at the workers, and each server's IPv4 address is in its price. Growing got expensive: Hetzner lists its CX and CAX lines as not available, and what you can order, a CPX32 with 4 vCPU and 8 GB, costs €30.49; Contabo's Cloud VPS 6 has 6 vCPU and 12 GB for €6.00 to €7.50. Paying for what I use: mk4 has 14 vCPU and 28 GB for €46.95 a month; Contabo has 22 vCPU and 44 GB for €33.32 to €38.92 with the private network included. Below, in a red box, what the low price costs: shared, oversold CPU with CPU steal reported at busy times; contracts instead of hourly billing, where deleting a server only cancels it at the end of its term; a paid private network whose network card came only after a reinstall; a thin API in which the workers' plan is not listed and whose Terraform provider cannot list servers; no load balancer, so round-robin DNS has no health checks of its own; and ports capped at 200 Mbit/s on the Cloud VPS 4 and 300 Mbit/s on the Cloud VPS 6, with traffic not metered.](/images/hetzner-to-contabo/hetzner-to-contabo-why.svg)
-
-### It ran out of memory
-
-Each mk4 worker is a CAX21 with 8 GB of memory, of which Kubernetes can hand out 7.55 GiB. Besides the site and its database, the cluster runs Open WebUI, docling, LiteLLM, Qdrant, Grafana, Prometheus and Argo CD, and by late November that was more than three such workers could hold.
-
-On 28 November one restart put a second LiteLLM pod on a full worker. worker1 thrashed and was NotReady for almost eleven minutes; I wrote that up in [the worker1 postmortem](/blog/kubernetes-node-out-of-memory-postmortem-mk4). Right after it, a routine rollout of the site stayed Pending: a site pod requests 1.25 GiB of memory, and no worker had that much left unrequested. Tuning requests and limits would have bought some room, but the cluster was too small for what it runs.
-
-### I couldn't add a node
-
-The obvious fix was a fourth worker. The create failed with Hetzner's `primary_ip_limit`: my project may hold 10 primary IP addresses, and all 10 were taken, two per server (IPv4 and IPv6) and two for the load balancer. Hetzner raises that limit on request, so this one was fixable. The next day I was pricing other providers.
-
-### Growing on Hetzner now costs more
-
-Hetzner raised its cloud prices twice in 2026, in April and again in June (see the sources). The CAX line mk4 is built on now costs €6.49 for a CAX11 and €10.99 for a CAX21 a month, before VAT. More important for me, when I checked on 30 November Hetzner listed its whole Cost-Optimized range, CX and CAX alike, as not available. The servers I could actually order were the Regular Performance ones: a CPX32 with 4 vCPU and 8 GB for €30.49, almost three times the CAX21's price for the same size.
-
-### What I get for the money
-
-| | mk4 (Hetzner) | Contabo |
-|---|---|---|
-| vCPU | 14 | 22 |
-| Memory | 28 GB | 44 GB |
-| A month | €46.95 | €33.32 to €38.92 |
-| Memory per €10 a month | about 6 GB | 11 to 13 GB |
-| vCPU per €10 a month | about 3 | 5.7 to 6.6 |
-
-Contabo gives me about twice the memory per euro, and memory is what mk4 ran out of. I looked at OVHcloud first and wrote the cluster for it ([k8s-deployments #50](https://github.com/mrjithendar/k8s-deployments/pull/50)), then replaced it with Contabo the next morning ([#51](https://github.com/mrjithendar/k8s-deployments/pull/51)).
+This is part 6 of a six-part series on moving jithendar.com's k3s cluster from Hetzner to Contabo. [Part 1](/blog/hetzner-to-contabo-k3s-migration-plan) has the reasons for leaving; this part has the numbers behind them. Part 1 also has the two clusters side by side: mk4's 14 vCPU and 28 GB against Contabo's 22 vCPU and 44 GB.
 
 ## What the same four servers cost elsewhere
 
-To compare like with like, I priced the Contabo cluster at each provider: a control plane with 4 vCPU and 8 GB and three workers with 6 vCPU and 12 GB, 100 GB of disk each. Nobody else sells a 6 vCPU, 12 GB size, so the workers get the next size up with at least as many vCPUs and at least as much memory.
+To compare like with like, I priced the Contabo cluster everywhere: a control plane with 4 vCPU and 8 GB, three workers with 6 vCPU and 12 GB, 100 GB of disk each. Nobody else sells 6 vCPU with 12 GB, so the workers get the next size up with at least as many vCPUs and as much memory.
 
-The rules I used:
+The rules:
 
-- **List prices on 30 November 2026,** from each provider's own pricing pages, price files or API (the [evidence](https://github.com/mrjithendar/jithendar.com/tree/master/docs/knowledge-sharing/hetzner-to-contabo) keeps the lines I used).
-- **US dollars become euros** at the European Central Bank's reference rate of 27 November 2026: 1 EUR = 1.0957 USD.
-- **AWS EC2** in Frankfurt, on demand, 730 hours a month, plus 100 GB of gp3 storage per server and four public IPv4 addresses. Lightsail, DigitalOcean and Vultr bundle disk and an address into the plan.
-- **Taxes:** Contabo shows its prices with the tax of the visitor's country; Hetzner shows them before VAT; AWS, DigitalOcean and Vultr list US dollars before tax.
-- **Not counted:** traffic above each plan's allowance, backups, snapshots and support plans.
+- **List prices on 30 November 2026,** from each provider's own pages, price files or API. `evidence/prices.txt` keeps every line I used.
+- **Dollars become euros** at the ECB reference rate of 27 November: 1 EUR = 1.0957 USD.
+- **AWS EC2** in Frankfurt, on demand, 730 hours, plus 100 GB of gp3 and a public IPv4 address per server. Lightsail, DigitalOcean and Vultr include disk and an address.
+- **Taxes:** Contabo shows prices with the visitor's tax; Hetzner shows them before VAT; AWS, DigitalOcean and Vultr list dollars before tax.
+- **Not counted:** traffic above each plan's allowance, backups, snapshots and support.
+
+All of it is one script, `docs/knowledge-sharing/hetzner-to-contabo/diagrams/costs.py`. Each row is a sum of list prices, so a reader can check every number:
+
+```python
+ROWS = [
+    ("contabo-24", "Contabo, 24-month rate", "EUR", 4.40 + 3 * 6.00 + 4 * 2.73,
+     "Cloud VPS 4 + 3 × Cloud VPS 6, private network", "the rate contabo.com shows, with your country's tax"),
+    ("mk4", "Hetzner mk4 today (smaller)", "EUR", 6.49 + 3 * 10.99 + 7.49,
+     "CAX11 + 3 × CAX21 + load balancer LB11", "14 vCPU and 28 GB, not the same size"),
+```
+
+The figure is drawn from the same rows, so the two can't disagree:
 
 | Provider | The four servers | A month | In euros | × Contabo |
 |---|---|---|---|---|
 | **Contabo**, 24-month rate | Cloud VPS 4 + 3 × Cloud VPS 6, private network | €33.32 | €33.32 | 1.0 |
 | **Contabo**, the higher rate shown beside it | the same | €38.92 | €38.92 | 1.2 |
-| **Hetzner mk4 today**, for reference | CAX11 + 3 × CAX21 + load balancer (14 vCPU, 28 GB) | €46.95 | €46.95 | 1.4 |
+| **Hetzner mk4 today** | CAX11 + 3 × CAX21 + load balancer (smaller) | €46.95 | €46.95 | 1.4 |
 | **Hetzner CX** (x86), not available | CX33 + 3 × CX43 | €58.46 | €58.46 | 1.8 |
 | **Hetzner CAX** (Arm), not available | CAX21 + 3 × CAX31 | €75.46 | €75.46 | 2.3 |
 | **Hetzner CPX** (x86) | CPX32 + 3 × CPX42 | €208.96 | €208.96 | 6.3 |
@@ -157,61 +125,102 @@ The rules I used:
 
 How I read it:
 
-- **Hetzner's cheap lines are within about two times Contabo,** and they include a private network and 20 TB of traffic per server in the EU. If CX or CAX servers were on sale, staying on Hetzner and growing mk4 would have been a reasonable choice. The line you can order today costs six times as much.
-- **Vultr and DigitalOcean cost eight to nine times as much,** with 4 to 6 TB of traffic per server included.
-- **AWS costs 16 to 30 times as much** on demand. Savings Plans and reserved instances bring EC2 down, but they need a one- or three-year commitment, which is the same thing Contabo asks for its best price. EC2 also bills the traffic that leaves AWS beyond a small free allowance.
-- **A vCPU is not the same everywhere.** Contabo, Hetzner's CX, CAX and CPX lines, Vultr's Regular Performance and DigitalOcean's Basic Droplets all share their vCPUs with other customers' servers, and Lightsail's are burstable. EC2's c7i and c7g instances are neither. How much of a shared vCPU you actually get differs by provider, and the table can't show that.
+- **Hetzner's cheap lines are within about two times Contabo,** private network and 20 TB of traffic per server included. The line I could order costs six times as much.
+- **Vultr and DigitalOcean cost eight to nine times as much,** with 4 to 6 TB of traffic per server.
+- **AWS costs 16 to 30 times as much** on demand. Savings Plans bring EC2 down, for a one- or three-year commitment, as Contabo asks for its best price.
+- **A vCPU isn't the same everywhere.** All of these except EC2 share or burst their vCPUs, and the table can't show how much of one you actually get.
 
 ## Why Contabo is this cheap
 
-Nothing here is a secret; it is how Contabo prices its servers.
+None of this is hidden; it's how Contabo prices its servers.
 
-- **The CPU is oversold.** Many virtual servers share each physical core, on the bet that most are idle at any moment. When the neighbours get busy, your server waits, which Linux reports as CPU steal. People on LowEndTalk report steal of 20 to 40 % at busy times on some hosts and almost none on others. I haven't measured mine yet; that is the first thing I will watch.
-- **Terms instead of hours.** The price Contabo shows is the monthly rate on a 24-month term; shorter terms cost more. Its Terraform provider can only cancel a server, which keeps running and billing until the end of the term.
-- **Speed limits instead of metered traffic.** Traffic is not counted, but the network port is capped: 200 Mbit/s on the Cloud VPS 4 and 300 Mbit/s on the Cloud VPS 6.
-- **Extras cost extra, or don't exist.** The private network is €2.73 a month per server, €10.92 for my four: 28 % of the bill at the higher rate. There is no load balancer to rent, and the API is thin, as the next section shows.
+- **The CPU is oversold.** Many virtual servers share each physical core, betting that most are idle. When the neighbours get busy, your server waits, and Linux reports that as CPU steal. People on LowEndTalk report anything from almost none to a lot at busy times, depending on the host. I'll measure mine.
+- **Terms instead of hours.** The price on the page is the monthly rate of a 24-month term.
+- **Speed limits instead of metered traffic.** Traffic isn't counted, but the port is capped: 200 Mbit/s on the Cloud VPS 4 and 300 Mbit/s on the Cloud VPS 6.
+- **Extras cost extra, or don't exist.** There is no load balancer to rent, and the API is thin.
 
-For a blog with a few AI tools around it, those are trades I can make. They would be different for a shop that needs steady CPU or scales by the hour.
+![What went wrong on mk4 and what Contabo changes, in four pairs. Out of memory: on 28 November worker1 was NotReady for 11 minutes, then a site pod stayed Pending because no node had the 1.25 GiB it requests; on Contabo each worker has 12 GB, 44 GB in the cluster instead of 28. No room to add a node: Hetzner's project limit of 10 primary IPs, all 10 in use by 4 servers with two each and the load balancer with two; on Contabo there is no load balancer to feed, Cloudflare round-robin DNS points at the workers, and each server's IPv4 address is in its price. Growing got expensive: Hetzner lists its CX and CAX lines as not available, and what you can order, a CPX32 with 4 vCPU and 8 GB, costs €30.49; Contabo's Cloud VPS 6 has 6 vCPU and 12 GB for €6.00 to €7.50. Paying for what I use: mk4 has 14 vCPU and 28 GB for €46.95 a month; Contabo has 22 vCPU and 44 GB for €33.32 to €38.92 with the private network included. Below, in a red box, what the low price costs: shared, oversold CPU with CPU steal reported at busy times; contracts instead of hourly billing, where deleting a server only cancels it at the end of its term; a paid private network whose network card came only after a reinstall; a thin API in which the workers' plan is not listed and whose Terraform provider cannot list servers; no load balancer, so round-robin DNS has no health checks of its own; and ports capped at 200 Mbit/s on the Cloud VPS 4 and 300 Mbit/s on the Cloud VPS 6, with traffic not metered.](/images/hetzner-to-contabo/hetzner-to-contabo-why.svg)
 
-## What the move has cost me so far
+For a blog with a few AI tools around it, those are trades I can make. For a shop that needs steady CPU or scales by the hour, they'd be the wrong ones.
 
-The Contabo side took 28 pull requests to [k8s-deployments](https://github.com/mrjithendar/k8s-deployments), merged between 05:12 and 12:24 UTC on 30 November (all but one of them for Contabo), and a few more in the application repositories. Most of them were about Contabo's own quirks:
+## What the low price cost me in work
 
-- **Servers the API doesn't know.** The workers' plan, Cloud VPS 6 NVMe, is missing from the product table in Contabo's API documentation; I bought the workers in the control panel. The Terraform provider has no data source that lists servers, so a small script reads the account through the API and picks the nodes by plan and display name ([#61](https://github.com/mrjithendar/k8s-deployments/pull/61)).
-- **The wrong region.** The first control plane came up in Contabo's India region. Moving it to the EU meant a new address and a fresh install ([#55](https://github.com/mrjithendar/k8s-deployments/pull/55), [#60](https://github.com/mrjithendar/k8s-deployments/pull/60)).
-- **A private network that needs a reinstall.** Contabo adds the private network card after a restart, except on a server that it marks for reinstall: worker-3 needed one before its card appeared ([#59](https://github.com/mrjithendar/k8s-deployments/pull/59), [#62](https://github.com/mrjithendar/k8s-deployments/pull/62), [#63](https://github.com/mrjithendar/k8s-deployments/pull/63)).
-- **No load balancer.** Cloudflare's Load Balancing is a paid add-on I didn't want for this site, so Cloudflare's DNS gets one proxied record per worker ([#58](https://github.com/mrjithendar/k8s-deployments/pull/58)). Round-robin DNS has no health checks of its own. When the records went in, beside mk4's, 30 of 30 test requests to jithendar.com still got a 200.
-- **The pod network.** k3s first ran flannel over WireGuard, because the control plane in India talked to the workers over the internet. With all four servers on the private network, it now uses plain VXLAN, as mk4 does ([#71](https://github.com/mrjithendar/k8s-deployments/pull/71)).
-- **Arm64 to amd64.** Every image I build was Arm64-only, because mk4 runs on Ampere. The first site pod I started on Contabo stopped with `exec format error`. moks-cms and the practice runner now build both architectures natively ([moks-cms #241](https://github.com/mrjithendar/moks-cms/pull/241), [practice-programming #9](https://github.com/mrjithendar/practice-programming/pull/9)); moks-rag's API is next.
-- **Pipelines through SSH.** Contabo's Kubernetes API only answers my admin addresses. The deploy workflows now open an SSH tunnel as a user that can reach the API port and nothing else, and sign in as their own ServiceAccounts ([#73](https://github.com/mrjithendar/k8s-deployments/pull/73)).
-- **First installs.** Installing the whole platform stack on an empty cluster found problems mk4 never had: Gatekeeper's webhook refusing namespaces before it had a pod, k3s's own add-ons colliding with Helm, and Terraform state and Helm releases left behind by a failed first try ([#70](https://github.com/mrjithendar/k8s-deployments/pull/70), [#71](https://github.com/mrjithendar/k8s-deployments/pull/71), [#78](https://github.com/mrjithendar/k8s-deployments/pull/78)). One of those leftovers still blocks the platform install as I write.
+The Contabo side took 28 pull requests to k8s-deployments, merged between 05:12 and 12:24 UTC on 30 November, with 16 failed runs of Create Contabo k3s along the way. Then came pull requests in the application repositories for multi-arch images and the SSH tunnel. Here's where the work went:
 
-None of this was hard on its own, but it added up to a day of work, much of which Hetzner's tooling would have spared me. I'm counting it as part of the price.
+- a Terraform provider that can't list servers, and a workers' plan missing from the API's product table ([Part 2](/blog/contabo-k3s-terraform-ansible-github-actions));
+- a private network whose card arrives only after a restart, or a reinstall ([Part 2](/blog/contabo-k3s-terraform-ansible-github-actions));
+- amd64 servers where every image I built was arm64 only ([Part 3](/blog/multi-arch-docker-images-github-actions-native-runners));
+- an API I closed to the internet, so every pipeline needed a tunnel ([Part 4](/blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac));
+- the data, which a workflow copies across because nothing replicates between the two clusters ([Part 5](/blog/k3s-cluster-migration-postgres-cutover)).
 
-## Where the move stands
+None of it was hard on its own, but it added up to a long day, some of which Hetzner's tooling would have spared me. I count it as part of the price.
 
-![The migration phase by phase, as it stood on 30 November 2026 at 13:45 UTC. Phase 0, prepare everything Git can build: servers and k3s done, with 4 servers, the private network and Cloudflare DNS records; pipelines reach Contabo done, through an SSH tunnel with their own accounts in 4 repositories; the platform stack in progress, with KEDA, Argo CD and the edge waiting on a Helm release left behind; images for amd64 in progress, with moks-cms and practice built for both architectures and moks-rag-api not yet. Phase 1, build, no downtime: copy Secrets and namespace labels before the full platform apply, and deploy the applications on Contabo from Git, then stop them so jobs run only on mk4; not started. Phase 2, trial run, no downtime for the site: copy databases and volumes while mk4 keeps serving, with some tools down about 20 minutes, and test without DNS using curl --resolve against a worker: sign-in, images, Grafana; not started. Phase 3, cutover, site down 30 to 45 minutes: stop mk4, copy databases and volumes again, start Contabo and run smoke tests; then remove mk4's DNS record, with rollback by putting it back; not started. Phase 4, delete Hetzner after a few quiet days: a last archive of every database, including those not restored anywhere, then delete mk4's servers, load balancer, volumes, secrets and DNS records; not started.](/images/hetzner-to-contabo/hetzner-to-contabo-steps.svg)
+## Problems I hit
 
-The applications come to Contabo from Git, through their own pipelines. What Git doesn't have, I move with a workflow, "Migrate cluster" ([#76](https://github.com/mrjithendar/k8s-deployments/pull/76)): hand-made Secrets, namespace labels, PostgreSQL databases and the contents of volumes. It runs one step per start, from GitHub, so every step leaves a log:
+**The price on the page isn't a monthly price.** From my notes of Contabo's pricing page (`evidence/prices.txt`):
 
-- **Phase 0, prepare** (under way): the servers, k3s, the platform stack, the pipelines and images for amd64.
-- **Phase 1, build:** copy the Secrets, deploy the applications, then stop them on Contabo so scheduled jobs, e-mail and backups run only once, on mk4.
-- **Phase 2, trial run:** copy the databases and volumes while mk4 keeps serving, and test the Contabo copy without DNS.
-- **Phase 3, cutover:** stop mk4 (30 to 45 minutes of downtime), copy everything again, start Contabo, and remove mk4's DNS record. Until mk4 is deleted, rolling back means putting that record back.
-- **Phase 4, delete Hetzner,** after a few quiet days and a last archive of every database.
+```text
+Page note:   "price displayed is the effective monthly rate for a 24-month subscription including applicable taxes"
+Every plan on the page shows the same ratio between the two prices (5.50/4.40 = 7.50/6.00 = 14.00/11.20 = 1.25).
+```
 
-Prometheus history, Valkey's caches and the idle GitHub runners stay behind on purpose: the new cluster starts collecting at once, and there is nothing in them worth copying.
+So the headline is a two-year commitment with my country's tax in it, and a shorter term costs up to a quarter more. I show both rates everywhere instead of the cheaper one.
 
-## What I'll measure after the cutover
+**The private network is a quarter of the bill.** Contabo charges for it per server:
 
-<Todo>Fill in after a week on Contabo: CPU steal per worker, the site's response times before and after, and the real monthly bill against the list prices above.</Todo>
+```text
+"The monthly fee is: €2.73 for each Cloud VPS, €6.89 for each Cloud VDS. This fee is charged per instance, not per
+private network"
+```
 
-- **CPU steal** on each worker, from the node exporter's `node_cpu_seconds_total` with `mode="steal"`, for a week of normal traffic.
-- **The site's response times** before and after, from the same Grafana panels.
+That's €10.92 for my four servers, 28 % of the bill at the higher rate. I pay it, because flannel over the private network is what made the cluster fast to build and simple to run.
+
+**Deleting a server doesn't stop the bill.** The comment above `contabo_instance` in `contabo-k3s/terraform/nodes.tf` says it plainly:
+
+```hcl
+# Destroying one CANCELS it: Contabo keeps it running, and billed, until its contract ends, which is why
+# ../ansible/drain-removed.yml takes k3s off it first.
+```
+
+A server is a contract, not an hour. The workflow refuses to cancel anything unless I tick `allow_cancel`.
+
+**There's no load balancer to rent.** Contabo doesn't sell one, Cloudflare Load Balancing is a paid add-on, and without the add-on run 46367233390 failed with `"interval is not in range [1, 1]: validation failed"`. Round-robin DNS is free, so I used that, and gave up health checks.
+
+## Verify it works
+
+Run the script and compare its output with the table above:
+
+```bash
+python3 docs/knowledge-sharing/hetzner-to-contabo/diagrams/costs.py
+```
+
+```text
+Contabo, 24-month rate             €33.32  ≈ €   33.32    1.0×  Cloud VPS 4 + 3 × Cloud VPS 6, private network  (the rate contabo.com shows, with your country's tax)
+Hetzner mk4 today (smaller)        €46.95  ≈ €   46.95    1.4×  CAX11 + 3 × CAX21 + load balancer LB11  (14 vCPU and 28 GB, not the same size)
+AWS EC2 (x86)                   $1,093.59  ≈ €  998.07   30.0×  c7i.xlarge + 3 × c7i.2xlarge  (+ 400 GB gp3, 4 public IPv4)
+```
+
+(Rows trimmed; the script prints all eleven.) Change a price in `ROWS`, run it again, and rebuild the figures with `build_diagrams.py` and `export.sh` in the same folder.
+
+## What I'll measure next
+
+- **CPU steal** on each worker for a week of normal traffic, from the node exporter:
+
+```text
+avg by (instance) (rate(node_cpu_seconds_total{mode="steal"}[5m]))
+```
+
+- **The site's response times** before and after the cutover, from the same Grafana panels.
 - **The real bill:** Contabo's invoice against the list prices above, and Hetzner's last one.
 
-## Should you do the same?
+## Key takeaways
 
-Contabo makes sense when memory is what you run out of, when your workloads tolerate a slower CPU at busy times, and when you can commit to a server for months instead of hours. It is a poor fit if you scale up and down by the hour, need a managed load balancer or Kubernetes, need predictable CPU, or want a provider whose API and Terraform support do everything the control panel does.
+- Find out what you run out of and buy that. For me it was memory: Contabo gives me 44 GB for less than mk4's 28 GB.
+- Read the price note. A headline price can be a 24-month rate with tax, and extras such as a private network can be a quarter of the bill.
+- On a contract-based provider, deleting a server is a cancellation. Make your tooling refuse it unless you mean it.
+- A cheap provider moves cost into your time. Count the day of work as part of the price.
+- Rebuild from Git, copy only the data, check the region before the first apply, and build images for both CPUs before the first deploy.
 
-If Hetzner's Cost-Optimized servers had been on sale, I might well have stayed and added a worker. They weren't, and for this cluster Contabo costs less than mk4 does today while giving it half as much again in CPU and memory. I'll know in a few weeks whether the shared CPU makes me regret it.
+Contabo is a good fit when memory is your limit, your workloads tolerate a slower CPU at busy times, and you can commit to a server for months. It's a poor fit if you scale by the hour, need a managed load balancer or Kubernetes, or need predictable CPU. If Hetzner's Cost-Optimized servers had been on sale, I might have stayed. They weren't, and for this cluster Contabo costs less than mk4 did while giving it half as much again in CPU and memory.
+
+Previous: [Part 5: The database migration pipeline and the cutover](/blog/k3s-cluster-migration-postgres-cutover)

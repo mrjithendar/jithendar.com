@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Figures for content/blog/hetzner-to-contabo-k3s-cloud-cost-comparison.mdx (written 30 November 2026).
+"""Figures for content/blog/hetzner-to-contabo-k3s-cloud-cost-comparison.mdx, Part 6 of the Hetzner to Contabo series
+(prices read 30 November 2026). The before/after and phase figures are Part 1's, in ../../hetzner-to-contabo-series.
 
     python3 docs/knowledge-sharing/hetzner-to-contabo/diagrams/build_diagrams.py   # writes the .drawio files
     bash docs/knowledge-sharing/hetzner-to-contabo/diagrams/export.sh              # draw.io CLI → public/images/hetzner-to-contabo/
 
 If you edit a .drawio file by hand, run only export.sh afterwards. Running this script overwrites the edits.
 
-Prices come from costs.py (which reads ../evidence/prices.txt), cluster sizes from ../evidence/clusters.txt and the
-migration's state from ../evidence/migration.txt. When the move goes further, update STEPS and rebuild.
+Prices come from costs.py (which reads ../evidence/prices.txt), cluster sizes from ../evidence/clusters.txt. When the
+invoices arrive, update costs.py and rebuild.
 """
 import sys
 from html import escape
@@ -17,52 +18,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from costs import ROWS, eur  # noqa: E402
 from drawio_model import ARROWS, KINDS, TEXT, Diagram  # noqa: E402
 
-ARROWS["move"] = ("#b45309", 2, "2 3", "What the migration copies")
-ARROWS["next"] = ("#475569", 1.5, None, "Next phase")
 ARROWS["answer"] = ("#0f766e", 1.5, "8 4", "What Contabo changes")
 
 HERE = Path(__file__).resolve().parent
 RED, GREY, GREY_FILL = "#b91c1c", "#64748b", "#e2e8f0"
 GREEN, GREEN_FILL, BLUE, BLUE_FILL = "#047857", "#bbf7d0", "#1d4ed8", "#bfdbfe"
 AMBER, AMBER_FILL, VIOLET, VIOLET_FILL = "#b45309", "#fde68a", "#6d28d9", "#ddd6fe"
-
-
-# 1. Before and after (the cover) ------------------------------------------------------------------
-def overview():
-    d = Diagram("hetzner-to-contabo-overview", 1000, 640, "jithendar.com's k3s cluster: from Hetzner (Arm64) to Contabo (amd64)")
-    d.node("visitors", "client", 400, 48, 200, 44, "Visitors")
-    d.node("cf", "network", 370, 120, 260, 58, "Cloudflare", "proxy, cache and DNS")
-
-    # Hetzner (zone title on the left, so the arrow from Cloudflare comes down to its right)
-    d.zone("hz", "Before: mk4 on Hetzner Cloud, Falkenstein, Arm64", 20, 210, 455, 300, tone="cluster")
-    d.node("lb", "network", 236, 246, 220, 58, "mk4-edge (LB11)", "Hetzner load balancer, €7.49")
-    d.node("hm", "compute", 36, 336, 200, 74, "master1: CAX11", "2 vCPU, 4 GB", "€6.49 a month")
-    d.node("hw", "compute", 256, 336, 200, 74, "worker1-3: 3 × CAX21", "4 vCPU, 8 GB each", "€10.99 a month each")
-    d.text("hsum", 36, 424, 420, 18, "<b>14 vCPU, 28 GB: €46.95 a month</b> (plus volumes)", color=TEXT)
-    d.text("hrisk", 36, 448, 420, 52,
-           "28 Nov: worker1 out of memory for 11 minutes; a rollout left<br>Pending; a fourth worker refused: 10 of 10 IPv4 in use",
-           color=RED, size=11)
-
-    # Contabo (zone title on the right, so the arrow from Cloudflare comes down to its left)
-    d.zone("ct", "After: contabo-k3s on Contabo, region EU, amd64", 525, 210, 455, 300, tone="cluster", corner="right")
-    d.text("dns", 590, 240, 376, 34,
-           "<b>No load balancer:</b> Cloudflare round-robin DNS, one<br>proxied record per worker (today beside mk4's)", color=TEXT, size=11)
-    d.node("cw", "compute", 541, 286, 200, 74, "worker-1-3: 3 × VPS 6", "6 vCPU, 12 GB each", "€6.00-7.50 a month each")
-    d.node("cm", "compute", 761, 286, 200, 74, "master-1: Cloud VPS 4", "4 vCPU, 8 GB", "€4.40-5.50 a month")
-    d.node("pn", "security", 541, 372, 420, 44, "Private network: €2.73 a month per server")
-    d.text("csum", 541, 424, 425, 18, "<b>22 vCPU, 44 GB: €33.32-38.92 a month</b>", color=TEXT)
-    d.text("cnote", 541, 448, 425, 52,
-           "Shared CPU, terms of 1 to 24 months, ports of 200-300 Mbit/s;<br>the price depends on the term (see the cost figure)",
-           color=GREY, size=11)
-
-    d.edge("visitors", "cf", kind="sync")
-    d.edge("cf", "lb", kind="sync", exit=(0.2, 1), entry=(186 / 220, 0))
-    d.edge("lb", "hw", kind="sync", exit=(186 / 220, 1), entry=(166 / 200, 0))
-    d.edge("cf", "cw", kind="sync", exit=(0.75, 1), entry=(24 / 200, 0))
-    d.edge("hz", "ct", "Migrate cluster: Secrets, databases, volumes", kind="move", exit=(0.5, 1), entry=(0.5, 1),
-           via=[(247, 540), (752, 540)])
-    d.legend(576, labels={"compute": "Servers", "network": "Edge", "security": "Paid add-on"})
-    return d
 
 
 # 2. What the same four servers cost ---------------------------------------------------------------
@@ -144,7 +105,7 @@ COSTS = [
 
 
 def why():
-    d = Diagram("hetzner-to-contabo-why", 960, 720, "Why I am leaving mk4, and what Contabo's price costs me")
+    d = Diagram("hetzner-to-contabo-why", 960, 720, "What Contabo fixed for me, and what its low price costs")
     d.text("hc", 20, 46, 400, 18, "<b>What went wrong on mk4 (Hetzner)</b>", color=TEXT)
     d.text("ha", 540, 46, 400, 18, "<b>On Contabo</b>", color=TEXT)
     y = 72
@@ -153,7 +114,7 @@ def why():
         d.node(aid, "compute", 540, y, 400, 80, at, *[l for l in al if l], align="left")
         d.edge(cid, aid, kind="answer", exit=(1, 0.5), entry=(0, 0.5))
         y += 94
-    d.zone("costs", "What the low price costs (my experience on 30 November, and others' reports)", 20, y + 8, 920, 200, tone="risk")
+    d.zone("costs", "What the low price costs (my experience during the move, and others' reports)", 20, y + 8, 920, 200, tone="risk")
     for i, (xid, xt, *xl) in enumerate(COSTS):
         col, row = i % 3, i // 3
         d.node(xid, "optional", 36 + col * 302, y + 40 + row * 80, 286, 68, xt, *xl, align="left")
@@ -161,54 +122,8 @@ def why():
     return d
 
 
-# 4. The migration's phases and where they stand ---------------------------------------------------
-DONE, DOING, TODO = "ops", "data", "optional"
-STEPS = [
-    ("Phase 0: prepare", "everything Git can build", [
-        (DONE, "Servers and k3s", "4 servers, private network,", "Cloudflare DNS records"),
-        (DONE, "Pipelines reach Contabo", "SSH tunnel, own accounts;", "4 repositories merged"),
-        (DOING, "The platform stack", "KEDA, Argo CD, edge: waiting", "on a Helm release left behind"),
-        (DOING, "Images for amd64", "moks-cms, practice: both", "arches; moks-rag-api not yet"),
-    ]),
-    ("Phase 1: build", "no downtime", [
-        (TODO, "Copy Secrets", "and namespace labels,", "before the full platform apply"),
-        (TODO, "Applications on Contabo", "deployed from Git, stopped", "so jobs run only on mk4"),
-    ]),
-    ("Phase 2: trial run", "no downtime for the site", [
-        (TODO, "Copy databases, volumes", "while mk4 keeps serving;", "some tools down ~20 minutes"),
-        (TODO, "Test without DNS", "curl --resolve to a worker;", "sign-in, images, Grafana"),
-    ]),
-    ("Phase 3: cutover", "site down 30-45 minutes", [
-        (TODO, "Stop mk4, copy again", "databases and volumes,", "start Contabo, smoke tests"),
-        (TODO, "DNS: Contabo only", "remove mk4's record;", "rollback = put it back"),
-    ]),
-    ("Phase 4: delete Hetzner", "after a few quiet days", [
-        (TODO, "A last archive", "every database, including", "those not restored anywhere"),
-        (TODO, "Delete mk4", "servers, load balancer,", "volumes, secrets, DNS records"),
-    ]),
-]
-
-
-def steps():
-    d = Diagram("hetzner-to-contabo-steps", 1180, 640, "The migration, phase by phase: where it stood on 30 November 2026, 13:45 UTC")
-    y = 52
-    prev = None
-    for i, (title, sub, items) in enumerate(STEPS):
-        pid = f"p{i}"
-        d.node(pid, "client", 20, y, 200, 76, title, sub)
-        if prev:
-            d.edge(prev, pid, kind="next", exit=(0.5, 1), entry=(0.5, 0))
-        for j, (kind, it, *il) in enumerate(items):
-            d.node(f"{pid}i{j}", kind, 240 + j * 232, y, 222, 76, it, *il, align="left")
-        prev = pid
-        y += 96
-    end = d.legend(y + 4, labels={"client": "Phase", "ops": "Done", "data": "In progress", "optional": "Not started"})
-    d.h = end + 16
-    return d
-
-
 def main():
-    for build in (overview, costs, why, steps):
+    for build in (costs, why):
         d = build()
         (HERE / f"{d.name}.drawio").write_text(d.xml())
         print("wrote", d.name)

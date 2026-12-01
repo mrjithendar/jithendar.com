@@ -1,6 +1,6 @@
 # Hetzner → Contabo series: figures and evidence
 
-Sources for the five-part series on moving jithendar.com's k3s cluster from Hetzner (mk4) to Contabo:
+Sources for the six-part series on moving jithendar.com's k3s cluster from Hetzner (mk4) to Contabo:
 
 | Part | Article | Figures | Evidence |
 |---|---|---|---|
@@ -9,8 +9,10 @@ Sources for the five-part series on moving jithendar.com's k3s cluster from Hetz
 | 3 | `content/blog/multi-arch-docker-images-github-actions-native-runners.mdx` | `contabo-series-multiarch` | `evidence/part3.txt` |
 | 4 | `content/blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac.mdx` | `contabo-series-ci-access` | `evidence/part4.txt` |
 | 5 | `content/blog/k3s-cluster-migration-postgres-cutover.mdx` | `contabo-series-migration` | `evidence/part5.txt` |
+| 6 | `content/blog/hetzner-to-contabo-k3s-cloud-cost-comparison.mdx` | `hetzner-to-contabo-costs`, `hetzner-to-contabo-why` | `../hetzner-to-contabo/evidence/` |
 
-Part 6 (lessons and the real bills) is the cost comparison in `../hetzner-to-contabo/`, finished after a month on Contabo.
+Part 6 (what the cluster costs, and what the move taught me) keeps its own folder, `../hetzner-to-contabo/`: the price
+evidence, `costs.py` and its two figures. Its list prices get replaced with real invoices after a month on Contabo.
 
 Each evidence file maps every fact, number and quoted line in its article to where it came from: a file in one of the
 repositories at a given commit, or a GitHub Actions run and the log line. Addresses, instance ids, account ids, the state
