@@ -1,0 +1,174 @@
+<mxfile host="app.diagrams.net" agent="hetzner-to-contabo/build_diagrams.py" version="32.6.10" type="device">
+  <diagram id="contabo-series-architecture" name="contabo-series-architecture">
+    <mxGraphModel dx="1000" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1000" pageHeight="734" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="page" value="" vertex="1" parent="1" style="rounded=0;fillColor=#ffffff;strokeColor=none;locked=1;">
+          <mxGeometry x="0" y="0" width="1000" height="734" as="geometry" />
+        </mxCell>
+        <mxCell id="hz" value="Before: mk4, Hetzner, arm64" style="rounded=1;arcSize=3;dashed=1;dashPattern=6 4;fillColor=#f8fafc;strokeColor=#1d4ed8;align=left;spacingRight=10;verticalAlign=top;spacingLeft=10;spacingTop=4;spacingBottom=4;fontFamily=Helvetica;fontSize=12;fontStyle=1;fontColor=#1d4ed8;whiteSpace=wrap;html=1;container=0;" parent="1" vertex="1">
+          <mxGeometry x="20" y="196" width="470" height="360" as="geometry" />
+        </mxCell>
+        <mxCell id="ct" value="After: contabo-k3s, amd64" style="rounded=1;arcSize=3;dashed=1;dashPattern=6 4;fillColor=#f8fafc;strokeColor=#1d4ed8;align=left;spacingRight=10;verticalAlign=top;spacingLeft=10;spacingTop=4;spacingBottom=4;fontFamily=Helvetica;fontSize=12;fontStyle=1;fontColor=#1d4ed8;whiteSpace=wrap;html=1;container=0;" parent="1" vertex="1">
+          <mxGeometry x="510" y="196" width="470" height="360" as="geometry" />
+        </mxCell>
+        <mxCell id="e0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;" parent="1" edge="1" source="visitors" target="cf">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" value="mk4&amp;#x27;s record" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;exitX=0.2;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="cf" target="lb">
+          <mxGeometry x="0.0" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="398" y="182" />
+              <mxPoint x="265" y="182" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e2" value="3 worker records" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;exitX=0.8;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="cf" target="dns">
+          <mxGeometry x="0.0" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="602" y="182" />
+              <mxPoint x="745" y="182" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;" parent="1" edge="1" source="lb" target="gw">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;exitX=0.85;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.4268867924528302;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="gw" target="hw">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;" parent="1" edge="1" source="dns" target="hap">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" value="PROXY v2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;" parent="1" edge="1" source="hap" target="gw2">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;exitX=0.85;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.37971698113207547;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="gw2" target="cw">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" value="what Git doesn&amp;#x27;t have" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#b45309;strokeWidth=2;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;dashed=1;dashPattern=2 3;exitX=0.2978723404255319;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="hz" target="mig">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#b45309;strokeWidth=2;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;dashed=1;dashPattern=2 3;exitX=1;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.059574468085106386;entryY=1;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="mig" target="ct">
+          <mxGeometry x="0.0" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="538" y="629" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e10" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#0f766e;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;dashed=1;dashPattern=8 4;exitX=0.5;exitY=0;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.324468085106383;entryY=1;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="create" target="ct">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e11" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#0f766e;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;dashed=1;dashPattern=8 4;exitX=0.5;exitY=0;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.7819148936170213;entryY=1;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="apps" target="ct">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="heading" value="&lt;b&gt;jithendar.com&amp;#x27;s k3s cluster before and after the move, and how each part gets across&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=15;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="20" y="12" width="960" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="visitors" value="&lt;b style=&quot;font-size:13px&quot;&gt;Visitors&lt;/b&gt;" style="whiteSpace=wrap;html=1;fillColor=#f8fafc;strokeColor=#334155;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="400" y="44" width="200" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="cf" value="&lt;b style=&quot;font-size:13px&quot;&gt;Cloudflare&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;proxy (CDN), SSL Full (strict), DNS&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#eef2ff;strokeColor=#4338ca;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="330" y="108" width="340" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="lb" value="&lt;b style=&quot;font-size:13px&quot;&gt;mk4-edge (Hetzner LB11)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;PROXY protocol to the gateway&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#eef2ff;strokeColor=#4338ca;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="140" y="292" width="250" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="gw" value="&lt;b style=&quot;font-size:13px&quot;&gt;Istio ingress gateway&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;Service type LoadBalancer&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#eef2ff;strokeColor=#4338ca;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="140" y="364" width="250" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="hm" value="&lt;b style=&quot;font-size:13px&quot;&gt;master1: CAX11&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;2 vCPU, 4 GB, arm64&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#1d4ed8;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="36" y="436" width="210" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="hw" value="&lt;b style=&quot;font-size:13px&quot;&gt;worker1-3: 3 x CAX21&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;4 vCPU, 8 GB each, arm64&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#1d4ed8;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="262" y="436" width="212" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="hz-net" value="Hetzner private network, flannel without encryption.&lt;br&gt;Built from a laptop: hetzner-k3s create --config hetzner-k3s.yaml&lt;br&gt;One control plane, no load balancer for the API." style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="36" y="502" width="440" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="dns" value="&lt;b style=&quot;font-size:13px&quot;&gt;3 proxied A records&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;one per worker, round-robin&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#eef2ff;strokeColor=#4338ca;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="620" y="220" width="250" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="hap" value="&lt;b style=&quot;font-size:13px&quot;&gt;HAProxy on every worker&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;:80, :443 -&amp;gt; send-proxy-v2&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#eef2ff;strokeColor=#4338ca;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="620" y="292" width="250" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="gw2" value="&lt;b style=&quot;font-size:13px&quot;&gt;Istio ingress gateway&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;NodePort 31080 / 31443&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#eef2ff;strokeColor=#4338ca;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="620" y="364" width="250" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="cm" value="&lt;b style=&quot;font-size:13px&quot;&gt;master-1: Cloud VPS 4&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;4 vCPU, 8 GB, amd64&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#1d4ed8;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="526" y="436" width="210" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="cw" value="&lt;b style=&quot;font-size:13px&quot;&gt;worker-1..3: Cloud VPS 6&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;NVMe, 6 vCPU, 12 GB each&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#1d4ed8;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="752" y="436" width="212" height="58" as="geometry" />
+        </mxCell>
+        <mxCell id="ct-net" value="Contabo private network, flannel VXLAN over it.&lt;br&gt;Built by GitHub Actions: Terraform, then Ansible." style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="526" y="502" width="440" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="how" value="&lt;b&gt;How each part reaches contabo-k3s&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="250" y="572" width="730" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="mig" value="&lt;b style=&quot;font-size:13px&quot;&gt;Migrate cluster workflow&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;Secrets, namespace labels,&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;databases, volume contents&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#b45309;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="20" y="598" width="280" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="create" value="&lt;b style=&quot;font-size:13px&quot;&gt;Create Contabo k3s&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;servers, k3s and the&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;platform stack&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#f0fdfa;strokeColor=#0f766e;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="560" y="598" width="205" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="apps" value="&lt;b style=&quot;font-size:13px&quot;&gt;App pipelines (Git)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;jithendar.com, practice,&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;moks-rag, dashboards&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#f0fdfa;strokeColor=#0f766e;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="775" y="598" width="205" height="62" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-title" value="&lt;b&gt;Legend&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="20" y="676" width="80" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg0" value="" style="rounded=1;arcSize=20;fillColor=#f8fafc;strokeColor=#334155;strokeWidth=1.5;" parent="1" vertex="1">
+          <mxGeometry x="90" y="678" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt0" value="Visitors" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="120" y="677" width="57.760000000000005" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg1" value="" style="rounded=1;arcSize=20;fillColor=#eef2ff;strokeColor=#4338ca;strokeWidth=1.5;" parent="1" vertex="1">
+          <mxGeometry x="189.76" y="678" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt1" value="Edge and routing" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="219.76" y="677" width="111.52000000000001" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg2" value="" style="rounded=1;arcSize=20;fillColor=#eff6ff;strokeColor=#1d4ed8;strokeWidth=1.5;" parent="1" vertex="1">
+          <mxGeometry x="343.28" y="678" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt2" value="Servers" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="373.28" y="677" width="51.040000000000006" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg3" value="" style="rounded=1;arcSize=20;fillColor=#fffbeb;strokeColor=#b45309;strokeWidth=1.5;" parent="1" vertex="1">
+          <mxGeometry x="436.32" y="678" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt3" value="Copied by a workflow" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="466.32" y="677" width="138.4" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg4" value="" style="rounded=1;arcSize=20;fillColor=#f0fdfa;strokeColor=#0f766e;strokeWidth=1.5;" parent="1" vertex="1">
+          <mxGeometry x="616.72" y="678" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt4" value="Built from Git" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="646.72" y="677" width="98.08000000000001" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg5" value="" style="shape=line;strokeColor=#475569;strokeWidth=1.5;" parent="1" vertex="1">
+          <mxGeometry x="756.8000000000001" y="680" width="24" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt5" value="Request and response" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="786.8000000000001" y="677" width="138.4" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg6" value="" style="shape=line;strokeColor=#0f766e;strokeWidth=1.5;dashed=1;dashPattern=8 4;" parent="1" vertex="1">
+          <mxGeometry x="90" y="704" width="24" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt6" value="Deploy, approve or observe" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="120" y="701" width="178.72000000000003" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg7" value="" style="shape=line;strokeColor=#b45309;strokeWidth=2;dashed=1;dashPattern=2 3;" parent="1" vertex="1">
+          <mxGeometry x="310.72" y="704" width="24" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt7" value="Copied by Migrate cluster" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="340.72" y="701" width="172.00000000000003" height="18" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

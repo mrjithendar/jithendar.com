@@ -1,0 +1,121 @@
+Evidence for Part 2: content/blog/contabo-k3s-terraform-ansible-github-actions.mdx
+Read 2026-12-01. Repository: mrjithendar/k8s-deployments at a5955e8 (origin/master) unless noted. Run ids are
+mrjithendar/k8s-deployments Actions runs ("Create Contabo k3s"); their logs are already redacted by env.REDACT.
+Redacted here and in the article: addresses (x.x.x.x), instance ids, the S3 bucket name, Cloudflare account/zone ids,
+the ACME e-mail, SSH key file names.
+
+From Jithendar (1 Dec 2026)
+- Contabo servers were ready within a couple of minutes of ordering.
+- First control plane in India was a manual mistake; after checking he moved it to the EU.
+- Next: turn on Contabo's firewall. Cloudflare: SSL mode Full (strict), proxy/CDN on.
+
+Servers, plans, settings
+- contabo-k3s/terraform/nodes.auto.tfvars: plans { V153 = "server" # Cloud VPS 4 ..., V166 = "agent" # Cloud VPS 6 NVMe },
+  private_network = true, load_balancer = "dns", region = "EU"; comment "add a node: buy a server ... in the control
+  panel ... it takes the server over and REINSTALLS it"; "remove a node: give it a display name ... that does not start
+  with jithendar-". Code block in the article = these lines with comments removed.
+
+Versions
+- .github/actions/contabo-k3s-setup/action.yml: hashicorp/setup-terraform terraform_version 1.16.6;
+  pip install ansible-core==2.18.20 netaddr==1.3.0; python 3.12.
+- contabo-k3s/terraform/_versions.tf: contabo/contabo "~> 0.1.44", cloudflare/cloudflare "~> 5.29", ansible/ansible
+  "~> 1.3", hashicorp/external "~> 2.3"; backend s3 key terraform/contabo-k3s.tfstate, use_lockfile = true.
+- contabo-k3s/ansible/group_vars/k3s_cluster.yml: k3s_version: v1.37.2+k3s1; manage_firewall: false with comment
+  "k3s-ansible's own rules (on by default) open the API, kubelet and flannel ports to everyone once ufw is active".
+- contabo-k3s/ansible/requirements.yml: k3s-ansible git version f6b040a12d75bc4f0e18ae0de72435b2ef7cede7 # main,
+  2026-11-17; comment "Pinned: the deploy workflow runs these with the SSH key and the join secret."
+- mk4 runs the same k3s: Migrate cluster run 46422571172 connect.sh printed "mk4: Kubernetes v1.37.2+k3s1".
+
+Terraform
+- contabo-k3s/terraform/nodes.tf: data "external" "servers" { program = ["bash", "${path.module}/../discover-nodes.sh"]
+  query { cluster, region, plans = jsonencode(var.plans) } } + postcondition "there must be exactly one" server; comment
+  "The Contabo provider has no data source that lists servers".
+- contabo_instance "node": display_name, existing_instance_id, lifecycle ignore_changes = [image_id, ssh_keys,
+  default_user, product_id, region, period, existing_instance_id]; comment "Contabo REINSTALLS (wipes) a server when its
+  image, keys or default user change"; "Destroying one CANCELS it: Contabo keeps it running, and billed, until its
+  contract ends, which is why ../ansible/drain-removed.yml takes k3s off it first." Article block = trimmed (region,
+  image_id, default_user, ssh_keys, postcondition left out).
+- contabo-k3s/discover-nodes.sh: pages /v1/compute/instances page=N size=100 with curl/jq (contabo-api.sh); node rule:
+  region match, no cancelDate, productId in plans, displayName starts with "<cluster>-" or (empty or == .name [the vmi
+  default name] and status running).
+- contabo-k3s/ansible/drain-removed.yml header: "Contabo only CANCELS a removed server: it keeps running until its
+  contract ends, so k3s is uninstalled from it, or its agent would register the node again."
+- .github/workflows/create-contabo-k3s.yml: inputs allow_new_servers, allow_cancel, allow_dns_takeover; concurrency group
+  terraform-contabo-k3s, cancel-in-progress: false ("Never cancel a running apply: a server could be taken over and not
+  recorded in the state."); env.REDACT sed program; header "This repository is public, and so are its run logs".
+- .github/actions/contabo-k3s-setup/action.yml: aws-actions/configure-aws-credentials with inline-session-policy limited
+  to the state object and its .tflock (write job), GetObject only (read jobs).
+- contabo-k3s/terraform/private_network.tf: contabo_private_network "k3s"; comment "A server gets its private network
+  card at a restart"; status values "restart", "reinstall", "ok".
+- contabo-k3s/terraform/inventory.tf: k3s_args = --node-name, --node-external-ip, --node-ip (private network);
+  server: --tls-san=<public>, --tls-san=<private> (else --flannel-backend=wireguard-native --flannel-external-ip),
+  --node-taint=CriticalAddonsOnly=true:NoExecute, --disable=traefik, --disable=servicelb, --disable=local-storage.
+  ansible_host resources = the inventory ("there is no hosts file").
+- contabo-k3s/terraform/cloudflare.tf: cloudflare_dns_record "web" for_each toset(local.cf_record), type A, content
+  local.ipv4[each.key], proxied = true, ttl = 1, comment; header: "dns  round-robin DNS, free: one proxied A record per
+  worker. Cloudflare picks one per request and retries another when a worker does not answer; there are no health
+  checks." Article block = trimmed (zone_id, ttl, comment left out).
+- nodes.auto.tfvars: "cloudflare  Cloudflare Load Balancing with health checks (a paid add-on: one endpoint per worker)".
+
+Ansible
+- contabo-k3s/ansible/private-network.yml: restart via the API (restart-instance.sh), boot_id compare
+  (/proc/sys/kernel/random/boot_id), netplan /etc/netplan/60-contabo-private.yaml; assert on private_network_status
+  "reinstall".
+- contabo-k3s/ansible/flannel-backend.yml: stops k3s and `ip link delete flannel-wg` when the server no longer asks for
+  WireGuard.
+- contabo-k3s/ansible/prepare.yml: PasswordAuthentication no (00-keys-only.conf); DPkg::Lock::Timeout "600"; ufw allow
+  22 from ssh_cidrs, 6443 from admin_cidrs, all from node IPs, 10.42.0.0/16 + 10.43.0.0/16, 80/443 from 0.0.0.0/0 on
+  agents; default deny incoming; deletes rules that no longer apply.
+- contabo-k3s/ansible/group_vars/all.yml: ssh_cidrs: ["0.0.0.0/0"]; "GitHub's runners ... connect from changing addresses".
+- create-contabo-k3s.yml (Verify step): "with cloudflare_proxied the gateway only lets Cloudflare's addresses through".
+- contabo-k3s/ansible/ansible.cfg: forks = 50; pipelining = True; ssh_args = -C -o ControlMaster=auto -o ControlPersist=30m.
+- contabo-k3s/ansible/edge.yml + templates/edge-haproxy.cfg.j2: frontend edge_{{ port }} / backend gateway_{{ port }}
+  server gateway {{ private_ip | default(ansible_host, true) }}:{{ node_port }} send-proxy-v2 check inter 5s; ports
+  (80, 31080), (443, 31443); timeout client/server 1h; edge.yml comment "with the PROXY protocol v2 header the gateway
+  requires: what mk4's Hetzner load balancer does there".
+- deploy/minikube/istio/ingressgateway-nodeport.yaml: service.type: NodePort.
+- deploy/minikube/cert-manager/issuers/values.yaml: issuer letsencrypt-dns (acme-v02), cloudflare secret
+  cloudflare-api-token, certificate jithendar-com-wildcard dnsNames [jithendar.com, "*.jithendar.com"].
+
+Timings (GitHub API run_started_at -> updated_at; job and log timestamps)
+- 46370305289 (4aeef4e, first success, master in IND, WireGuard): 06:59:16 -> 07:15:41 = 985 s = 16m25s (job 977 s).
+  Log: "TASK [k3s.orchestration.k3s_agent : Enable and start K3s agent]" 07:07:02, next "PLAY RECAP" 07:14:55 = 7m53s.
+- 46387860623 (9085e5d, EU + private network): 09:09:13 -> 09:17:46 = 513 s = 8m33s. Same task 09:17:13 -> 09:17:25 = 12 s.
+- 46391696620 (c925913, #66 pipelining / control plane once / cards in parallel): 09:33:46 -> 09:37:00 = 194 s = 3m14s.
+- 46394503040 (27a1d38, #67 one job per worker): 09:51:33 -> 09:56:25 = 292 s = 4m52s (control plane 137 s, workers
+  73/88/73 s, check 46 s). Workflow comment: "A worker that fails does not stop the others, and can be re-run on its own."
+
+Errors quoted
+- 46362651229: contabo_instance.node[...] "Creation complete" for master-1, worker-1..3, then cloudflare_load_balancer_monitor.web
+  POST ".../accounts/<hidden>/load_balancers/monitors": 403 Forbidden {"success":false,"errors":[{"code":10000,"message":"Authentication error", ...
+- create-contabo-k3s.yml plan step cf_can: "CLOUDFLARE_API_TOKEN was refused (HTTP $code). It needs $2."
+- 46367233390: 400 Bad Request ... "code": 1002, "message": "interval is not in range [1, 1]: validation failed".
+  (Workflow text: "and Load Balancing switched on in Cloudflare".)
+- 46375578388: fatal: [master-1]: UNREACHABLE! => {"changed": false, "msg": "Failed to connect to the host via ssh: ssh:
+  connect to host x.x.x.x port 22: Connection timed out", "unreachable": true}. Fix: reconcile.sh reads addresses from
+  .prior_state of the plan (comment "the drain would wait on the old address until SSH times out").
+- 46382115311: worker-3 '{"nic": "", "has_ip": "no"}' then "Contabo restarted worker-3, but it came back without a
+  private network card."
+- 46384765022: "Contabo says worker-3 must be REINSTALLED to join the private network (status \"reinstall\"); a restart
+  does not add its card. ..."
+- 46385920163: "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 1440 (apt-get)".
+- 46401785352: helm_release.local_path_provisioner "Unable to continue with install: StorageClass \"local-path\" in
+  namespace \"\" exists and cannot be imported into the current release: invalid ownership metadata; label validation
+  error: missing key \"app.kubernetes.io/managed-by\": must be set to \"Helm\"; ..." Fix: workflow step "k3s's own
+  add-ons are off".
+- 46405790646: "Internal error occurred: failed calling webhook \"check-ignore-label.gatekeeper.sh\": failed to call
+  webhook: Post \"https://gatekeeper-webhook-service.gatekeeper-system.svc:443/v1/admitlabel?timeout=3s\": no endpoints
+  available for service \"gatekeeper-webhook-service\"". Fix: workflow step "Gatekeeper's webhook answers" (comment
+  "failurePolicy Fail ... refuses every namespace create or update while it has no ready pod").
+
+Verify output
+- kubectl get nodes -o wide (read-only, ~/.kube/contabo-k3s.yaml, 2026-12-01): master-1 control-plane, worker-1..3,
+  all Ready, v1.37.2+k3s1, Ubuntu 24.04.5 LTS, kernels 6.8.0-147-generic (amd64) / 6.8.0-151-generic (amd64),
+  containerd://2.3.7-k3s1.
+- kubectl get certificate -A (same day): istio-ingress jithendar-com True jithendar-com-gateway-tls 15h; jithendar
+  jithendar-com-wildcard True jithendar-com-wildcard-tls 16h (plus two cnpg-system certificates, not shown).
+- contabo-k3s/download-kubeconfig.sh usage: [-i <ssh key>] [-u <ssh user>] [-o <file>] [--merge | --tunnel <port>];
+  default output ~/.kube/contabo-k3s.yaml.
+- 46394503040 Check job: "ok: [master-1] => (item=master-1)" ... "(item=worker-3)"; "All assertions passed".
+- 46418346829 Infrastructure: curl --resolve "jithendar.com:443:$worker" https://jithendar.com/grafana/api/health;
+  log "28 releases deployed", "edge -> 403".

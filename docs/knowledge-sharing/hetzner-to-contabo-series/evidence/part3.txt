@@ -1,0 +1,101 @@
+Part 3 — Rebuilding the images for arm64 and amd64
+content/blog/multi-arch-docker-images-github-actions-native-runners.mdx
+Collected 2026-12-01. Times UTC. IP addresses in quoted logs replaced by x.x.x.x.
+
+THE FIRST DEPLOY TO CONTABO
+- jithendar.com run 46420608820 (deploy to kubernetes, workflow_dispatch, 2026-11-30 12:38, failure), --log-failed:
+    "preflight images: ok"
+    "##[error]deployment/jithendar-com did not become ready within 5 minutes"
+    "jithendar-com-79446cd598-xj7s5 1/2 Init:Error 5 (2m1s ago) 3m30s x.x.x.x worker-1"
+    "jithendar-com-8667c7869b-jbtck 1/2 Init:Error 5 (2m2s ago) 3m28s x.x.x.x worker-3"
+    "##[error]deployment/jithendar-com-worker did not become ready within 5 minutes"
+    "jithendar-com-worker-5c4454b758-sjdxj 1/2 Init:CrashLoopBackOff 6 (2m53s ago) 8m36s x.x.x.x worker-1"
+    "error: deployment \"seo-agent\" exceeded its progress deadline"
+    "seo-agent-6df965b6b8-6jnxr 1/2 CrashLoopBackOff 6 (4m1s ago) 10m x.x.x.x worker-2"
+  (trailing "<none> <none>" columns dropped in the article)
+- Init container name: jithendar.com@0b68e1c:kubernetes/30-jithendar-com.yaml lines 42-47 and 336-341:
+  initContainers: - name: practice-catalog, image: ghcr.io/mrjithendar/practice-catalog:latest
+- Preflight only checks pullability: jithendar.com@0b68e1c:scripts/preflight-deploy.py line 4:
+  "scripts/preflight-deploy.py images <rendered.yaml>...  every ghcr.io image can be pulled without a login"
+- Last moks-cms release before the change, read from ghcr.io (anonymous pull token) on 2026-12-01:
+  moks-cms:pr-238 mediaType application/vnd.docker.distribution.manifest.v2+json (no index);
+  config {"architecture":"arm64","os":"linux","created":"2026-11-29T06:08:39.911570021Z"}.
+  Tags pr-239..pr-241 do not exist (pr-239/240 changed nothing in the image; #241's release failed, see below).
+- Old release command: moks-cms@1e9b7da^1:.github/workflows/ci-moks-cms.yml line 406 (runs-on ubuntu-24.04-arm, line 366;
+  concurrency group moks-cms-release, line 382):
+  docker build --platform linux/arm64 --provenance=false --build-arg "GIT_SHA=$RELEASE_SHA" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$REGISTRY_IMAGE:$PR_TAG" -t "$REGISTRY_IMAGE:latest" .
+- moks-cms-runner, practice images, moks-rag-api arm64-only: practice-programming #9 and moks-rag #27 exist to add amd64;
+  old moks-rag-api tag deec2e3da7d3e90a960c1822a110dee61afbb54b (moks-rag deploy/k8s/kustomization.yaml, 2026-11-29),
+  read from ghcr.io: index with {"platform":{"architecture":"arm64","os":"linux"}} and
+  {"platform":{"architecture":"unknown","os":"unknown"}, annotations vnd.docker.reference.type = "attestation-manifest"}.
+- rag-api ImagePullBackOff on Contabo: read-only kubectl 2026-12-01 (rag-api-65456cc788-s7hlw 1/2 ImagePullBackOff, 13 h old);
+  moks-rag@main .github/workflows/build-and-deploy.yaml comment: "an image without a node's architecture fails there to
+  pull ("not found")". Running since moks-rag #27/#28 (rag-api-dccbc8c4c-xz89r 2/2 Running, 2026-12-01).
+
+THE NEW WORKFLOWS
+- moks-cms #241 merged 2026-11-30T13:06:15Z, merge commit 1e9b7da725fad7300727372e0c39764de5b2e986;
+  #242 merged 13:26:29Z, ac2480549bbe7b64c610b075554019f245b436f0 (= origin/master at time of reading).
+- moks-cms@ac24805:.github/workflows/ci-moks-cms.yml:
+  - header lines 41-43: "Every job runs on GitHub-hosted arm64 runners (runs-on: ubuntu-24.04-arm), except the amd64 image
+    builds, which run on amd64 runners (ubuntu-24.04): each architecture is built natively, never emulated."
+  - release job lines 387-415: name, strategy fail-fast false + comment, matrix include arm64/ubuntu-24.04-arm,
+    amd64/ubuntu-24.04, runs-on, concurrency group moks-cms-release-${{ matrix.arch }} cancel-in-progress false
+    (article drops the two-line comment above concurrency)
+  - line 439: docker build --platform "linux/$ARCH" --provenance=false ... -t "$REGISTRY_IMAGE:$PR_TAG-$ARCH" .
+  - lines 459-461: docker push --quiet "$REGISTRY_IMAGE:$PR_TAG-$ARCH"; docker push --quiet "$RUNNER_IMAGE:$PR_TAG-$ARCH"
+  - publish lines 504-506: imagetools create -t "$REGISTRY_IMAGE:$PR_TAG" ...-arm64 ...-amd64; -t latest from $PR_TAG
+  - check lines 508-520: platforms=... jq select(. != null and .os != "unknown") ...; error message text
+- GitHub concurrency: at most one pending job per group; a newer one replaces the pending one (GitHub Docs, sources).
+- practice-programming@c9751c2:.github/workflows/ci.yml lines 86-104 (build matrix, runners, concurrency
+  practice-build-${{ matrix.arch }}), 151-199 (images job: imagetools create per image, same check).
+  #9 merged 2026-11-30T13:06:09Z (fcc23675).
+- moks-rag@main:.github/workflows/build-and-deploy.yaml build-and-push job: docker/build-push-action v7.4.0,
+  platforms linux/${{ matrix.arch }}, push true, tags ...:${{ github.sha }}-${{ matrix.arch }},
+  cache-from type=gha,scope=rag-api-${{ matrix.arch }}, cache-to type=gha,mode=max,scope=rag-api-${{ matrix.arch }};
+  image-check comment "One cache per architecture: a shared scope would make the two builds overwrite each other's cache."
+- moks-cms has no layer cache: plain `docker build` in release (no --cache-from, no buildx action).
+
+CHECK OUTPUT (real)
+- moks-cms run 46428428724 (#242 merge), publish job log:
+  ghcr.io/mrjithendar/moks-cms:pr-242: linux/amd64 linux/arm64
+  ghcr.io/mrjithendar/moks-cms:latest: linux/amd64 linux/arm64
+  ghcr.io/mrjithendar/moks-cms-runner:pr-242: linux/amd64 linux/arm64
+  ghcr.io/mrjithendar/moks-cms-runner:sha-ac2480549bbe7b64c610b075554019f245b436f0: linux/amd64 linux/arm64
+  ghcr.io/mrjithendar/moks-cms-runner:latest: linux/amd64 linux/arm64
+- moks-rag run 46564803199: moks-rag-api:1ad51e2b...: linux/amd64 linux/arm64; :latest likewise.
+
+TIMINGS (gh run view --json jobs, completedAt - startedAt)
+- moks-cms release (arm64-only, one job) on 2026-11-29: 46224824224 5m31s, 46225538639 5m27s, 46229101973 5m26s,
+  46230475865 5m28s, 46230494862 5m26s, 46231966651 5m55s  → "5m26s to 5m55s"
+- moks-cms 46428428724: release (arm64) 5m26s, release (amd64) 5m7s, publish 0m24s
+- practice-programming 46429770667: build (amd64) 0m37s, build (arm64) 0m40s, images 0m33s (check 39s, deploy 1m19s)
+- moks-rag 46564803199: Build and Push (arm64) 1m5s, (amd64) 1m27s, Publish Multi-Arch Image 0m9s
+
+RERANKER FILE
+- moks-cms@1e9b7da Dockerfile: ARG RERANKER_FILE=onnx/model_qint8_arm64.onnx, with the added comment
+  "The same file on amd64: "arm64" names the export's quantization recipe, not a CPU the file needs; ONNX Runtime runs it
+  on either. Its latency and accuracy were measured on arm64 only: measure on amd64 nodes before switching the reranker
+  on there." #241 commit message: "it is off by default".
+
+UBUNTU ARCHIVE OUTAGE
+- moks-cms run 46425025046 (#241 merge): release (amd64) failure 13:12:39-13:17:19, release (arm64) failure
+  13:12:38-13:20:14, publish skipped. Log lines (arm64 job unless noted):
+    "Err:1 http://archive.ubuntu.com/ubuntu resolute InRelease"
+    "  Could not connect to archive.ubuntu.com:80 (x.x.x.x), connection timed out ..." (repeated; article shows one)
+    "E: Package 'ca-certificates' has no installation candidate" (both jobs)
+    "E: Unable to locate package libgomp1" (both jobs)
+    "ERROR: failed to build: failed to solve: process \"/bin/sh -c apt-get update  && apt-get install -y
+     --no-install-recommends ca-certificates libgomp1  && rm -rf /var/lib/apt/lists/*\" did not complete successfully:
+     exit code: 100" (both jobs)
+- Fix: moks-cms@ac24805 seo-agent/Dockerfile (diff of #242): mirror loop quoted verbatim; comment "The official archive
+  first (archive.ubuntu.com and security.ubuntu.com, for amd64 and arm64 alike since 26.04)"; commit message "Signed-By
+  is unchanged, so a mirror can only serve what the Ubuntu archive signed."
+
+VERIFY (read-only, 2026-12-01, KUBECONFIG=~/.kube/contabo-k3s.yaml)
+- kubectl get nodes -L kubernetes.io/arch → master-1, worker-1..3 Ready amd64 (columns ROLES/AGE/VERSION dropped)
+- kubectl -n jithendar get pod -l app=jithendar-com -o jsonpath='{range .items[*]}{.status.containerStatuses[*].imageID}{"\n"}{end}'
+  → ghcr.io/mrjithendar/moks-cms@sha256:add6833696b0803c753b9b748d1aeb7398ab480eb390858ea6029cbe9382f619 (×2)
+- ghcr.io HEAD moks-cms/manifests/pr-242 → docker-content-digest: sha256:add6833696b0...f619;
+  index entries linux/arm64 sha256:2693b77f..., linux/amd64 sha256:8991b369... (same for :latest)
+- `docker buildx imagetools inspect` not run locally (no buildx on the Mac): output in the article is the publish job's
+  own result for the same tag, labelled "expected output".
