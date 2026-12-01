@@ -1,0 +1,112 @@
+<mxfile host="app.diagrams.net" agent="hetzner-to-contabo/build_diagrams.py" version="32.6.10" type="device">
+  <diagram id="hetzner-to-contabo-steps" name="hetzner-to-contabo-steps">
+    <mxGraphModel dx="1000" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1180" pageHeight="576" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="page" value="" vertex="1" parent="1" style="rounded=0;fillColor=#ffffff;strokeColor=none;locked=1;">
+          <mxGeometry x="0" y="0" width="1180" height="576" as="geometry" />
+        </mxCell>
+        <mxCell id="e0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;exitX=0.5;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="p0" target="p1">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;exitX=0.5;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="p1" target="p2">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;exitX=0.5;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="p2" target="p3">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;exitX=0.5;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="p3" target="p4">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="heading" value="&lt;b&gt;The migration, phase by phase: where it stood on 30 November 2026, 13:45 UTC&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=15;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="20" y="12" width="1140" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="p0" value="&lt;b style=&quot;font-size:13px&quot;&gt;Phase 0: prepare&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;everything Git can build&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#f8fafc;strokeColor=#334155;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="20" y="52" width="200" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p0i0" value="&lt;b style=&quot;font-size:13px&quot;&gt;Servers and k3s&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;4 servers, private network,&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;Cloudflare DNS records&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#f0fdfa;strokeColor=#0f766e;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=left;verticalAlign=middle;spacing=4;spacingLeft=6;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="240" y="52" width="222" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p0i1" value="&lt;b style=&quot;font-size:13px&quot;&gt;Pipelines reach Contabo&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;SSH tunnel, own accounts;&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;4 repositories merged&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#f0fdfa;strokeColor=#0f766e;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=left;verticalAlign=middle;spacing=4;spacingLeft=6;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="472" y="52" width="222" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p0i2" value="&lt;b style=&quot;font-size:13px&quot;&gt;The platform stack&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;KEDA, Argo CD, edge: waiting&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;on a Helm release left behind&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#b45309;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=left;verticalAlign=middle;spacing=4;spacingLeft=6;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="704" y="52" width="222" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p0i3" value="&lt;b style=&quot;font-size:13px&quot;&gt;Images for amd64&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;moks-cms, practice: both&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;arches; moks-rag-api not yet&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#fffbeb;strokeColor=#b45309;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=left;verticalAlign=middle;spacing=4;spacingLeft=6;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="936" y="52" width="222" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p1" value="&lt;b style=&quot;font-size:13px&quot;&gt;Phase 1: build&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;no downtime&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#f8fafc;strokeColor=#334155;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="20" y="148" width="200" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p1i0" value="&lt;b style=&quot;font-size:13px&quot;&gt;Copy Secrets&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;and namespace labels,&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;before the full platform apply&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=left;verticalAlign=middle;spacing=4;spacingLeft=6;rounded=1;arcSize=10;dashed=1;dashPattern=6 4;" parent="1" vertex="1">
+          <mxGeometry x="240" y="148" width="222" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p1i1" value="&lt;b style=&quot;font-size:13px&quot;&gt;Applications on Contabo&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;deployed from Git, stopped&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;so jobs run only on mk4&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=left;verticalAlign=middle;spacing=4;spacingLeft=6;rounded=1;arcSize=10;dashed=1;dashPattern=6 4;" parent="1" vertex="1">
+          <mxGeometry x="472" y="148" width="222" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p2" value="&lt;b style=&quot;font-size:13px&quot;&gt;Phase 2: trial run&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;no downtime for the site&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#f8fafc;strokeColor=#334155;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="20" y="244" width="200" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p2i0" value="&lt;b style=&quot;font-size:13px&quot;&gt;Copy databases, volumes&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;while mk4 keeps serving;&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;some tools down ~20 minutes&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=left;verticalAlign=middle;spacing=4;spacingLeft=6;rounded=1;arcSize=10;dashed=1;dashPattern=6 4;" parent="1" vertex="1">
+          <mxGeometry x="240" y="244" width="222" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p2i1" value="&lt;b style=&quot;font-size:13px&quot;&gt;Test without DNS&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;curl --resolve to a worker;&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;sign-in, images, Grafana&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=left;verticalAlign=middle;spacing=4;spacingLeft=6;rounded=1;arcSize=10;dashed=1;dashPattern=6 4;" parent="1" vertex="1">
+          <mxGeometry x="472" y="244" width="222" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p3" value="&lt;b style=&quot;font-size:13px&quot;&gt;Phase 3: cutover&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;site down 30-45 minutes&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#f8fafc;strokeColor=#334155;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="20" y="340" width="200" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p3i0" value="&lt;b style=&quot;font-size:13px&quot;&gt;Stop mk4, copy again&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;databases and volumes,&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;start Contabo, smoke tests&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=left;verticalAlign=middle;spacing=4;spacingLeft=6;rounded=1;arcSize=10;dashed=1;dashPattern=6 4;" parent="1" vertex="1">
+          <mxGeometry x="240" y="340" width="222" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p3i1" value="&lt;b style=&quot;font-size:13px&quot;&gt;DNS: Contabo only&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;remove mk4&amp;#x27;s record;&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;rollback = put it back&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=left;verticalAlign=middle;spacing=4;spacingLeft=6;rounded=1;arcSize=10;dashed=1;dashPattern=6 4;" parent="1" vertex="1">
+          <mxGeometry x="472" y="340" width="222" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p4" value="&lt;b style=&quot;font-size:13px&quot;&gt;Phase 4: delete Hetzner&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;after a few quiet days&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#f8fafc;strokeColor=#334155;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="20" y="436" width="200" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p4i0" value="&lt;b style=&quot;font-size:13px&quot;&gt;A last archive&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;every database, including&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;those not restored anywhere&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=left;verticalAlign=middle;spacing=4;spacingLeft=6;rounded=1;arcSize=10;dashed=1;dashPattern=6 4;" parent="1" vertex="1">
+          <mxGeometry x="240" y="436" width="222" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p4i1" value="&lt;b style=&quot;font-size:13px&quot;&gt;Delete mk4&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;servers, load balancer,&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;volumes, secrets, DNS records&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=left;verticalAlign=middle;spacing=4;spacingLeft=6;rounded=1;arcSize=10;dashed=1;dashPattern=6 4;" parent="1" vertex="1">
+          <mxGeometry x="472" y="436" width="222" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-title" value="&lt;b&gt;Legend&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="20" y="536" width="80" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg0" value="" style="rounded=1;arcSize=20;fillColor=#f8fafc;strokeColor=#334155;strokeWidth=1.5;" parent="1" vertex="1">
+          <mxGeometry x="90" y="538" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt0" value="Phase" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="120" y="537" width="37.599999999999994" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg1" value="" style="rounded=1;arcSize=20;fillColor=#fffbeb;strokeColor=#b45309;strokeWidth=1.5;" parent="1" vertex="1">
+          <mxGeometry x="169.6" y="538" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt1" value="In progress" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="199.6" y="537" width="77.92" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg2" value="" style="rounded=1;arcSize=20;fillColor=#f0fdfa;strokeColor=#0f766e;strokeWidth=1.5;" parent="1" vertex="1">
+          <mxGeometry x="289.52" y="538" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt2" value="Done" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="319.52" y="537" width="30.880000000000003" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg3" value="" style="rounded=1;arcSize=20;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;dashed=1;dashPattern=4 3;" parent="1" vertex="1">
+          <mxGeometry x="362.4" y="538" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt3" value="Not started" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="392.4" y="537" width="77.92" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg4" value="" style="shape=line;strokeColor=#475569;strokeWidth=1.5;" parent="1" vertex="1">
+          <mxGeometry x="482.32" y="540" width="24" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt4" value="Next phase" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="512.3199999999999" y="537" width="71.2" height="18" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -1,0 +1,54 @@
+List prices read on 30 November 2026, 13:25-13:45 UTC, from each provider's own pages or price files.
+Only the lines used by the article are kept; the pages themselves were not saved. diagrams/costs.py adds them up.
+
+== Contabo: https://contabo.com/en/pricing/ and https://contabo.com/en/vps/
+Cloud VPS 4: 4 vCPU Cores, 8 GB RAM, 100 GB SSD, 200 Mbit/s Port, Unlimited Traffic*, "€ 4 40 € / month",
+             previous price shown crossed out: €5.50
+Cloud VPS 6: "No Setup Fee", 6 vCPU Cores, 12 GB RAM, 200GB SSD / 100GB NVMe, 300 Mbit/s Port, Unlimited Traffic*,
+             "€ 6 00 € / month", previous price shown crossed out: €7.50
+Page note:   "price displayed is the effective monthly rate for a 24-month subscription including applicable taxes"
+             (price widget: data-selected-term="24"; the taxes depend on the visitor's country)
+Every plan on the page shows the same ratio between the two prices (5.50/4.40 = 7.50/6.00 = 14.00/11.20 = 1.25).
+Our servers: V153 = Cloud VPS 4 (Contabo API product table), V166 = Cloud VPS 6 NVMe (bought in the control panel),
+             both on 1-month terms. What we actually pay is on the invoice, not here.
+
+== Contabo private networking: https://contabo.com/en/private-networking/
+"The monthly fee is: €2.73 for each Cloud VPS, €6.89 for each Cloud VDS. This fee is charged per instance, not per
+private network"
+
+== Hetzner Cloud: https://www.hetzner.com/cloud/cost-optimized , /cloud/regular-performance , /cloud/load-balancer
+(all "per month, excl. VAT"; server prices are marked "Price incl. IPv4"; EU locations include at least 20 TB traffic)
+CX33   4 Intel/AMD 8 GB 80 GB NVMe    € 8.99   "not available"
+CX43   8 Intel/AMD 16 GB 160 GB NVMe  € 16.49  "not available"
+CAX11  2 Ampere 4 GB 40 GB NVMe       € 6.49   "not available"
+CAX21  4 Ampere 8 GB 80 GB NVMe       € 10.99  "not available"
+CAX31  8 Ampere 16 GB 160 GB NVMe     € 21.49  "not available"
+CPX32  4 AMD 8 GB 160 GB NVMe         € 30.49
+CPX42  8 AMD 16 GB 320 GB NVMe        € 59.49
+LB11   load balancer                  € 7.49
+Cloud overview page: Cost-Optimized "Currently not available".
+
+== Vultr: https://api.vultr.com/v2/plans?type=vc2 (public, no key)
+vc2-4c-8gb   4 vCPU  8192 MB  160 GB  4096 GB transfer  $40/mo   offered in fra (Frankfurt)
+vc2-6c-16gb  6 vCPU 16384 MB  320 GB  5120 GB transfer  $80/mo   offered in fra
+
+== DigitalOcean: https://www.digitalocean.com/pricing/droplets (Basic, Regular)
+8 GiB  4 vCPUs  5,000 GiB transfer  160 GiB SSD  $0.07143/h  $48.00/mo
+16 GiB 8 vCPUs  6,000 GiB transfer  320 GiB SSD  $0.14286/h  $96.00/mo
+https://docs.digitalocean.com/products/droplets/details/pricing/ : bundled plans are capped at 672 hours a month.
+
+== AWS Lightsail: https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-bundles.html
+Xlarge-16GB Linux with public IPv4   $84.00   4 vCPU 16 GB 320 GB  6 TB
+2Xlarge-32GB Linux with public IPv4  $164.00  8 vCPU 32 GB 640 GB  7 TB
+
+== AWS EC2, EU (Frankfurt), on-demand Linux: AWS public price files (b0.p.awsstatic.com, ec2-ondemand-without-sec-sel,
+   published 2026-11-24T23:14:17Z; ebs.json 2026-11-24; vpc.json 2026-11-29)
+c7i.xlarge   4 vCPU  8 GiB   $0.2037/h
+c7i.2xlarge  8 vCPU 16 GiB   $0.4074/h
+c7g.xlarge   4 vCPU  8 GiB   $0.1649/h   (Graviton, Arm)
+c7g.2xlarge  8 vCPU 16 GiB   $0.3298/h   (Graviton, Arm)
+EBS gp3 storage              $0.0952 per GB-month
+Public IPv4 address in use   $0.005 per hour
+
+== Exchange rate: https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml
+2026-11-27: 1 EUR = 1.0957 USD
