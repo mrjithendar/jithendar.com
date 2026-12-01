@@ -1,0 +1,27 @@
+# kubectl from my laptop against the Contabo API while k3s was restarting, 2026-12-01 (UTC). The server address is
+# replaced with <public-ip>. The first call of the morning had answered (all four nodes Ready, stale), the next ones:
+
+10:37:06  kubectl get pods -A
+          dial tcp <public-ip>:6443: connect: connection refused - error from a previous attempt: read tcp ...: read: connection reset by peer
+
+# kubectl get --raw /readyz, every 5 s:
+10:37:09  The connection to the server <public-ip>:6443 was refused
+10:37:14  The connection to the server <public-ip>:6443 was refused
+10:37:19  Error from server (ServiceUnavailable): apiserver not ready
+10:37:25  The connection to the server <public-ip>:6443 was refused
+10:37:30  Error from server (InternalError): ... [+]etcd ok [+]informer-sync ok ... [-]poststarthook/rbac/bootstrap-roles failed: reason withheld ... readyz check failed
+10:37:36  The connection to the server <public-ip>:6443 was refused
+10:38:35  readyz check failed (rbac/bootstrap-roles)
+10:38:40  connection refused
+10:38:44  readyz check failed (rbac/bootstrap-roles)
+10:38:49  connection refused
+
+# In one of the short windows the API answered (10:39:31), the node conditions were unchanged since 30 Nov and the
+# newest event in the cluster was about 8 minutes old (seo-flow-dispatcher job 29935351, scheduled 10:31:00):
+MemoryPressure=False KubeletHasSufficientMemory 2026-11-30T09:00:15Z
+DiskPressure=False   KubeletHasNoDiskPressure   2026-11-30T09:00:15Z
+PIDPressure=False    KubeletHasSufficientPID    2026-11-30T09:00:15Z
+Ready=True           KubeletReady               2026-11-30T09:00:15Z
+
+10:40:37  kubectl get nodes
+          The connection to the server <public-ip>:6443 was refused - did you specify the right host or port?

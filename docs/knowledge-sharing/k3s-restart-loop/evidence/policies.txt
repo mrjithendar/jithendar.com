@@ -1,0 +1,74 @@
+# ValidatingAdmissionPolicies and bindings on the Contabo cluster, read 2026-12-01 ~10:58 UTC (after recovery):
+# kubectl get validatingadmissionpolicies,validatingadmissionpolicybindings -o custom-columns=...
+
+KIND                               NAME                                                                   CREATED                FAILURE-POLICY   PARAM-KIND                  ACTIONS
+ValidatingAdmissionPolicy          gatekeeper-k8spsphostfilesystem                                        2026-11-30T11:14:45Z   Fail             K8sPSPHostFilesystem        <none>
+ValidatingAdmissionPolicy          gatekeeper-k8spsphostnamespace                                         2026-11-30T11:14:45Z   Fail             K8sPSPHostNamespace         <none>
+ValidatingAdmissionPolicy          gatekeeper-k8spsphostnetworkingports                                   2026-11-30T11:14:44Z   Fail             K8sPSPHostNetworkingPorts   <none>
+ValidatingAdmissionPolicy          gatekeeper-k8spspprivilegedcontainer                                   2026-11-30T11:14:45Z   Fail             K8sPSPPrivilegedContainer   <none>
+ValidatingAdmissionPolicy          practice-dispatcher-deletes                                            2026-11-30T13:29:10Z   Fail             <none>                      <none>
+ValidatingAdmissionPolicy          practice-sandbox-pods                                                  2026-11-30T13:29:09Z   Fail             <none>                      <none>
+ValidatingAdmissionPolicy          practice-sandbox-pods-extra                                            2026-11-30T13:29:09Z   Fail             <none>                      <none>
+ValidatingAdmissionPolicy          safe-upgrades.gateway.networking.k8s.io                                2026-11-30T09:02:57Z   Fail             <none>                      <none>
+ValidatingAdmissionPolicyBinding   gatekeeper-k8spsphostfilesystem-disallow-hostpath-volumes              2026-11-30T11:15:21Z   <none>           <none>                      [Deny]
+ValidatingAdmissionPolicyBinding   gatekeeper-k8spsphostnamespace-disallow-host-namespaces                2026-11-30T11:15:21Z   <none>           <none>                      [Deny]
+ValidatingAdmissionPolicyBinding   gatekeeper-k8spsphostnetworkingports-disallow-host-network-and-ports   2026-11-30T11:15:21Z   <none>           <none>                      [Deny]
+ValidatingAdmissionPolicyBinding   gatekeeper-k8spspprivilegedcontainer-disallow-privileged-containers    2026-11-30T11:15:21Z   <none>           <none>                      [Deny]
+ValidatingAdmissionPolicyBinding   practice-dispatcher-deletes                                            2026-11-30T13:29:11Z   <none>           <none>                      [Deny]
+ValidatingAdmissionPolicyBinding   practice-sandbox-pods                                                  2026-11-30T13:29:09Z   <none>           <none>                      [Deny]
+ValidatingAdmissionPolicyBinding   practice-sandbox-pods-extra                                            2026-11-30T13:29:10Z   <none>           <none>                      [Warn Audit]
+ValidatingAdmissionPolicyBinding   safe-upgrades.gateway.networking.k8s.io                                2026-11-30T09:02:57Z   <none>           <none>                      [Deny]
+
+# Gatekeeper: image and VAP flags (controller-manager args; the two default-create flags were not set, so v3.23.1's defaults applied: true)
+NAME                            IMAGE                                CREATED
+gatekeeper-audit                openpolicyagent/gatekeeper:v3.23.1   2026-11-30T11:14:01Z
+gatekeeper-controller-manager   openpolicyagent/gatekeeper:v3.23.1   2026-11-30T11:14:01Z
+--enable-k8s-native-validation=true
+
+# CustomResourceDefinitions in the cluster when each k3s restart happened (creationTimestamp before that time)
+2026-11-30 11:14:45Z (policies created): 74
+2026-11-30 12:07:53Z (restart 1): 74
+2026-12-01 10:31:41Z (restart 2): 83
+
+# One generated policy, trimmed to the fields that matter (kubectl get validatingadmissionpolicy gatekeeper-k8spsphostfilesystem -o yaml)
+metadata:
+  name: gatekeeper-k8spsphostfilesystem
+  creationTimestamp: '2026-11-30T11:14:45Z'
+  ownerReferences:
+  - kind: ConstraintTemplate
+    name: k8spsphostfilesystem
+spec:
+  failurePolicy: Fail
+  paramKind:
+    apiVersion: constraints.gatekeeper.sh/v1beta1
+    kind: K8sPSPHostFilesystem
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+      - key: admission.gatekeeper.sh/ignore
+        operator: DoesNotExist
+      - key: kubernetes.io/metadata.name
+        operator: NotIn
+        values:
+        - gatekeeper-system
+    resourceRules:
+    - apiGroups:
+      - '*'
+      apiVersions:
+      - '*'
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - '*'
+      - '... 16 subresources'
+      scope: '*'
+  matchConditions:
+  - gatekeeper_internal_match_excluded_namespaces
+  - gatekeeper_internal_match_namespaces
+  - gatekeeper_internal_match_name
+  - gatekeeper_internal_match_kinds
+  validations:
+  - expression: (has(request.operation) && request.operation == "UPDATE") || size(variables.badHostPaths) == 0
+    messageExpression: variables.badHostPaths.join("\n")
+

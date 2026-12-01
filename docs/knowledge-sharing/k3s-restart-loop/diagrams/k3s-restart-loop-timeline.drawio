@@ -1,0 +1,280 @@
+<mxfile host="app.diagrams.net" agent="k3s-restart-loop/build_diagrams.py" version="32.6.10" type="device">
+  <diagram id="k3s-restart-loop-timeline" name="k3s-restart-loop-timeline">
+    <mxGraphModel dx="1000" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="980" pageHeight="790" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="page" value="" vertex="1" parent="1" style="rounded=0;fillColor=#ffffff;strokeColor=none;locked=1;">
+          <mxGeometry x="0" y="0" width="980" height="790" as="geometry" />
+        </mxCell>
+        <mxCell id="heading" value="&lt;b&gt;1 December 2026 (UTC): what I did, what the k3s server did, and what the workflow showed&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=15;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="20" y="12" width="940" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="lane-me" value="" style="rounded=0;fillColor=#f8fafc;strokeColor=#e2e8f0;" parent="1" vertex="1">
+          <mxGeometry x="140" y="52" width="820" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="lane-me-t" value="&lt;b&gt;What I did&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="20" y="60" width="120" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="lane-k3s" value="" style="rounded=0;fillColor=#f8fafc;strokeColor=#e2e8f0;" parent="1" vertex="1">
+          <mxGeometry x="140" y="128" width="820" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="lane-k3s-t" value="&lt;b&gt;k3s server on master-1&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="20" y="136" width="120" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="lane-wf" value="" style="rounded=0;fillColor=#f8fafc;strokeColor=#e2e8f0;" parent="1" vertex="1">
+          <mxGeometry x="140" y="204" width="820" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="lane-wf-t" value="&lt;b&gt;Workflow jobs&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="20" y="212" width="120" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="lane-site" value="" style="rounded=0;fillColor=#f8fafc;strokeColor=#e2e8f0;" parent="1" vertex="1">
+          <mxGeometry x="140" y="280" width="820" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="lane-site-t" value="&lt;b&gt;Site and cluster&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="20" y="288" width="120" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="k-ok1" value="" style="rounded=0;fillColor=#bbf7d0;strokeColor=#047857;" parent="1" vertex="1">
+          <mxGeometry x="150" y="168" width="114" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="k-loop" value="" style="rounded=0;fillColor=#fecaca;strokeColor=#b91c1c;" parent="1" vertex="1">
+          <mxGeometry x="264" y="168" width="419" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="k-loop-t" value="&lt;b&gt;restart loop: 84 fatal exits, 13 min 31 s&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#b91c1c;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="268" y="180" width="330" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="k-ok2" value="" style="rounded=0;fillColor=#bbf7d0;strokeColor=#047857;" parent="1" vertex="1">
+          <mxGeometry x="683" y="168" width="273" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="w-cp" value="" style="rounded=0;fillColor=#bfdbfe;strokeColor=#1d4ed8;" parent="1" vertex="1">
+          <mxGeometry x="194" y="238" width="82" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="w-wait" value="" style="rounded=0;fillColor=#fde68a;strokeColor=#b45309;" parent="1" vertex="1">
+          <mxGeometry x="280" y="238" width="410" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="w-wait-t" value="workers 2 and 3: waiting for the server" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#b45309;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="320" y="248" width="300" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="w-rerun" value="" style="rounded=0;fillColor=#bfdbfe;strokeColor=#1d4ed8;" parent="1" vertex="1">
+          <mxGeometry x="721" y="238" width="60" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="w-rest" value="" style="rounded=0;fillColor=#bbf7d0;strokeColor=#047857;" parent="1" vertex="1">
+          <mxGeometry x="785" y="238" width="146" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="s-site" value="" style="rounded=0;fillColor=#bbf7d0;strokeColor=#047857;" parent="1" vertex="1">
+          <mxGeometry x="150" y="304" width="806" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="s-site-t" value="jithendar.com kept serving from pods already running (500s only from a separate Next.js bug)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#047857;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="154" y="283" width="560" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="s-ctl" value="" style="rounded=0;fillColor=#fecaca;strokeColor=#b91c1c;" parent="1" vertex="1">
+          <mxGeometry x="264" y="324" width="419" height="8" as="geometry" />
+        </mxCell>
+        <mxCell id="s-ctl-t" value="no controllers: nothing scheduled," style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#b91c1c;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="689" y="316" width="250" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="s-ctl-t2" value="no CronJobs, no scaling" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#b91c1c;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="689" y="328" width="250" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="ev1" value="1" style="ellipse;html=1;fillColor=#1d4ed8;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="179" y="73" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ev2" value="2" style="ellipse;html=1;fillColor=#b91c1c;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="253" y="135" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ev3" value="3" style="ellipse;html=1;fillColor=#b91c1c;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="279" y="135" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ev4" value="4" style="ellipse;html=1;fillColor=#b45309;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="265" y="211" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ev5" value="5" style="ellipse;html=1;fillColor=#b45309;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="291" y="211" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ev6" value="6" style="ellipse;html=1;fillColor=#1d4ed8;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="421" y="73" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ev7" value="7" style="ellipse;html=1;fillColor=#1d4ed8;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="577" y="73" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ev8" value="8" style="ellipse;html=1;fillColor=#1d4ed8;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="671" y="73" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ev9" value="9" style="ellipse;html=1;fillColor=#047857;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="672" y="135" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ev10" value="10" style="ellipse;html=1;fillColor=#047857;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="679" y="211" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ev11" value="11" style="ellipse;html=1;fillColor=#1d4ed8;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="705" y="73" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ev12" value="12" style="ellipse;html=1;fillColor=#047857;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="920" y="211" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="axis" value="" style="rounded=0;fillColor=#64748b;strokeColor=none;" parent="1" vertex="1">
+          <mxGeometry x="150" y="358" width="806" height="2" as="geometry" />
+        </mxCell>
+        <mxCell id="tick28" value="" style="rounded=0;fillColor=#64748b;strokeColor=none;" parent="1" vertex="1">
+          <mxGeometry x="149" y="354" width="2" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="tick28-t" value="10:28" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="130" y="366" width="40" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="tick30" value="" style="rounded=0;fillColor=#64748b;strokeColor=none;" parent="1" vertex="1">
+          <mxGeometry x="211" y="354" width="2" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="tick30-t" value="10:30" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="192" y="366" width="40" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="tick32" value="" style="rounded=0;fillColor=#64748b;strokeColor=none;" parent="1" vertex="1">
+          <mxGeometry x="273" y="354" width="2" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="tick32-t" value="10:32" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="254" y="366" width="40" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="tick34" value="" style="rounded=0;fillColor=#64748b;strokeColor=none;" parent="1" vertex="1">
+          <mxGeometry x="335" y="354" width="2" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="tick34-t" value="10:34" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="316" y="366" width="40" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="tick36" value="" style="rounded=0;fillColor=#64748b;strokeColor=none;" parent="1" vertex="1">
+          <mxGeometry x="397" y="354" width="2" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="tick36-t" value="10:36" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="378" y="366" width="40" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="tick38" value="" style="rounded=0;fillColor=#64748b;strokeColor=none;" parent="1" vertex="1">
+          <mxGeometry x="459" y="354" width="2" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="tick38-t" value="10:38" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="440" y="366" width="40" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="tick40" value="" style="rounded=0;fillColor=#64748b;strokeColor=none;" parent="1" vertex="1">
+          <mxGeometry x="521" y="354" width="2" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="tick40-t" value="10:40" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="502" y="366" width="40" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="tick42" value="" style="rounded=0;fillColor=#64748b;strokeColor=none;" parent="1" vertex="1">
+          <mxGeometry x="583" y="354" width="2" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="tick42-t" value="10:42" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="564" y="366" width="40" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="tick44" value="" style="rounded=0;fillColor=#64748b;strokeColor=none;" parent="1" vertex="1">
+          <mxGeometry x="645" y="354" width="2" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="tick44-t" value="10:44" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="626" y="366" width="40" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="tick46" value="" style="rounded=0;fillColor=#64748b;strokeColor=none;" parent="1" vertex="1">
+          <mxGeometry x="707" y="354" width="2" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="tick46-t" value="10:46" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="688" y="366" width="40" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="tick48" value="" style="rounded=0;fillColor=#64748b;strokeColor=none;" parent="1" vertex="1">
+          <mxGeometry x="769" y="354" width="2" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="tick48-t" value="10:48" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="750" y="366" width="40" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="tick50" value="" style="rounded=0;fillColor=#64748b;strokeColor=none;" parent="1" vertex="1">
+          <mxGeometry x="831" y="354" width="2" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="tick50-t" value="10:50" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="812" y="366" width="40" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="tick52" value="" style="rounded=0;fillColor=#64748b;strokeColor=none;" parent="1" vertex="1">
+          <mxGeometry x="893" y="354" width="2" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="tick52-t" value="10:52" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="874" y="366" width="40" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="tick54" value="" style="rounded=0;fillColor=#64748b;strokeColor=none;" parent="1" vertex="1">
+          <mxGeometry x="955" y="354" width="2" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="tick54-t" value="10:54" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="936" y="366" width="40" height="16" as="geometry" />
+        </mxCell>
+        <mxCell id="lst1" value="1" style="ellipse;html=1;fillColor=#1d4ed8;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="20" y="398" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="lst1-t" value="&lt;b&gt;10:29:17&lt;/b&gt;  Started Create Contabo k3s, scope cluster and infrastructure" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="50" y="400" width="910" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lst2" value="2" style="ellipse;html=1;fillColor=#b91c1c;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="20" y="424" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="lst2-t" value="&lt;b&gt;10:31:41&lt;/b&gt;  k3s-ansible restarts the k3s server on master-1 (state: restarted, on every run)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="50" y="426" width="910" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lst3" value="3" style="ellipse;html=1;fillColor=#b91c1c;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="20" y="450" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="lst3-t" value="&lt;b&gt;10:31:47&lt;/b&gt;  First fatal exit: failed to update crd addons.k3s.cattle.io, forbidden by a Gatekeeper policy" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="50" y="452" width="910" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lst4" value="4" style="ellipse;html=1;fillColor=#b45309;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="20" y="476" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="lst4-t" value="&lt;b&gt;10:32:04&lt;/b&gt;  Control-plane job passes: k3s-ansible only waited for the port to open" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="50" y="478" width="910" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lst5" value="5" style="ellipse;html=1;fillColor=#b45309;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="20" y="502" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="lst5-t" value="&lt;b&gt;10:32:25&lt;/b&gt;  worker-1 fails on an unrelated GitHub error (code 618); workers 2 and 3 wait for the server" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="50" y="504" width="910" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lst6" value="6" style="ellipse;html=1;fillColor=#1d4ed8;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="20" y="528" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="lst6-t" value="&lt;b&gt;10:37:06&lt;/b&gt;  kubectl: connection refused and apiserver not ready, taking turns" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="50" y="530" width="910" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lst7" value="7" style="ellipse;html=1;fillColor=#1d4ed8;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="20" y="554" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="lst7-t" value="&lt;b&gt;10:42:07&lt;/b&gt;  Read the journal on master-1: forbidden by ValidatingAdmissionPolicy; memory and disk fine" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="50" y="556" width="910" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lst8" value="8" style="ellipse;html=1;fillColor=#1d4ed8;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="20" y="580" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="lst8-t" value="&lt;b&gt;10:45:09&lt;/b&gt;  Wrote 90-no-vap.yaml (the policy check off) and restarted k3s" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="50" y="582" width="910" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lst9" value="9" style="ellipse;html=1;fillColor=#047857;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="20" y="606" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="lst9-t" value="&lt;b&gt;10:45:12&lt;/b&gt;  k3s starts and stays up, after 84 fatal exits" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="50" y="608" width="910" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lst10" value="10" style="ellipse;html=1;fillColor=#047857;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="20" y="632" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="lst10-t" value="&lt;b&gt;10:45:26&lt;/b&gt;  workers 2 and 3 finish: their k3s agents reach the server" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="50" y="634" width="910" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lst11" value="11" style="ellipse;html=1;fillColor=#1d4ed8;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="20" y="658" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="lst11-t" value="&lt;b&gt;10:46:15&lt;/b&gt;  Re-ran worker-1" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="50" y="660" width="910" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lst12" value="12" style="ellipse;html=1;fillColor=#047857;strokeColor=#ffffff;strokeWidth=2;fontColor=#ffffff;fontStyle=1;fontFamily=Helvetica;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
+          <mxGeometry x="20" y="684" width="22" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="lst12-t" value="&lt;b&gt;10:53:11&lt;/b&gt;  The run is green: check 10:49:21, infrastructure 10:53:11" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="50" y="686" width="910" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="note" value="&lt;b&gt;The day before:&lt;/b&gt; on 30 November at 12:07:53 the same restart started the same loop. It ended on its own at 12:10:15 after 10 fatal exits, and that run's control-plane job had already passed at 12:09:07, in the middle of the loop. Nothing went red, so I never saw it." style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="20" y="720" width="940" height="52" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

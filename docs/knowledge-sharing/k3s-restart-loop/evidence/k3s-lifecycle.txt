@@ -1,0 +1,300 @@
+# k3s server on master-1: every start, stop, restart and fatal exit from 2026-11-30 11:00 UTC to 2026-12-01 10:56 UTC.
+# Source: master-1's /var/log/syslog (read through the kubelet: kubectl get --raw /api/v1/nodes/master-1/proxy/logs/syslog),
+# times converted from CET to UTC. Lines from systemd and the k3s process only; nothing else is left out in this range.
+
+2026-11-30 11:07:58Z  systemd: stopping k3s
+2026-11-30 11:08:00Z  systemd: stopped k3s
+2026-11-30 11:08:04Z  systemd: started k3s
+2026-11-30 12:07:50Z  systemd: stopping k3s
+2026-11-30 12:07:53Z  systemd: stopped k3s
+2026-11-30 12:08:25Z  systemd: started k3s
+2026-11-30 12:08:25Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spspprivilegedcontainer
+2026-11-30 12:08:30Z  systemd: restart scheduled, counter 1
+2026-11-30 12:08:38Z  systemd: started k3s
+2026-11-30 12:08:38Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnamespace
+2026-11-30 12:08:43Z  systemd: restart scheduled, counter 2
+2026-11-30 12:08:50Z  systemd: started k3s
+2026-11-30 12:08:50Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnetworkingports
+2026-11-30 12:08:56Z  systemd: restart scheduled, counter 3
+2026-11-30 12:09:03Z  systemd: started k3s
+2026-11-30 12:09:03Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spspprivilegedcontainer
+2026-11-30 12:09:08Z  systemd: restart scheduled, counter 4
+2026-11-30 12:09:16Z  systemd: started k3s
+2026-11-30 12:09:16Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-11-30 12:09:21Z  systemd: restart scheduled, counter 5
+2026-11-30 12:09:24Z  systemd: started k3s
+2026-11-30 12:09:24Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-11-30 12:09:29Z  systemd: restart scheduled, counter 6
+2026-11-30 12:09:33Z  systemd: started k3s
+2026-11-30 12:09:33Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-11-30 12:09:38Z  systemd: restart scheduled, counter 7
+2026-11-30 12:09:41Z  systemd: started k3s
+2026-11-30 12:09:41Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnetworkingports
+2026-11-30 12:09:47Z  systemd: restart scheduled, counter 8
+2026-11-30 12:09:54Z  systemd: started k3s
+2026-11-30 12:09:54Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-11-30 12:09:59Z  systemd: restart scheduled, counter 9
+2026-11-30 12:10:06Z  systemd: started k3s
+2026-11-30 12:10:07Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnetworkingports
+2026-11-30 12:10:12Z  systemd: restart scheduled, counter 10
+2026-11-30 12:10:15Z  systemd: started k3s
+2026-12-01 10:31:38Z  systemd: stopping k3s
+2026-12-01 10:31:41Z  systemd: stopped k3s
+2026-12-01 10:31:46Z  systemd: started k3s
+2026-12-01 10:31:47Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spspprivilegedcontainer
+2026-12-01 10:31:52Z  systemd: restart scheduled, counter 1
+2026-12-01 10:31:58Z  systemd: started k3s
+2026-12-01 10:31:58Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:32:03Z  systemd: restart scheduled, counter 2
+2026-12-01 10:32:09Z  systemd: started k3s
+2026-12-01 10:32:09Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnetworkingports
+2026-12-01 10:32:14Z  systemd: restart scheduled, counter 3
+2026-12-01 10:32:20Z  systemd: started k3s
+2026-12-01 10:32:20Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnetworkingports
+2026-12-01 10:32:25Z  systemd: restart scheduled, counter 4
+2026-12-01 10:32:31Z  systemd: started k3s
+2026-12-01 10:32:31Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:32:36Z  systemd: restart scheduled, counter 5
+2026-12-01 10:32:42Z  systemd: started k3s
+2026-12-01 10:32:42Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnetworkingports
+2026-12-01 10:32:47Z  systemd: restart scheduled, counter 6
+2026-12-01 10:32:53Z  systemd: started k3s
+2026-12-01 10:32:53Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnetworkingports
+2026-12-01 10:32:59Z  systemd: restart scheduled, counter 7
+2026-12-01 10:33:04Z  systemd: started k3s
+2026-12-01 10:33:04Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:33:10Z  systemd: restart scheduled, counter 8
+2026-12-01 10:33:15Z  systemd: started k3s
+2026-12-01 10:33:15Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:33:21Z  systemd: restart scheduled, counter 9
+2026-12-01 10:33:24Z  systemd: started k3s
+2026-12-01 10:33:24Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:33:30Z  systemd: restart scheduled, counter 10
+2026-12-01 10:33:33Z  systemd: started k3s
+2026-12-01 10:33:33Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:33:39Z  systemd: restart scheduled, counter 11
+2026-12-01 10:33:42Z  systemd: started k3s
+2026-12-01 10:33:42Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:33:48Z  systemd: restart scheduled, counter 12
+2026-12-01 10:33:53Z  systemd: started k3s
+2026-12-01 10:33:53Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnamespace
+2026-12-01 10:33:59Z  systemd: restart scheduled, counter 13
+2026-12-01 10:34:02Z  systemd: started k3s
+2026-12-01 10:34:02Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:34:08Z  systemd: restart scheduled, counter 14
+2026-12-01 10:34:11Z  systemd: started k3s
+2026-12-01 10:34:11Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:34:16Z  systemd: restart scheduled, counter 15
+2026-12-01 10:34:20Z  systemd: started k3s
+2026-12-01 10:34:20Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnamespace
+2026-12-01 10:34:25Z  systemd: restart scheduled, counter 16
+2026-12-01 10:34:29Z  systemd: started k3s
+2026-12-01 10:34:29Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:34:34Z  systemd: restart scheduled, counter 17
+2026-12-01 10:34:40Z  systemd: started k3s
+2026-12-01 10:34:40Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:34:45Z  systemd: restart scheduled, counter 18
+2026-12-01 10:34:49Z  systemd: started k3s
+2026-12-01 10:34:49Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:34:54Z  systemd: restart scheduled, counter 19
+2026-12-01 10:35:00Z  systemd: started k3s
+2026-12-01 10:35:00Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:35:05Z  systemd: restart scheduled, counter 20
+2026-12-01 10:35:09Z  systemd: started k3s
+2026-12-01 10:35:09Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:35:14Z  systemd: restart scheduled, counter 21
+2026-12-01 10:35:20Z  systemd: started k3s
+2026-12-01 10:35:20Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnetworkingports
+2026-12-01 10:35:25Z  systemd: restart scheduled, counter 22
+2026-12-01 10:35:31Z  systemd: started k3s
+2026-12-01 10:35:31Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:35:36Z  systemd: restart scheduled, counter 23
+2026-12-01 10:35:42Z  systemd: started k3s
+2026-12-01 10:35:42Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:35:47Z  systemd: restart scheduled, counter 24
+2026-12-01 10:35:53Z  systemd: started k3s
+2026-12-01 10:35:53Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:35:58Z  systemd: restart scheduled, counter 25
+2026-12-01 10:36:04Z  systemd: started k3s
+2026-12-01 10:36:04Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spspprivilegedcontainer
+2026-12-01 10:36:09Z  systemd: restart scheduled, counter 26
+2026-12-01 10:36:13Z  systemd: started k3s
+2026-12-01 10:36:13Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:36:18Z  systemd: restart scheduled, counter 27
+2026-12-01 10:36:24Z  systemd: started k3s
+2026-12-01 10:36:24Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:36:29Z  systemd: restart scheduled, counter 28
+2026-12-01 10:36:33Z  systemd: started k3s
+2026-12-01 10:36:33Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnamespace
+2026-12-01 10:36:38Z  systemd: restart scheduled, counter 29
+2026-12-01 10:36:42Z  systemd: started k3s
+2026-12-01 10:36:42Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnamespace
+2026-12-01 10:36:47Z  systemd: restart scheduled, counter 30
+2026-12-01 10:36:53Z  systemd: started k3s
+2026-12-01 10:36:53Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnamespace
+2026-12-01 10:36:58Z  systemd: restart scheduled, counter 31
+2026-12-01 10:37:04Z  systemd: started k3s
+2026-12-01 10:37:04Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spspprivilegedcontainer
+2026-12-01 10:37:09Z  systemd: restart scheduled, counter 32
+2026-12-01 10:37:13Z  systemd: started k3s
+2026-12-01 10:37:13Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:37:19Z  systemd: restart scheduled, counter 33
+2026-12-01 10:37:22Z  systemd: started k3s
+2026-12-01 10:37:22Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:37:28Z  systemd: restart scheduled, counter 34
+2026-12-01 10:37:31Z  systemd: started k3s
+2026-12-01 10:37:31Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spspprivilegedcontainer
+2026-12-01 10:37:37Z  systemd: restart scheduled, counter 35
+2026-12-01 10:37:40Z  systemd: started k3s
+2026-12-01 10:37:41Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnetworkingports
+2026-12-01 10:37:46Z  systemd: restart scheduled, counter 36
+2026-12-01 10:37:49Z  systemd: started k3s
+2026-12-01 10:37:49Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:37:55Z  systemd: restart scheduled, counter 37
+2026-12-01 10:37:58Z  systemd: started k3s
+2026-12-01 10:37:58Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:38:04Z  systemd: restart scheduled, counter 38
+2026-12-01 10:38:07Z  systemd: started k3s
+2026-12-01 10:38:07Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:38:13Z  systemd: restart scheduled, counter 39
+2026-12-01 10:38:16Z  systemd: started k3s
+2026-12-01 10:38:16Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnetworkingports
+2026-12-01 10:38:22Z  systemd: restart scheduled, counter 40
+2026-12-01 10:38:27Z  systemd: started k3s
+2026-12-01 10:38:27Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:38:33Z  systemd: restart scheduled, counter 41
+2026-12-01 10:38:36Z  systemd: started k3s
+2026-12-01 10:38:36Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:38:42Z  systemd: restart scheduled, counter 42
+2026-12-01 10:38:45Z  systemd: started k3s
+2026-12-01 10:38:46Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnamespace
+2026-12-01 10:38:51Z  systemd: restart scheduled, counter 43
+2026-12-01 10:38:54Z  systemd: started k3s
+2026-12-01 10:38:55Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:39:00Z  systemd: restart scheduled, counter 44
+2026-12-01 10:39:03Z  systemd: started k3s
+2026-12-01 10:39:04Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spspprivilegedcontainer
+2026-12-01 10:39:09Z  systemd: restart scheduled, counter 45
+2026-12-01 10:39:14Z  systemd: started k3s
+2026-12-01 10:39:14Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnetworkingports
+2026-12-01 10:39:20Z  systemd: restart scheduled, counter 46
+2026-12-01 10:39:23Z  systemd: started k3s
+2026-12-01 10:39:23Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:39:28Z  systemd: restart scheduled, counter 47
+2026-12-01 10:39:32Z  systemd: started k3s
+2026-12-01 10:39:32Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnamespace
+2026-12-01 10:39:37Z  systemd: restart scheduled, counter 48
+2026-12-01 10:39:41Z  systemd: started k3s
+2026-12-01 10:39:41Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:39:46Z  systemd: restart scheduled, counter 49
+2026-12-01 10:39:50Z  systemd: started k3s
+2026-12-01 10:39:50Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnamespace
+2026-12-01 10:39:55Z  systemd: restart scheduled, counter 50
+2026-12-01 10:39:59Z  systemd: started k3s
+2026-12-01 10:39:59Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:40:04Z  systemd: restart scheduled, counter 51
+2026-12-01 10:40:10Z  systemd: started k3s
+2026-12-01 10:40:10Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:40:15Z  systemd: restart scheduled, counter 52
+2026-12-01 10:40:18Z  systemd: started k3s
+2026-12-01 10:40:19Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:40:24Z  systemd: restart scheduled, counter 53
+2026-12-01 10:40:27Z  systemd: started k3s
+2026-12-01 10:40:27Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:40:33Z  systemd: restart scheduled, counter 54
+2026-12-01 10:40:36Z  systemd: started k3s
+2026-12-01 10:40:36Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spspprivilegedcontainer
+2026-12-01 10:40:42Z  systemd: restart scheduled, counter 55
+2026-12-01 10:40:45Z  systemd: started k3s
+2026-12-01 10:40:45Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spspprivilegedcontainer
+2026-12-01 10:40:50Z  systemd: restart scheduled, counter 56
+2026-12-01 10:40:54Z  systemd: started k3s
+2026-12-01 10:40:54Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spspprivilegedcontainer
+2026-12-01 10:40:59Z  systemd: restart scheduled, counter 57
+2026-12-01 10:41:03Z  systemd: started k3s
+2026-12-01 10:41:03Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:41:08Z  systemd: restart scheduled, counter 58
+2026-12-01 10:41:12Z  systemd: started k3s
+2026-12-01 10:41:12Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:41:17Z  systemd: restart scheduled, counter 59
+2026-12-01 10:41:21Z  systemd: started k3s
+2026-12-01 10:41:21Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnamespace
+2026-12-01 10:41:26Z  systemd: restart scheduled, counter 60
+2026-12-01 10:41:30Z  systemd: started k3s
+2026-12-01 10:41:30Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:41:35Z  systemd: restart scheduled, counter 61
+2026-12-01 10:41:38Z  systemd: started k3s
+2026-12-01 10:41:39Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnamespace
+2026-12-01 10:41:44Z  systemd: restart scheduled, counter 62
+2026-12-01 10:41:47Z  systemd: started k3s
+2026-12-01 10:41:47Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:41:53Z  systemd: restart scheduled, counter 63
+2026-12-01 10:41:58Z  systemd: started k3s
+2026-12-01 10:41:58Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnetworkingports
+2026-12-01 10:42:04Z  systemd: restart scheduled, counter 64
+2026-12-01 10:42:07Z  systemd: started k3s
+2026-12-01 10:42:07Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:42:13Z  systemd: restart scheduled, counter 65
+2026-12-01 10:42:18Z  systemd: started k3s
+2026-12-01 10:42:18Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:42:24Z  systemd: restart scheduled, counter 66
+2026-12-01 10:42:27Z  systemd: started k3s
+2026-12-01 10:42:27Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:42:33Z  systemd: restart scheduled, counter 67
+2026-12-01 10:42:36Z  systemd: started k3s
+2026-12-01 10:42:37Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:42:42Z  systemd: restart scheduled, counter 68
+2026-12-01 10:42:45Z  systemd: started k3s
+2026-12-01 10:42:45Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnetworkingports
+2026-12-01 10:42:51Z  systemd: restart scheduled, counter 69
+2026-12-01 10:42:54Z  systemd: started k3s
+2026-12-01 10:42:54Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:42:59Z  systemd: restart scheduled, counter 70
+2026-12-01 10:43:03Z  systemd: started k3s
+2026-12-01 10:43:03Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnetworkingports
+2026-12-01 10:43:08Z  systemd: restart scheduled, counter 71
+2026-12-01 10:43:12Z  systemd: started k3s
+2026-12-01 10:43:12Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:43:17Z  systemd: restart scheduled, counter 72
+2026-12-01 10:43:21Z  systemd: started k3s
+2026-12-01 10:43:21Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:43:26Z  systemd: restart scheduled, counter 73
+2026-12-01 10:43:29Z  systemd: started k3s
+2026-12-01 10:43:30Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:43:35Z  systemd: restart scheduled, counter 74
+2026-12-01 10:43:38Z  systemd: started k3s
+2026-12-01 10:43:38Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:43:44Z  systemd: restart scheduled, counter 75
+2026-12-01 10:43:47Z  systemd: started k3s
+2026-12-01 10:43:47Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:43:53Z  systemd: restart scheduled, counter 76
+2026-12-01 10:43:56Z  systemd: started k3s
+2026-12-01 10:43:56Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnetworkingports
+2026-12-01 10:44:01Z  systemd: restart scheduled, counter 77
+2026-12-01 10:44:05Z  systemd: started k3s
+2026-12-01 10:44:05Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:44:10Z  systemd: restart scheduled, counter 78
+2026-12-01 10:44:13Z  systemd: started k3s
+2026-12-01 10:44:14Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:44:19Z  systemd: restart scheduled, counter 79
+2026-12-01 10:44:22Z  systemd: started k3s
+2026-12-01 10:44:22Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:44:28Z  systemd: restart scheduled, counter 80
+2026-12-01 10:44:31Z  systemd: started k3s
+2026-12-01 10:44:31Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:44:37Z  systemd: restart scheduled, counter 81
+2026-12-01 10:44:40Z  systemd: started k3s
+2026-12-01 10:44:40Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostfilesystem
+2026-12-01 10:44:46Z  systemd: restart scheduled, counter 82
+2026-12-01 10:44:49Z  systemd: started k3s
+2026-12-01 10:44:50Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnetworkingports
+2026-12-01 10:44:55Z  systemd: restart scheduled, counter 83
+2026-12-01 10:44:58Z  systemd: started k3s
+2026-12-01 10:44:59Z  k3s level=fatal: failed to update crd etcdsnapshotfiles.k3s.cattle.io: forbidden by ValidatingAdmissionPolicy gatekeeper-k8spsphostnamespace
+2026-12-01 10:45:04Z  systemd: restart scheduled, counter 84
+2026-12-01 10:45:09Z  systemd: stopped k3s
+2026-12-01 10:45:12Z  systemd: started k3s
+
+# Summary
+# 2026-11-30: 10 fatal exits, first 12:08:25Z, last 12:10:07Z
+# 2026-12-01: 84 fatal exits, first 10:31:47Z, last 10:44:59Z

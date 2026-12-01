@@ -1,0 +1,38 @@
+# What I ran on master-1 at 10:42 UTC on 2026-12-01 while the API was down, and what it printed (times in the output
+# are CET, UTC+1). The public address is replaced with <public-ip>, the Contabo host name with master-1, and repeated
+# lines are cut where marked.
+
+ssh root@<public-ip> 'systemctl status k3s --no-pager | head -20; journalctl -u k3s --no-pager -n 300 | grep -iE "fatal|panic|level=error|failed" | tail -40; free -m; df -h /'
+
+● k3s.service - Lightweight Kubernetes
+     Loaded: loaded (/etc/systemd/system/k3s.service; enabled; preset: enabled)
+     Active: activating (auto-restart) (Result: exit-code) since Tue 2026-12-01 11:42:07 CET; 4s ago
+    Process: 350666 ExecStart=/usr/local/bin/k3s server --node-name=master-1 --node-external-ip=<public-ip> --node-ip=10.0.0.4 --tls-san=<public-ip> --tls-san=10.0.0.4 --node-taint=CriticalAddonsOnly=true:NoExecute --disable=traefik --disable=servicelb --disable=local-storage (code=exited, status=1/FAILURE)
+   Main PID: 350666 (code=exited, status=1/FAILURE)
+     Memory: 446.5M (peak: 2.3G)
+        CPU: 9.216s
+
+Dec 01 11:42:06 master-1 k3s[350666]:         encountered error syncing policies: failed to find resource referenced by paramKind: 'constraints.gatekeeper.sh/v1beta1, Kind=K8sPSPHostFilesystem'
+Dec 01 11:42:06 master-1 k3s[350666]:         failed to find resource referenced by paramKind: 'constraints.gatekeeper.sh/v1beta1, Kind=K8sPSPHostNamespace'
+Dec 01 11:42:06 master-1 k3s[350666]:         failed to find resource referenced by paramKind: 'constraints.gatekeeper.sh/v1beta1, Kind=K8sPSPHostNetworkingPorts'
+Dec 01 11:42:06 master-1 k3s[350666]:         failed to find resource referenced by paramKind: 'constraints.gatekeeper.sh/v1beta1, Kind=K8sPSPPrivilegedContainer'. Rescheduling policy sync
+[... the same four lines again ...]
+Dec 01 11:42:06 master-1 k3s[350666]: E1201 11:42:06.134582  350666 controller.go:208] "Failed to ensure lease exists, will retry" err="leases.coordination.k8s.io \"apiserver-xwebxtpgivdv7xsinyrsyvo6tu\" is forbidden: ValidatingAdmissionPolicy 'gatekeeper-k8spsphostfilesystem' denied request: failed to configure policy: failed to find resource referenced by paramKind: 'constraints.gatekeeper.sh/v1beta1, Kind=K8sPSPHostFilesystem'" interval="200ms"
+[... the same at 400ms and 800ms ...]
+Dec 01 11:42:07 master-1 k3s[350666]:         loading OpenAPI spec for "v1beta1.metrics.k8s.io" failed with: failed to download v1beta1.metrics.k8s.io: failed to retrieve openAPI spec, http error: ResponseCode: 503, Body: service unavailable
+Dec 01 11:42:07 master-1 k3s[350666]: time="2026-12-01T11:42:07+01:00" level=error msg="Server rejected event (will not retry!)" error="events \"master-1.18ed1b31e61146c0\" is forbidden: ValidatingAdmissionPolicy 'gatekeeper-k8spsphostfilesystem' denied request: failed to configure policy: failed to find resource referenced by paramKind: 'constraints.gatekeeper.sh/v1beta1, Kind=K8sPSPHostFilesystem'" [...]
+Dec 01 11:42:07 master-1 k3s[350666]: time="2026-12-01T11:42:07+01:00" level=info msg="Failed to set annotations and labels on node master-1: nodes \"master-1\" is forbidden: ValidatingAdmissionPolicy 'gatekeeper-k8spsphostfilesystem' denied request: failed to configure policy: failed to find resource referenced by paramKind: 'constraints.gatekeeper.sh/v1beta1, Kind=K8sPSPHostFilesystem'"
+Dec 01 11:42:07 master-1 k3s[350666]: E1201 11:42:07.760126  350666 controller.go:260] "Failed to update lease" err="leases.coordination.k8s.io \"master-1\" is forbidden: ValidatingAdmissionPolicy 'gatekeeper-k8spsphostfilesystem' denied request: failed to configure policy: failed to find resource referenced by paramKind: 'constraints.gatekeeper.sh/v1beta1, Kind=K8sPSPHostFilesystem'"
+Dec 01 11:42:07 master-1 k3s[350666]: time="2026-12-01T11:42:07+01:00" level=fatal msg="failed to start controllers: failed to create new server context: failed to update crd 'addons.k3s.cattle.io': customresourcedefinitions.apiextensions.k8s.io \"addons.k3s.cattle.io\" is forbidden: ValidatingAdmissionPolicy 'gatekeeper-k8spsphostfilesystem' denied request: failed to configure policy: failed to find resource referenced by paramKind: 'constraints.gatekeeper.sh/v1beta1, Kind=K8sPSPHostFilesystem'"
+Dec 01 11:42:07 master-1 systemd[1]: k3s.service: Failed with result 'exit-code'.
+
+               total        used        free      shared  buff/cache   available
+Mem:            7941         681        6311           1        1244        7259
+Swap:              0           0           0
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sda1        96G  3.4G   93G   4% /
+
+# The way out, run at 10:45:09 UTC (k3s started at 10:45:12 and stayed up):
+mkdir -p /etc/rancher/k3s/config.yaml.d
+printf 'kube-apiserver-arg+:\n  - disable-admission-plugins=ValidatingAdmissionPolicy\n' > /etc/rancher/k3s/config.yaml.d/90-no-vap.yaml
+systemctl restart k3s

@@ -1,0 +1,24 @@
+# What the 13 minutes 31 seconds without an API server (2026-12-01 10:31:41Z to 10:45:12Z) did to the workloads.
+# Read after recovery, 10:55 to 11:00 UTC. Times UTC.
+
+## jithendar.com: its two web pods on worker-2 and worker-3 kept running (started ~10:07, before the outage).
+## Completed requests in their logs (kubectl logs -c web, event http_request_completed), by status:
+before  10:28:17 to 10:31:41 (3.4 min):   200 x 23   500 x 3
+during  10:31:41 to 10:45:12 (13.5 min):  200 x 44   500 x 13   404 x 549 (one client walking through URLs that do not exist)
+after   10:45:12 to 10:56:29 (11.3 min):  200 x 46   500 x 5
+# Every 500, in all three periods, is the same Next.js error, unrelated to the API server:
+#   "Page changed from static to dynamic at runtime <page>, reason: revalidate: 0 fetch http://seo-agent.jithendar:8080/healthz"
+# It is a bug of its own (the site does not talk to the Kubernetes API), at about the same rate before and during.
+
+## Controllers: none ran. k3s runs the controllers in the same process and exited before starting them
+## ("failed to start controllers"), so for 13 minutes nothing was scheduled, restarted, scaled or cleaned up.
+seo-flow-dispatcher   schedule "* * * * *"   last job before the outage: 29935351 (10:31:00); none created until the API was back
+newest event in the cluster at 10:39:31: about 8 minutes old
+
+## Pods that talk to the API and restarted because of it (namespace jithendar)
+practice-dispatcher-68d96d4755-w8xqc  dispatcher  exited 1 (Error) at 10:33:07   (worker-3)
+practice-dispatcher-68d96d4755-kv8l7  dispatcher  restarted 10:32:51, killed (Unknown, 255) at 10:45:21 when k3s-agent on worker-2 came back
+
+## The emergency file switches off every ValidatingAdmissionPolicy, not only Gatekeeper's (see policies.txt):
+practice-sandbox-pods, practice-sandbox-pods-extra, practice-dispatcher-deletes (practice-programming's sandbox rules)
+safe-upgrades.gateway.networking.k8s.io (Gateway API CRDs)

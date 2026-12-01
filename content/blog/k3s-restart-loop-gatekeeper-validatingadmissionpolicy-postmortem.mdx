@@ -1,0 +1,333 @@
+---
+title: "Postmortem: Gatekeeper's Admission Policies Locked My k3s Server in a Restart Loop"
+slug: k3s-restart-loop-gatekeeper-validatingadmissionpolicy-postmortem
+description: "On 1 December 2026 a k3s restart became 84 crashes in 13 minutes: Gatekeeper's generated admission policies refused k3s's own writes while it started."
+seoTitle: "k3s Restart Loop from Gatekeeper ValidatingAdmissionPolicy: Postmortem"
+seoDescription: "Gatekeeper's ValidatingAdmissionPolicies, with failurePolicy Fail and CRD parameters, kept my k3s API server from starting. How I broke the loop and fixed it."
+author: jithendar-dharmapuri
+category: devops-sre
+tags: [Postmortem, Incident Response, Kubernetes, k3s, Gatekeeper, ValidatingAdmissionPolicy, Admission Control, SRE, Contabo]
+contentType: analysis
+status: review
+featuredImage:
+  src: /images/k3s-restart-loop/k3s-restart-loop-cycle.png
+  alt: "Why k3s kept restarting, as a loop of six steps. 1, systemd starts k3s, which runs the API server, the controllers and the kubelet in one process. 2, the API server comes up, but the constraint CRDs are not discovered yet, so the policies' paramKind is unknown. 3, k3s updates its own CRDs, addons.k3s.cattle.io and etcdsnapshotfiles.k3s.cattle.io. 4, marked as the failure point, Gatekeeper's policy says no: failurePolicy Fail and a paramKind it cannot find mean it refuses every write. 5, k3s exits with level=fatal: failed to start controllers, failed to update crd, forbidden. 6, systemd's Restart=always starts k3s again 5 seconds later, and step 2 begins from scratch. About 9 seconds per turn: the port opens, then closes again. Three notes below: on 1 December, 84 restarts from 10:31:41 to 10:45:12 UTC, 13 minutes 31 seconds, with the API answering for seconds at a time; on 30 November, 10 restarts from 12:07:53 to 12:10:15 UTC, after which the 11th start got through on its own and nothing recorded it as a failure; and what broke the loop, a k3s config file with disable-admission-plugins=ValidatingAdmissionPolicy at 10:45:09, then Gatekeeper making no policies."
+  width: 1922
+  height: 1122
+related:
+  - blog/kubernetes-node-out-of-memory-postmortem-mk4
+  - blog/cloudflare-520-home-page-postmortem-jithendar-com
+sources:
+  - title: "Validating Admission Policy"
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+    publisher: Kubernetes
+  - title: "Integration with Kubernetes Validating Admission Policy"
+    url: https://open-policy-agent.github.io/gatekeeper/website/docs/validating-admission-policy/
+    publisher: Open Policy Agent Gatekeeper
+  - title: "Admission Control in Kubernetes"
+    url: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/
+    publisher: Kubernetes
+  - title: "Configuration Options: configuration file"
+    url: https://docs.k3s.io/installation/configuration
+    publisher: K3s
+  - title: "k3s-ansible"
+    url: https://github.com/k3s-io/k3s-ansible
+    publisher: k3s-io
+  - title: "systemd.service: Restart="
+    url: https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html
+    publisher: freedesktop.org
+  - title: "Postmortem Culture: Learning from Failure"
+    url: https://sre.google/sre-book/postmortem-culture/
+    publisher: Google SRE
+---
+
+<Todo>Drafted 2026-12-01 from read-only evidence: master-1's syslog, the workflow runs and job logs, the policies as they were after recovery, and the site's own log. The raw files are in docs/knowledge-sharing/k3s-restart-loop/evidence. Before publishing: (1) Merge k8s-deployments #86, then run Create Contabo k3s with scope "infrastructure only" and check that `kubectl get validatingadmissionpolicy` lists no gatekeeper-* policy. (2) Run it again with the cluster stage, check that /etc/rancher/k3s/config.yaml.d/90-no-vap.yaml is gone and practice-programming's sandbox policies are enforced again, and update the "Where things stand" paragraph and the Follow-ups table. (3) Then set status to published with a publishedAt time.</Todo>
+
+On 1 December 2026, the Kubernetes API of my new Contabo k3s cluster went away for 13 and a half minutes. Nothing crashed in the usual sense: no node ran out of memory, no disk filled up. The k3s server on the control-plane node started, ran for about nine seconds, exited with a fatal error, and was started again by systemd. It did that 84 times in a row.
+
+I started the run that restarted it, and the policies that kept refusing it were mine too. I had installed Gatekeeper on the cluster the day before, with the same settings I use on my older Hetzner cluster. This is what happened, how I got the API back, why a policy engine meant to protect the cluster stopped it from starting, and what I changed so it can't happen again.
+
+## Summary
+
+| | |
+|---|---|
+| **What broke** | The k3s server on master-1, the only control-plane node, exited on every start with `level=fatal msg="failed to start controllers: ... failed to update crd 'addons.k3s.cattle.io': ... is forbidden: ValidatingAdmissionPolicy 'gatekeeper-k8spsphostfilesystem' denied request"`. systemd restarted it every 5 seconds. |
+| **What kept working** | Every pod that was already running. jithendar.com kept answering from its two pods on the workers. |
+| **What stopped** | The Kubernetes API, and with it every controller: nothing was scheduled, restarted, scaled or cleaned up, and no CronJob fired. My deploy workflow hung. |
+| **Duration** | 10:31:41 to 10:45:12 UTC, 13 min 31 s, 84 fatal exits. |
+| **Detected by** | Me, following a failed workflow job whose error had nothing to do with it. No alert fired. |
+| **Trigger** | My run of the Create Contabo k3s workflow. Its control-plane stage uses k3s-ansible, which restarts the k3s server on every run. |
+| **Root cause** | Gatekeeper generated four ValidatingAdmissionPolicies with `failurePolicy: Fail` that matched every create and update in the cluster and took their parameters from Gatekeeper's own CRDs. Right after a restart, the API server couldn't resolve those CRDs yet, so the policies refused every write, including k3s's update of its own CRDs. k3s treats that as fatal and exits. |
+| **Recovery** | I switched off the API server's ValidatingAdmissionPolicy check with a k3s config file and restarted k3s. It came up in 3 seconds and stayed up. |
+| **Had happened before** | Yes, on 30 November: 10 crashes in 2 min 22 s, after which a start got through on its own. Nothing went red, so I never saw it. |
+| **Data lost** | None. |
+
+![Why k3s kept restarting, as a loop of six steps. 1, systemd starts k3s, which runs the API server, the controllers and the kubelet in one process. 2, the API server comes up, but the constraint CRDs are not discovered yet, so the policies' paramKind is unknown. 3, k3s updates its own CRDs, addons.k3s.cattle.io and etcdsnapshotfiles.k3s.cattle.io. 4, marked as the failure point, Gatekeeper's policy says no: failurePolicy Fail and a paramKind it cannot find mean it refuses every write. 5, k3s exits with level=fatal: failed to start controllers, failed to update crd, forbidden. 6, systemd's Restart=always starts k3s again 5 seconds later, and step 2 begins from scratch. About 9 seconds per turn: the port opens, then closes again. Three notes below: on 1 December, 84 restarts from 10:31:41 to 10:45:12 UTC, 13 minutes 31 seconds; on 30 November, 10 restarts from 12:07:53 to 12:10:15 UTC, after which the 11th start got through on its own and nothing recorded it as a failure; and what broke the loop, a k3s config file with disable-admission-plugins=ValidatingAdmissionPolicy at 10:45:09, then Gatekeeper making no policies.](/images/k3s-restart-loop/k3s-restart-loop-cycle.svg)
+
+## What I was doing that morning
+
+I'm moving everything off my Hetzner cluster, mk4, onto a new k3s cluster on Contabo: one control-plane node (master-1) and three workers. All of it is built from GitHub Actions. A workflow called **Create Contabo k3s** does it in stages: a control-plane job, one job per worker, a check, and then an infrastructure job that installs the platform with Terraform and Helm (Istio, Argo CD, Prometheus, Gatekeeper and the rest). The k3s part uses k3s-ansible.
+
+On 30 November I had brought Gatekeeper over from mk4 unchanged: the same chart (3.23.1), the same values file, the same six policy templates and constraints. Four of those templates are the pod-security ones (no privileged containers, no host namespaces, no host network or ports, no hostPath volumes), and they contain CEL code. Gatekeeper does something special with CEL templates, and I had written it up as a feature in my own README: it generates a Kubernetes ValidatingAdmissionPolicy for each of them, so the API server enforces those rules itself even when Gatekeeper's pods are down.
+
+On 1 December at 10:29 I started the workflow with scope "cluster and infrastructure" to roll out a couple of changes. I had run it many times that week.
+
+## Timeline
+
+![A timeline of 1 December 2026 from 10:28 to 10:54 UTC in four lanes. What I did: started the workflow at 10:29:17, saw kubectl alternate between connection refused and apiserver not ready at 10:37:06, read the journal on master-1 at 10:42:07, wrote the config file and restarted k3s at 10:45:09, and re-ran worker-1 at 10:46:15. The k3s server on master-1: healthy until k3s-ansible restarted it at 10:31:41, first fatal exit at 10:31:47, then a restart loop of 84 fatal exits lasting 13 minutes 31 seconds, until it started and stayed up at 10:45:12. Workflow jobs: the control-plane job passed at 10:32:04, worker-1 failed on an unrelated GitHub error at 10:32:25, workers 2 and 3 waited for the server until 10:45:26, and the run was green at 10:53:11. Site and cluster: jithendar.com kept serving from pods already running, with 500s only from a separate Next.js bug, while from 10:31:41 to 10:45:12 there were no controllers, so nothing was scheduled, no CronJobs ran and nothing scaled. A note at the bottom: on 30 November at 12:07:53 the same restart started the same loop, which ended on its own at 12:10:15 after 10 fatal exits, and that run's control-plane job had already passed at 12:09:07, in the middle of the loop.](/images/k3s-restart-loop/k3s-restart-loop-timeline.svg)
+
+All times are UTC. The k3s times come from master-1's syslog. The workflow times come from the job records.
+
+| Time | What happened |
+|---|---|
+| 30 Nov 11:14:45 | Gatekeeper, installed a minute earlier, generates its four ValidatingAdmissionPolicies (bindings at 11:15:21). |
+| 30 Nov 12:07:53 | A workflow run restarts the k3s server. It crashes 10 times between 12:08:25 and 12:10:07, then the 11th start sticks at 12:10:15. That run's control-plane job had already passed at 12:09:07, in the middle of the loop. |
+| 10:29:17 | I start Create Contabo k3s. |
+| 10:31:41 | k3s-ansible's "Enable and start K3s service" task restarts the k3s server on master-1. |
+| 10:31:47 | First fatal exit: `failed to update crd 'addons.k3s.cattle.io'`, forbidden by `gatekeeper-k8spsphostfilesystem`. |
+| 10:32:04 | The control-plane job passes. |
+| 10:32:11 | The three worker jobs start. Workers 2 and 3 sit on "Enable and start K3s agent". |
+| 10:32:25 | worker-1's job fails: Terraform can't download a provider from GitHub (`bad response code: 618`). |
+| 10:33:07 | practice-dispatcher, which creates sandbox pods through the API, exits with an error on worker-3. |
+| 10:37:06 | kubectl on my laptop: `connection refused`, then `apiserver not ready`, taking turns every few seconds. |
+| 10:42:07 | I read the journal on master-1: the fatal line, and plenty of free memory and disk. |
+| 10:45:09 | I write a k3s config file that switches off the ValidatingAdmissionPolicy check, and restart k3s. |
+| 10:45:12 | k3s starts and stays up, after 84 fatal exits. |
+| 10:45:26 | Workers 2 and 3 finish: their agents finally reach the server. |
+| 10:46:15 | I re-run worker-1. It passes at 10:48:21. |
+| 10:53:11 | The run is green: check at 10:49:21, infrastructure at 10:53:11. |
+
+## Impact
+
+**The API, for 13 min 31 s.** kubectl, Argo CD, my workflows and anything else that talks to the API got either `connection refused` or `apiserver not ready`. k3s runs the controllers in the same process as the API server, and it exited before starting them. So nothing in the cluster reacted to anything: no scheduling, no restarts of failed containers, no autoscaling, no Job cleanup. The seo-flow-dispatcher CronJob, which runs every minute, last fired at 10:31 and didn't fire again until the API was back.
+
+**Running workloads kept running.** The kubelets on the workers don't need the API to keep containers alive. jithendar.com's two web pods answered throughout. In their logs between 10:31:41 and 10:45:12 there are 44 requests with 200, 549 with 404 (one client walking through URLs that don't exist) and 13 with 500. Every one of those 500s is the same Next.js error, "Page changed from static to dynamic at runtime", which also shows up before and after the outage at about the same rate. It's a separate bug in the site and I'm not counting it here. I'll fix it separately.
+
+**Things that talk to the API restarted.** practice-dispatcher, which starts the sandbox pods for my coding-practice site, crashed on worker-3 at 10:33:07 and was restarted on worker-2 as well.
+
+**The workflow hung.** The run took 24 minutes. For 13 of them, two worker jobs sat on one task without printing anything.
+
+**A security gap I opened myself.** The way I got the API back switches off every ValidatingAdmissionPolicy in the cluster, not only Gatekeeper's. That includes the sandbox rules of practice-programming (which pods the dispatcher may create and delete) and the Gateway API's upgrade check. They have been off since 10:45:12, and stay off until the fix below is rolled out.
+
+**mk4**, the Hetzner cluster, wasn't touched. Its k3s server wasn't restarted. It uses the same Gatekeeper values, though, so the same restart there could have done the same thing.
+
+## How I found it and got it back
+
+### 1. The red job was a red herring
+
+The first red thing I saw was worker-1's job, failing in 14 seconds:
+
+```text
+Error: Failed to install provider
+Error while installing ansible/ansible v1.5.2: github.com: bad response code: 618
+```
+
+618 isn't even a real HTTP status. It's GitHub having a bad moment while Terraform downloads a provider, and re-running the job later fixed it. But that's not why the cluster was broken. Meanwhile, workers 2 and 3 were still "running", sitting on this task:
+
+```text
+TASK [k3s.orchestration.k3s_agent : Enable and start K3s agent] ****************
+```
+
+The k3s agent's systemd unit is `Type=notify` with `TimeoutStartSec=0`. It reports "started" only once it has joined the server, and it will wait for that forever. Two jobs stuck there meant the server wasn't answering.
+
+### 2. The API was flickering, not down
+
+```bash
+kubectl get --raw /readyz      # every 5 seconds
+# 10:37:09  The connection to the server <master-1>:6443 was refused
+# 10:37:19  Error from server (ServiceUnavailable): apiserver not ready
+# 10:37:25  The connection to the server <master-1>:6443 was refused
+# 10:37:30  ... [-]poststarthook/rbac/bootstrap-roles failed: reason withheld ... readyz check failed
+# 10:37:36  The connection to the server <master-1>:6443 was refused
+```
+
+Refused, then half-started, then refused again: the process was starting and dying over and over. In one of the short windows where the API answered, master-1 showed no memory, disk or PID pressure. The newest event in the whole cluster was eight minutes old, which told me the controllers hadn't run since the restart.
+
+### 3. Rule out the boring causes, then read the journal
+
+```bash
+ssh root@<master-1> 'systemctl status k3s --no-pager | head -20;
+  journalctl -u k3s --no-pager -n 300 | grep -iE "fatal|panic|level=error|failed" | tail -40; free -m; df -h /'
+# Active: activating (auto-restart) (Result: exit-code) since ... 4s ago
+# ... level=fatal msg="failed to start controllers: failed to create new server context:
+#     failed to update crd 'addons.k3s.cattle.io': customresourcedefinitions.apiextensions.k8s.io
+#     \"addons.k3s.cattle.io\" is forbidden: ValidatingAdmissionPolicy 'gatekeeper-k8spsphostfilesystem'
+#     denied request: failed to configure policy: failed to find resource referenced by paramKind:
+#     'constraints.gatekeeper.sh/v1beta1, Kind=K8sPSPHostFilesystem'"
+# Mem:  7941 total, 681 used, 7259 available     /: 4% used
+```
+
+7.2 GB of the 7.9 GB were free and the disk was 4% used, so it wasn't resources. The fatal line said exactly what was wrong. Above it, the same denial hit everything else k3s tried to write while starting: its API server lease, the node's lease (the node heartbeat), its events, and the labels on its own Node object.
+
+### 4. Break the loop
+
+The only thing that would let k3s start was to stop the API server from evaluating those policies. Deleting them through kubectl wasn't an option: the API was up for a few seconds at a time, and Gatekeeper, still running on the workers, would have created them again as soon as it could reach it. k3s reads extra settings from `/etc/rancher/k3s/config.yaml.d/`, and kube-apiserver has a flag to switch an admission plugin off:
+
+```bash
+mkdir -p /etc/rancher/k3s/config.yaml.d
+printf 'kube-apiserver-arg+:\n  - disable-admission-plugins=ValidatingAdmissionPolicy\n' \
+  > /etc/rancher/k3s/config.yaml.d/90-no-vap.yaml
+systemctl restart k3s
+```
+
+k3s stopped at 10:45:09, started at 10:45:12 and stayed up. Fourteen seconds later the two waiting worker jobs finished on their own. I re-ran worker-1, and the rest of the workflow, including the infrastructure stage, went through green.
+
+This is a blunt fix, and I knew it as I typed it. It doesn't remove Gatekeeper's policies, it switches off the whole mechanism, so the other policies in the cluster stopped being enforced too. That's fine for getting the API back, not for leaving it like that.
+
+### 5. Confirm the cause, and find out it wasn't the first time
+
+With the API back, I read master-1's whole syslog through the kubelet (`kubectl get --raw /api/v1/nodes/master-1/proxy/logs/syslog`) and pulled out every start, stop and fatal exit of k3s since 30 November:
+
+```text
+2026-11-30 11:07:58Z  systemd: stopping k3s          <- a restart before Gatekeeper existed: fine
+2026-11-30 12:07:50Z  systemd: stopping k3s          <- the first restart after it
+2026-11-30 12:08:25Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: forbidden by ... gatekeeper-k8spsphostfilesystem
+   ... 10 fatal exits until 12:10:07Z
+2026-11-30 12:10:15Z  systemd: started k3s           <- and it stayed up
+2026-12-01 10:31:38Z  systemd: stopping k3s
+2026-12-01 10:31:47Z  k3s level=fatal: failed to update crd addons.k3s.cattle.io: ...
+   ... 84 fatal exits until 10:44:59Z
+2026-12-01 10:45:12Z  systemd: started k3s
+```
+
+Two things stood out. The policies were created at 11:14:45 on 30 November, and every k3s server restart since then had hit this loop. And there had only been two: only two workflow runs since then had included the control-plane stage. The other six ran the infrastructure stage alone, which doesn't touch k3s.
+
+## Root cause
+
+### What Gatekeeper generated
+
+![What one generated policy matched, and what k3s writes while it starts. On the left, five requests k3s makes in its first seconds: an UPDATE of CRD addons.k3s.cattle.io, denied, so k3s exits with level=fatal, marked as the failure point; a CREATE of its API server lease, denied and retried at 200 ms to 1.6 s; an UPDATE of the lease master-1, denied, so the node heartbeat fails; the event Starting kubelet, rejected and not retried; and an UPDATE of the labels on Node master-1, denied and logged. All five go to the kube-apiserver, just started, whose policy plugin syncs policies but cannot resolve the paramKind yet, so it fails to configure the policy and, with failurePolicy Fail, denies. It evaluates the policy gatekeeper-k8spsphostfilesystem, created 2026-11-30 11:14:45 UTC, with failurePolicy Fail, paramKind K8sPSPHostFilesystem from constraints.gatekeeper.sh, which is a CRD, rules CREATE and UPDATE on every resource, a namespaceSelector that only filters namespaced objects, and three more policies like it, one per CEL template. Two notes: cluster-scoped objects always match, because the namespaceSelector only filters namespaced objects, so a CRD, a Node and the leases in kube-system all fall under rules that say CREATE and UPDATE on every resource; and only while starting, because once the API server has discovered the constraint CRDs the same policies evaluate normally and only refuse Pods that break them, while k3s exits before discovery finishes and every restart starts discovery again.](/images/k3s-restart-loop/k3s-restart-loop-policy.svg)
+
+For each pod-security template, Gatekeeper 3.23.1 creates one ValidatingAdmissionPolicy, and one binding per constraint. I never asked for them. The two settings that control this, `defaultCreateVAPForTemplates` and `defaultCreateVAPBindingForConstraints`, default to true in that version, and my values file didn't mention them. The generated policy, trimmed to what matters:
+
+```yaml
+name: gatekeeper-k8spsphostfilesystem       # owner: ConstraintTemplate k8spsphostfilesystem
+failurePolicy: Fail
+paramKind:
+  apiVersion: constraints.gatekeeper.sh/v1beta1
+  kind: K8sPSPHostFilesystem                # a CRD that Gatekeeper creates
+matchConstraints:
+  namespaceSelector:                        # applies to namespaced objects only
+    matchExpressions:
+      - {key: admission.gatekeeper.sh/ignore, operator: DoesNotExist}
+      - {key: kubernetes.io/metadata.name, operator: NotIn, values: [gatekeeper-system]}
+  resourceRules:
+    - apiGroups: ["*"]
+      apiVersions: ["*"]
+      operations: [CREATE, UPDATE]
+      resources: ["*", pods/ephemeralcontainers, ... 15 more subresources]
+      scope: "*"
+```
+
+It's written to look at everything, then narrow down with CEL match conditions (the constraint's kinds and namespaces) and its validation. When it works, it only refuses Pods with a hostPath volume. Three things in it matter here, though:
+
+- **`failurePolicy: Fail`**. If the policy can't be evaluated, the request is refused.
+- **`paramKind` points at a CRD**. To evaluate anything, the API server first has to find the `K8sPSPHostFilesystem` resource type, which only exists because Gatekeeper created a CRD for it.
+- **The match covers cluster-scoped objects.** The namespace selector only filters namespaced objects, so CRDs and Nodes always match, and the leases in kube-system match too.
+
+### Why a starting API server refused everything
+
+Right after a restart, the API server's policy plugin couldn't find the constraint types yet. You can see it in the journal: `failed to find resource referenced by paramKind ... Rescheduling policy sync`. My reading is that the API server hadn't discovered the CRD-backed resource types yet, since it serves them only after it has loaded them. A policy it can't configure counts as a failure. With `failurePolicy: Fail`, a failure means refusing every request the policy matches, and this policy matches every create and update in the cluster. The CEL match conditions that would normally narrow it down to Pods never got a say: they need the parameters too. The refused leases, events and Node labels in the journal show it.
+
+On a cluster where the API server runs as its own process, I expect this would be a bad few seconds: some writes refused, retried, and then the API server catches up, the policies start working, and everything carries on. That's what happened on 30 November when k3s finally got through.
+
+### Why k3s couldn't ride it out
+
+k3s is one binary. The API server, the controllers, the kubelet and k3s's own bootstrapping run in one process. While starting, k3s creates or updates its own CRDs (`addons.k3s.cattle.io`, `etcdsnapshotfiles.k3s.cattle.io`), and if that fails, it doesn't retry. It exits:
+
+```text
+level=fatal msg="failed to start controllers: failed to create new server context: failed to update crd ..."
+```
+
+The exit takes the half-started API server with it. systemd's `Restart=always` starts it again 5 seconds later, the new API server starts its discovery from scratch, and k3s gets refused again. One turn took about nine seconds: the port opens, then closes again. On 30 November the 11th start got through, presumably because the API server got to the CRDs before k3s got to its own. On 1 December, none of 84 starts did.
+
+I don't know why one day was lucky and the other wasn't. The only difference I could measure is that the cluster had 74 CRDs on 30 November and 83 on 1 December. That could make discovery slower, but I can't show it's the reason. It doesn't change the fix.
+
+### Why it took a restart, and why every run was a gamble
+
+The policies only bite while the API server is starting. For the 22 hours between the two restarts they did their job and caused no trouble. What restarted the server both times was my workflow: k3s-ansible's server role ends with
+
+```yaml
+- name: Enable and start K3s service
+  ansible.builtin.service:
+    name: k3s
+    state: restarted
+    enabled: true
+```
+
+`state: restarted`, on every run, whether anything changed or not. So from 30 November 11:14 on, every run with the cluster stage was a roll of the dice. The first one won after 2 minutes 22 seconds. The second one lost.
+
+## Why the workflow looked fine
+
+This is the part that bothers me most. The control-plane job, the one that restarted k3s, **passed** both times. On 30 November it passed at 12:09:07, in the middle of the loop. k3s-ansible's last check, "Wait for control plane using api_endpoint", waits for port 6443 to accept a connection, and a k3s in a restart loop opens that port for a few seconds on every turn.
+
+Then the worker jobs started and waited for a server that kept disappearing, printing nothing. The only red job was worker-1, which failed for a completely unrelated reason. If GitHub hadn't happened to return that 618, I would have been looking at a green control plane and two jobs that were "still running".
+
+## The fix
+
+The fix is in my infrastructure repository as one pull request (k8s-deployments #86). It has three parts.
+
+**1. No generated policies.** In Gatekeeper's values:
+
+```yaml
+defaultCreateVAPForTemplates: false
+defaultCreateVAPBindingForConstraints: false
+```
+
+With both false, Gatekeeper deletes the policies and bindings it created (I checked the controllers' code in 3.23.1 for that). Its webhook still enforces all six templates, the four CEL ones included. What I give up is the "enforced even when Gatekeeper is down" property: the webhook fails open, so while Gatekeeper is down, Pods aren't checked until the next audit. I'll take that over a cluster that can't start. The values file is shared, so this covers mk4 too.
+
+**2. A check before every restart.** A small script reads the cluster's ValidatingAdmissionPolicies and lists any that would block a start: `failurePolicy: Fail`, a `paramKind`, and rules that cover creating or updating a CustomResourceDefinition. A playbook runs it on master-1 before k3s-ansible gets anywhere near the server, and stops the run with a message naming the policy and saying what to do. Run against the live cluster, it lists exactly Gatekeeper's four and leaves the practice-programming and Gateway API policies alone, because they have no parameters. Once it finds nothing, the same playbook deletes the emergency `90-no-vap.yaml`, so the restart that follows turns the policy check back on.
+
+**3. A real readiness check after the restart.** The API has to answer `/readyz` six times in a row, five seconds apart, within three minutes. If it doesn't, the control-plane job fails and prints how many times systemd restarted k3s and k3s's last fatal error. On 1 December that would have turned the job red at about 10:35 with the cause in the log, instead of green at 10:32 and a 13-minute guessing game.
+
+The repository's README now has a runbook for "k3s server restarts in a loop": the symptoms, the config file to break the loop, and a warning that it switches off every policy, so the cause has to be removed straight away.
+
+The order of rollout matters, because the guard refuses to restart k3s while Gatekeeper's policies exist:
+
+1. Merge #86. mk4's infrastructure applies on its own, and Gatekeeper there deletes its policies.
+2. Contabo: run the workflow with scope **infrastructure only**. Gatekeeper deletes its policies.
+3. Run it with the cluster stage. The guard finds nothing, removes `90-no-vap.yaml`, and the restart brings the policy check back for everything else.
+
+**Where things stand** as I write this: #86 is open, and `90-no-vap.yaml` is still on master-1.
+
+## What went well, and what didn't
+
+**Went well**
+
+- The journal said exactly what was wrong. Once I read it, the cause was clear in a minute.
+- Ruling out memory and disk first stopped me from chasing the usual suspects.
+- k3s's `config.yaml.d` and the kube-apiserver flag gave me a way out that needed no API at all.
+- Running pods didn't care. The site kept serving.
+
+**Didn't go well**
+
+- I installed a policy engine with settings I hadn't read. I'd even described the generated policies in my own README as a feature, without asking what they do to a starting API server.
+- The workflow went green on a broken control plane, twice. Its health check was "the port opens".
+- The first loop, on 30 November, left no trace anyone would see. A two-minute crash loop on the only control-plane node should have been loud.
+- Nobody was told. I found it through a stuck job and kubectl.
+- My workaround switched off more than the problem: every ValidatingAdmissionPolicy, including practice-programming's sandbox rules.
+- I restarted the control plane on every run, whether or not anything had changed.
+
+## Follow-ups
+
+![What turned one restart into a 13-minute outage, and what I am changing. Five causes, each with its follow-up. Policies that fail closed on everything, because Gatekeeper generated four with failurePolicy Fail on every resource and parameters from a CRD: no generated policies, with both Gatekeeper flags set to false so it deletes its own, in k8s-deployments 86. Every run restarts the server, because k3s-ansible restarts k3s even when nothing changed, so each run rolled the dice: a check before the restart, admission-guard.yml stopping on a blocking policy in 86, and restarting only on change, still open. Green while broken, because the job waited for the port only and the workers then waited without a message: stay up 30 seconds or fail, with server-ready.yml requiring /readyz six times in a row and otherwise printing the fatal error, in 86. Nobody was told, because there is no alert for the API server and I found it through a stuck job and kubectl: an alert from outside, probing the API from outside the cluster and telling me when it stops answering, still open. The way out has a cost, because 90-no-vap.yaml turns off every policy, practice-programming's sandbox rules too: turn the check back on with an infrastructure run, then a cluster run that removes the file, after 86 merges.](/images/k3s-restart-loop/k3s-restart-loop-followups.svg)
+
+| Follow-up | Status |
+|---|---|
+| Gatekeeper: `defaultCreateVAPForTemplates` and `defaultCreateVAPBindingForConstraints` false, on both clusters | k8s-deployments #86, open |
+| Check for start-blocking admission policies before every k3s server restart | #86, open |
+| Fail the control-plane job unless the API stays up for 30 s, with the fatal error in the log | #86, open |
+| Runbook: "k3s server restarts in a loop" | #86, open |
+| Remove `90-no-vap.yaml` and turn the policy check back on (practice-programming's sandbox rules) | After #86: infrastructure run, then cluster run |
+| Restart the k3s server only when its binary or configuration changed | Open |
+| An alert from outside the cluster when the API stops answering, and on k3s restarts | Open |
+| The site's "static to dynamic at runtime" 500s | Open, separate bug |
+
+## Key takeaways
+
+- **An admission policy with `failurePolicy: Fail` and a CRD for its parameters can lock out the API server that serves that CRD.** If it also matches cluster-scoped objects, it matches what the control plane writes while it starts.
+- **k3s won't wait it out.** It runs everything in one process, a refused write of its own CRDs is fatal, and every restart puts the API server back to square one.
+- **Read the defaults of what you install.** Gatekeeper's policy generation was on because I never said otherwise.
+- **"The port is open" isn't a health check.** Ask for `/readyz`, several times in a row.
+- **A crash loop that heals itself is still an incident.** The first one gave me a day's warning, and I missed it because nothing recorded it.
+- **Know what your emergency switch turns off.** Mine fixed the outage and quietly switched off other people's safety rules along with it.

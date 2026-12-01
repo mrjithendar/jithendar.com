@@ -1,0 +1,54 @@
+# The "Create Contabo k3s" workflow (repository k8s-deployments) around both restarts. Source: gh run list / gh run view
+# and the job logs. Times UTC.
+
+## Every run since Gatekeeper's policies existed (2026-11-30 11:14:45Z); only two ran the control-plane stage
+run          started               jobs that ran
+46413642238  2026-11-30T12:00:11Z  failure  Infrastructure
+46415130831  2026-11-30T12:04:43Z  failure  Control plane, w1, w3, w2, Check, Infrastructure
+46418346829  2026-11-30T12:35:37Z  success  Infrastructure
+46580567028  2026-12-01T05:06:42Z  success  Infrastructure
+46611770237  2026-12-01T08:58:20Z  failure  Infrastructure
+46614081279  2026-12-01T09:11:57Z  success  Infrastructure
+46624027203  2026-12-01T10:11:12Z  success  Infrastructure
+46627054849  2026-12-01T10:29:17Z  success  Control plane, w1 (failed, re-run 10:46:15Z), w2, w3, Check, Infrastructure
+
+## Run 46415130831 (2026-11-30), control plane and workers
+  Control plane: 2026-11-30T12:04:51Z -> 2026-11-30T12:09:07Z success
+  Worker worker-1: 2026-11-30T12:09:18Z -> 2026-11-30T12:10:49Z success
+  Worker worker-3: 2026-11-30T12:09:14Z -> 2026-11-30T12:10:58Z success
+  Worker worker-2: 2026-11-30T12:09:15Z -> 2026-11-30T12:17:08Z success
+  Check: 2026-11-30T12:17:14Z -> 2026-11-30T12:18:41Z success
+  Infrastructure: 2026-11-30T12:18:47Z -> 2026-11-30T12:19:39Z failure
+
+## Run 46627054849 (2026-12-01), started 10:29:17Z, scope "cluster and infrastructure"; worker-1 re-run as attempt 2
+  Worker worker-1: 2026-12-01T10:46:25Z -> 2026-12-01T10:48:21Z success
+  Control plane: 2026-12-01T10:29:25Z -> 2026-12-01T10:32:04Z success
+  Worker worker-2: 2026-12-01T10:32:11Z -> 2026-12-01T10:45:27Z success
+  Worker worker-3: 2026-12-01T10:32:13Z -> 2026-12-01T10:45:26Z success
+  Check: 2026-12-01T10:48:29Z -> 2026-12-01T10:49:21Z success
+  Infrastructure: 2026-12-01T10:49:29Z -> 2026-12-01T10:53:11Z success
+  Worker worker-1 (attempt 1): 2026-12-01T10:32:11Z -> 2026-12-01T10:32:25Z failure
+
+## Control-plane job log (attempt 1): the two changed k3s-ansible tasks on master-1
+TASK [k3s.orchestration.k3s_server : Run K3s install script] *******************
+changed: [master-1]
+TASK [k3s.orchestration.k3s_server : Enable and start K3s service] *************
+changed: [master-1]
+[... "Wait for control plane using api_endpoint" ok: it waits for the port, which k3s opens on every start ...]
+PLAY RECAP: master-1 ok=33 changed=2 failed=0
+"Control plane done: the workers and the check run next."
+
+k3s-ansible f6b040a1 (pinned in contabo-k3s/ansible/requirements.yml), roles/k3s_server/tasks/main.yml:
+    - name: Enable and start K3s service
+      ansible.builtin.service:
+        name: k3s
+        state: restarted
+        enabled: true
+
+## Worker worker-1, attempt 1: an unrelated failure, gone on the re-run
+Error: Failed to install provider
+Error while installing ansible/ansible v1.5.2: github.com: bad response code: 618
+
+## Workers worker-2 and worker-3: the last task until 10:45Z
+TASK [k3s.orchestration.k3s_agent : Enable and start K3s agent] ****************
+(k3s-agent is Type=notify with TimeoutStartSec=0: it waits for the server for as long as it takes)
