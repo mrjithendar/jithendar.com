@@ -247,8 +247,8 @@ spec:
 ---
 # Allowed traffic of the agent service. In on 8080: the web and worker pods (admin run API, review decisions, /api/ask
 # proxy, backups and alerts), the dispatcher CronJob, Prometheus. In on 8090 (MCP edge) only: the Kong gateway. Out:
-# Postgres, the worker's callback port, LiteLLM, rag-api, bge-m3, the OTel collector, the Kubernetes API server (to make
-# the run pods), DNS and HTTPS to public addresses.
+# Postgres, the worker's callback port, LiteLLM, rag-api, bge-m3, the OTel collector, DNS and HTTPS to public addresses.
+# The Kubernetes API server (to make the run pods) is policy seo-agent-kube-api below.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -282,11 +282,26 @@ spec:
       ports: [{ port: 11434, protocol: TCP }]
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }, podSelector: { matchLabels: { app: otel-collector } } }]
       ports: [{ port: 4318, protocol: TCP }]
-    # The API server, after the Service address is translated: the control plane's private address, port 6443.
-    - to: [{ ipBlock: { cidr: 10.0.0.0/8 } }]
-      ports: [{ port: 6443, protocol: TCP }]
     - to: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16] } }]
       ports: [{ port: 443, protocol: TCP }]
+---
+# The agent to the Kubernetes API server (it makes the run pods). A policy sees the API's address after the Service
+# address is translated: the control plane's own address and port, which belong to the cluster, not to Git (10.0.0.0/8
+# fitted Hetzner's private network and blocked every flow run on Contabo, 2026-11-30). So this policy holds only that
+# rule, and every deploy replaces it with the live address from EndpointSlice default/kubernetes
+# (scripts/kube-api-egress.py, label kube-api-egress). The address below is the Contabo master's, for a manual apply.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: seo-agent-kube-api
+  namespace: jithendar
+  labels: { app.kubernetes.io/part-of: jithendar-com, kube-api-egress: "true" }
+spec:
+  podSelector: { matchLabels: { app: seo-agent } }
+  policyTypes: ["Egress"]
+  egress:
+    - to: [{ ipBlock: { cidr: 77.216.153.132/32 } }]
+      ports: [{ port: 6443, protocol: TCP }]
 ---
 # What a flow run pod may reach; it serves nothing. No public internet and not the Kubernetes API: models go through
 # LiteLLM, embeddings through bge-m3, and everything that needs the internet (crawls, syncs, feeds, media) is the
