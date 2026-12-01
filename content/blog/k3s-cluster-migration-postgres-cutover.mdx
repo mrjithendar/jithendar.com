@@ -36,7 +36,7 @@ sources:
     publisher: Cloudflare
 ---
 
-<Todo>Target keywords: migrate postgresql between kubernetes clusters; cloudnativepg pg_dump pg_restore; kubernetes cluster migration github actions; k3s cluster cutover dns cloudflare; move kubernetes secrets and volumes to a new cluster. Questions to answer before publishing (each is marked [ASK JITHENDAR] in the text): (1) why dump and restore rather than replication; (2) whether anything written on Contabo during the round-robin window was carried over or dropped; (3) why two databases for that window were acceptable; (4) whether the volumes were copied later in the trial, and how long each took; (5) the cutover date and time; (6) the downtime actually seen; (7) how long each volume took at the cutover; (8) the smoke tests and their results; (9) when mk4-edge's record was deleted, and whether www, postgres. and redis. moved too; (10) what went wrong during the cutover, with the error text; (11) when and how the plan and the rollback were tested, and how long the rollback took; (12) whether the rollback was used in the real cutover. Also check: k8s-deployments cluster-migration/migrate.conf still lists argocd/application/moks-rag-stack in STOP, but moks-rag #28 split that Application into eight on Contabo on 1 December. Update STOP before the cutover and then refresh the STOP quote below.</Todo>
+<Todo>Target keywords: migrate postgresql between kubernetes clusters; cloudnativepg pg_dump pg_restore; kubernetes cluster migration github actions; k3s cluster cutover dns cloudflare; move kubernetes secrets and volumes to a new cluster. Questions to answer before publishing (each is marked [ASK JITHENDAR] in the text): (1) why dump and restore rather than replication; (2) whether anything written on Contabo during the round-robin window was carried over or dropped; (3) why two databases for that window were acceptable; (4) whether the volumes were copied later in the trial, and how long each took; (5) the cutover date and time; (6) the downtime actually seen; (7) how long each volume took at the cutover; (8) the smoke tests and their results; (9) when mk4-edge's record was deleted, and whether www, postgres. and redis. moved too; (10) what went wrong during the cutover, with the error text; (11) when and how the plan and the rollback were tested, and how long the rollback took; (12) whether the rollback was used in the real cutover.</Todo>
 
 By the end of November the Contabo cluster had everything Git could give it. Git doesn't hold the data: jithendar.com's posts and settings in PostgreSQL, the models and keys I added to LiteLLM by hand, Grafana's, Qdrant's and Open WebUI's volumes, and a few Secrets that existed only on mk4.
 
@@ -68,7 +68,7 @@ SECRETS=(
 )
 ```
 
-Secrets made by Terraform, Helm or an operator aren't listed: the new cluster makes its own. Prometheus history and Valkey's caches stay behind.
+Secrets made by Terraform, Helm or an operator aren't listed: the new cluster makes its own.
 
 I used `pg_dump` and `pg_restore`, not replication between the clusters. [ASK JITHENDAR: why dump and restore rather than a CloudNativePG replica cluster? The size (58 MB), the Contabo API being reachable only through SSH, or keeping it simple?]
 
@@ -89,7 +89,7 @@ concurrency:
   cancel-in-progress: false
 ```
 
-Each step leaves its own log, and I start the next one. The logs are public, so a `sed` masks IPv4 addresses in everything the script prints.
+Each step leaves its own log. The logs are public, so a `sed` masks IPv4 addresses in everything the script prints.
 
 `cluster-migration/connect.sh` merges both kubeconfigs into one file with contexts `mk4` and `contabo-k3s`. Contabo's API only answers my admin addresses, so for it the script opens an SSH tunnel to the control plane and keeps the API's real name for TLS (`tls-server-name`). It tunnels as root with the admin kubeconfig, not as the pipelines' `kube-tunnel` user: it reads Secrets everywhere and runs commands in the database pod. Every run starts with:
 
@@ -127,6 +127,10 @@ An empty target is restored in place, so a failure leaves it empty. A target wit
 ```bash
 STOP=(
   argocd/application/moks-rag-stack
+  argocd/application/moks-rag-api
+  argocd/application/moks-rag-repo-index
+  argocd/application/moks-rag-litellm
+  argocd/application/moks-rag-open-webui
   argocd/application/moks-rag-qdrant
   jithendar/cronjob/seo-flow-dispatcher    # starts a pod per flow run
   rag/cronjob/repo-index
@@ -136,7 +140,7 @@ STOP=(
 )
 ```
 
-Argo CD goes first, or self-heal would start the rest again. The site is paused through KEDA, which would undo a plain scale to 0. Before changing anything, `stop_item` in `migrate.sh` saves the current value on the object, in the annotation `cluster-migration/stopped`:
+Argo CD goes first, or self-heal would start the rest again. mk4 has one moks-rag Application, Contabo one per component; `stop` skips any a cluster doesn't have. The site is paused through KEDA, which would undo a plain scale to 0. Before changing anything, `stop_item` in `migrate.sh` saves the current value on the object, in the annotation `cluster-migration/stopped`:
 
 ```bash
 case "$KIND_" in
@@ -169,7 +173,7 @@ At 12:51 UTC the `secrets` step (run 46422571172) added the namespace labels Con
 [13:05:37]   ok   moks restored, 81 tables
 ```
 
-Under six minutes in all. The jithendar.com deploy to Contabo finished at 13:37 UTC (run 46429843245). From then on the Contabo site ran against this 13:00 copy, and mk4 against its own database.
+The jithendar.com deploy to Contabo finished at 13:37 UTC (run 46429843245). From then on the Contabo site ran against this 13:00 copy, and mk4 against its own database.
 
 So anything written on Contabo before the final copy exists only there, and anything written on mk4 after 13:00 reaches Contabo only with the final copy. That copy doesn't destroy Contabo's writes: the target has data by then, so `restore.sh` restores beside it and keeps the old database as `<db>_before_<time>` with connections disabled. [ASK JITHENDAR: was anything written on Contabo during the round-robin window carried over, or dropped?] [ASK JITHENDAR: why were two databases for that window acceptable?]
 
