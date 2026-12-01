@@ -128,6 +128,33 @@ subjects:
   name: github-ci-applier
   namespace: jithendar
 ---
+# Read the address of the Kubernetes API server (EndpointSlice default/kubernetes, that one object only): every deploy
+# of this repository and of practice-programming points the kube-api-egress NetworkPolicies at it
+# (scripts/kube-api-egress.py), so a new control plane address never blocks the pods that use the API again.
+# Cluster-wide like the one above, so CI cannot apply it: Contabo k3s CI access does.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: github-ci-applier-kube-api
+rules:
+- apiGroups: ["discovery.k8s.io"]
+  resources: ["endpointslices"]
+  resourceNames: ["kubernetes"]
+  verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: github-ci-applier-kube-api
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: github-ci-applier-kube-api
+subjects:
+- kind: ServiceAccount
+  name: github-ci-applier
+  namespace: jithendar
+---
 # Long-lived token for the kubeconfig; the token controller fills in data.token. Delete this Secret to revoke it
 # (Contabo k3s CI access with rotate_tokens does that and issues a new one; on mk4: ROTATE=1
 # scripts/setup-ci-applier.sh).

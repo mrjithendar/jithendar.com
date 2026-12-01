@@ -20,7 +20,9 @@ name: deploy to kubernetes
 #                    CI applies (scripts/ci-app-manifests.py), list the rest. No cluster access.
 # A changed ConfigMap also restarts its group's Deployments. A Deployment is restarted only if it exists in namespace
 # jithendar; a missing one is skipped with a warning.
-# Each deploy: render, server-side dry run, diff, apply, restart, wait for every Deployment and StatefulSet, smoke-test
+# Each deploy: render, point the Kubernetes API NetworkPolicies (label kube-api-egress) at the cluster's live API server
+# address (scripts/kube-api-egress.py: EndpointSlice default/kubernetes, so a new control plane address never blocks
+# the pods that use the API), server-side dry run, diff, apply, restart, wait for every Deployment and StatefulSet, smoke-test
 # the site, then (job crewconfig) restore the CrewAI configuration from crewconfig/ through the site's API
 # (crewconfig.yml: it waits for the database, the migrations and the SEO agent, plans, applies in one transaction with
 # this commit as the revision, verifies; an admin's change made on the site since the last sync is kept, never
@@ -60,6 +62,7 @@ on:
       - 'scripts/manifests.sh'
       - 'scripts/ci-app-manifests.py'
       - 'scripts/preflight-deploy.py'
+      - 'scripts/kube-api-egress.py'
       - '.github/actions/contabo-k3s-api/**'
       - '.github/workflows/deploy-kubernetes.yml'
   pull_request:
@@ -70,6 +73,7 @@ on:
       - 'scripts/manifests.sh'
       - 'scripts/ci-app-manifests.py'
       - 'scripts/preflight-deploy.py'
+      - 'scripts/kube-api-egress.py'
       - '.github/actions/contabo-k3s-api/**'
       - '.github/workflows/deploy-kubernetes.yml'
 
@@ -154,6 +158,10 @@ jobs:
           ca-data: ${{ secrets.CONTABO_K3S_CA_DATA }}
           token: ${{ secrets.CONTABO_K3S_CI_APPLY_TOKEN }}
           namespace: jithendar
+      # The API server's address belongs to the cluster, not to Git: read it and write it into the policies that allow
+      # it, before the dry run and the diff (so the diff shows a change of address).
+      - name: Kubernetes API address into its NetworkPolicies
+        run: python scripts/kube-api-egress.py "$RUNNER_TEMP/site.yaml" "$RUNNER_TEMP/seo-agent.yaml"
       - name: Apply to contabo-k3s
         id: apply
         run: |
