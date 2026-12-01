@@ -123,3 +123,34 @@ class Selection(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FlowDispatcherCronJob(unittest.TestCase):
+    """2026-12-01: the move to Contabo left the flow dispatcher behind (CI never applied CronJobs) and no scheduled flow
+    ran for 16 hours. CI now applies that one CronJob, by namespace and name, and no other."""
+
+    @staticmethod
+    def cronjob(name: str, namespace: str = "jithendar") -> dict:
+        return {"apiVersion": "batch/v1", "kind": "CronJob", "metadata": {"name": name, "namespace": namespace}, "spec": {"schedule": "* * * * *"}}
+
+    def applied(self, *flags: str, objects: list[dict]) -> list[str]:
+        r = select(objects, *flags)
+        self.assertEqual(0, r.returncode, r.stderr)
+        return [d["metadata"]["name"] for d in yaml.safe_load_all(r.stdout) if d]
+
+    def test_only_the_dispatcher_is_applied(self):
+        objects = [self.cronjob("seo-flow-dispatcher"), self.cronjob("seo-agent-reindex"), self.cronjob("seo-flow-dispatcher", "other")]
+        # Another CronJob, or the same name in another namespace, stays a person's (listed as manual, not an error).
+        self.assertEqual(["seo-flow-dispatcher"], self.applied(objects=objects))
+        manual = select(objects).stderr.split("a person applies these", 1)[1]
+        self.assertIn("CronJob jithendar/seo-agent-reindex", manual)
+        self.assertIn("CronJob other/seo-flow-dispatcher", manual)
+        self.assertEqual([], self.applied("--all", objects=objects[:1]))  # the site group never carries it
+
+    def test_the_rendered_seo_agent_group_carries_it(self):
+        rendered = subprocess.run(["bash", str(ROOT / "scripts" / "manifests.sh"), "seo-agent"], capture_output=True, text=True, check=True, cwd=ROOT).stdout
+        self.assertIn("seo-flow-dispatcher", self.applied(objects=[d for d in yaml.safe_load_all(rendered) if d]))
+
+    def test_the_role_lets_ci_manage_cronjobs(self):
+        self.assertTrue(ci.CI_CRONJOBS)
+        self.assertLessEqual(APPLY_VERBS, allowed("batch", "cronjobs"))
