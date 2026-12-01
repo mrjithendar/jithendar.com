@@ -219,15 +219,15 @@ CAUSES = [
 ]
 FIXES = [
     ("f1", "No generated policies", "Gatekeeper values: both flags false; it",
-     "deletes its own (k8s-deployments #86)"),
+     "deletes its own (#86; done on Contabo)"),
     ("f2", "Check before the restart", "admission-guard.yml stops on a blocking",
-     "policy (#86); restart only on change (open)"),
+     "policy (#86, #87); restart only on change"),
     ("f3", "Stay up 30 seconds, or fail", "server-ready.yml: /readyz six times in a",
      "row, else print the fatal error (#86)"),
     ("f4", "An alert from outside", "probe the API from outside the cluster",
      "and tell me when it stops answering (open)"),
     ("f5", "Turn the check back on", "infrastructure run, then a cluster run",
-     "that removes the file (after #86 merges)"),
+     "that removes the file (after #87 merges)"),
 ]
 
 
