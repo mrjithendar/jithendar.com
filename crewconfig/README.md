@@ -1,7 +1,7 @@
 # CrewAI configuration
 
 The CrewAI setup of jithendar.com as files: every crew with its agents and tasks, every flow, skill, schedule and
-content source, and, read-only, the tools, prompt guardrails and model providers they run with. This folder is the
+content source, and, read-only, the tools and prompt guardrails they run with. This folder is the
 source the site's configuration is restored from after a deployment, and every change to it is a reviewed commit.
 
 Written by the CMS (AI & SEO → Configuration → Export, or Write to repository). Edit the files here or in the admin's
@@ -15,11 +15,10 @@ repository editor; `manifest.json` is rewritten by both (an import only warns wh
 | `agents/` | Agents | 17 | imported |
 | `tasks/` | Tasks | 18 | imported |
 | `skills/` | Skills | 22 | imported |
-| `flows/` | Flows | 22 | imported |
-| `schedules/schedules.yaml` | Schedules | 16 | imported |
+| `flows/` | Flows | 25 | imported |
+| `schedules/schedules.yaml` | Schedules | 19 | imported |
 | `tools/tools.yaml` | Tools | 12 | read-only |
 | `prompts/guardrails.yaml` | Prompt guardrails | 3 | read-only |
-| `providers/providers.yaml` | Model providers | 0 | read-only |
 
 ## Editing
 
