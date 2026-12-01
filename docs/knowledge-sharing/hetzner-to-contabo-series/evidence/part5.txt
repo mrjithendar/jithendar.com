@@ -1,0 +1,93 @@
+Evidence for Part 5: content/blog/k3s-cluster-migration-postgres-cutover.mdx
+Read 2026-12-01. Repositories at: k8s-deployments origin/master a5955e8, jithendar.com origin/master 0b68e1c.
+Times are UTC. IP addresses are masked in every run log (the workflow's REDACT sed); pod names are not secret.
+
+== Files quoted or described (k8s-deployments@a5955e8) ==
+.github/workflows/migrate-cluster.yml
+  - workflow_dispatch input step: options [check, secrets, stop old, stop new, databases, volumes, start old, start new, compare]
+  - concurrency group cluster-migration, cancel-in-progress false ("One step at a time: two runs would stop, copy or start the same things at once.")
+  - if: github.ref == 'refs/heads/master'; runs-on ubuntu-24.04-arm; environment cluster-migration
+  - REDACT: 's/([0-9]{1,3}\.){3}[0-9]{1,3}/x.x.x.x/g' piped over migrate.sh output
+cluster-migration/migrate.conf
+  - FROM=mk4, TO=contabo-k3s; DATABASES jithendar/litellm/moks with comments; VOLUMES grafana, qdrant-storage-qdrant-0
+    (~140 MB), open-webui-data (~890 MB, the slowest); SECRETS 18 entries (first lines quoted: cloudflare-api-token,
+    jithendar-com-env "SETTINGS_ENCRYPTION_KEY: ..."); STOP 14 entries (quoted up to jithendar-com-worker, rest summarised)
+  - STOP comment "application   Argo CD auto-sync off (first, or its self-heal starts the rest again)"
+  - STOP entry comment "the site's web pods (KEDA keeps at least 2)"
+  - SECRETS comment: "Secrets made by Terraform ..., by Helm or by an operator are made again on the new cluster: not listed."
+cluster-migration/README.md
+  - "Deliberately not moved" table: Prometheus/Loki/Alloy/Jaeger data, Valkey, bge-m3 model volume, runners, ...
+  - Phase 2 step 2: stop old with items moks-rag-stack, moks-rag-qdrant, open-webui, qdrant, grafana; "Grafana, Open WebUI and
+    article search are down on Hetzner meanwhile (about 20 minutes)"; step 5 curl --resolve command
+  - Phase 3: "site down about 30–45 minutes"; steps stop old / stop new, databases, volumes, start new, compare; smoke tests;
+    DNS: remove the Hetzner record (mk4-edge), point www and DNS-only postgres./redis. at the workers; pipelines Contabo only;
+    drop _before_ databases
+  - Rollback verbatim: "until phase 4: point DNS back, then `start old`. Anything written on Contabo meanwhile is lost."
+  - Environment table: TO_SSH_USER = root
+cluster-migration/connect.sh
+  - one kubeconfig, contexts named FROM/TO; SSH tunnel -L 127.0.0.1:$lport:127.0.0.1:$port; server rewritten to
+    https://127.0.0.1:$lport with tls-server-name = original host; prints "<ctx>: Kubernetes <version>"
+cluster-migration/lib.sh
+  - header quoted verbatim ("The k3s API server is reached over the internet and cuts large or long `kubectl exec` streams ...")
+  - CHUNK_MB default 2, RETRIES default 8; download: dd bs=${CHUNK_MB}M per piece, retried, sha256 of whole file vs pod's
+  - upload: split into 2 MB parts, each part sha256-checked, whole file checked
+  - pod_job: "Starting it twice is harmless, so a dropped connection cannot run it again."
+cluster-migration/backup.sh
+  - pod_job globals 'pg_dumpall -U postgres --globals-only -f "$1"'
+  - quoted lines: the "pg_restore -f /dev/null reads the whole archive" comment and the pod_job dump-$db ... && download ... lines
+cluster-migration/restore.sh
+  - pod_job "restore-$db" 'pg_restore -U postgres -d "$2" --single-transaction --exit-on-error "$1" ; psql ... -qc ANALYZE'
+  - state empty -> restore into target ("single transaction: a failure leaves it empty"); state data -> restore into
+    <target>_restore_<RUN>, swap job: allow_connections false, pg_terminate_backend, rename target -> <target>_before_<RUN>,
+    rename restored -> target
+  - help text: "--replace ... The old data stays as <name>_before_<time> (connections disabled)"; "Roles are not restored:
+    they must exist (Terraform var.postgres_databases creates them ...)"
+  - table count query: information_schema.tables, table_type = 'BASE TABLE', schema not in pg_catalog/information_schema
+cluster-migration/migrate.sh
+  - stop_item: saves the old value once in annotation ANN=cluster-migration/stopped ("The value to put back is saved once,
+    on the object, before it is changed: stopping twice never loses it."); case block quoted verbatim
+  - cmd_start: reverse order; start_item restores the saved value and removes the annotation
+  - wait_stopped: up to 600 s for pods and active Jobs
+  - cmd_databases: WARNING when nothing in STOP is stopped on FROM; restore.sh latest ... --replace
+  - copy_volume: refuses a claim used by a Running/Pending pod on either cluster: "in use on $c by: ... (stop it first: stop old|new)"
+  - cmd_compare: deployments, statefulsets, daemonsets, cronjobs of non-skipped namespaces; skips replicas 0 on FROM;
+    prints "$total workloads on $FROM; $problems problem(s) on $TO"
+contabo-k3s/terraform/cloudflare.tf
+  - header comment lines 4-5: "dns round-robin DNS, free: one proxied A record per worker. Cloudflare picks one per request
+    and retries another when a worker does not answer; there are no health checks."
+  - lines 9-10: "Records for the hostname that were not made here (another cluster's, say) are left alone: with "dns" they stay in
+    the rotation beside the workers until they are deleted at Cloudflare."
+  - resource cloudflare_dns_record "web": proxied = true, ttl = 1, comment = "${local.cf_description}: ${each.key}",
+    cf_description = "${var.cluster_name} contabo-k3s (Terraform)"
+.github/workflows/create-contabo-k3s.yml lines 451-481: prerequisites create cert-manager/cloudflare-api-token,
+  monitoring/monitoring-auth and (scripts/istio/gateway-basic-auth.py) istio-ingress/gateway-basic-auth -> why those three
+  were "already on contabo-k3s" in the secrets run.
+
+== Runs ==
+k8s-deployments 46370305289 Create Contabo k3s, 06:59:16 -> 07:15:41, success:
+  cloudflare_dns_record.web["worker-1"|"worker-2"|"worker-3"]: Creating... / Creation complete   (the round-robin records)
+k8s-deployments 46418346829 Create Contabo k3s, 12:24:34 -> 12:39:11 (Infrastructure job; edge HAProxy installed)
+k8s-deployments 46422571172 Migrate cluster: secrets (12:51-12:53): "connect.sh" output "mk4: Kubernetes v1.37.2+k3s1" /
+  "contabo-k3s: Kubernetes v1.37.2+k3s1"; labels added: moks-sre (4), monitoring istio-injection, rag (2);
+  3 × "skip ...: already on contabo-k3s (--force overwrites it)" (cloudflare-api-token, gateway-basic-auth,
+  monitoring-auth); 15 × "ok" (jithendar 6, rag 5, moks-sre 4). Quoted lines in the article are verbatim, trimmed.
+k8s-deployments 46423763796 Migrate cluster: volumes (12:58), failure:
+  [12:58:54] monitoring/grafana / in use on mk4 by: grafana-5945b7687b-gtbwv (stop it first: stop old|new) /
+  [12:58:55]   FAIL  monitoring/grafana / ... / ERROR: not copied: monitoring/grafana rag/qdrant-storage-qdrant-0 rag/open-webui-data
+k8s-deployments 46423872428 Migrate cluster: databases (log 12:59:53 -> 13:05:37):
+  [12:59:53] WARNING: nothing is stopped on mk4: what is written after the backup will not reach contabo-k3s
+  [13:00:55] ok 22M in 43s (jithendar); [13:01:06] ok 360K in 10s (litellm); [13:02:12] ok 36M in 64s (moks)
+  [13:02:14] backup complete: .../2026-11-30_125959 (58M); server PostgreSQL 18.6 (Debian 18.6-1.pgdg11+2)
+  targets "(existing, empty)"; [13:03:48] jithendar restored, 147 tables; [13:04:13] litellm restored, 120 tables;
+  [13:05:37] moks restored, 81 tables; [13:05:37] restore complete.  "Under six minutes" = 12:59:53 -> 13:05:37 (5 m 44 s).
+jithendar.com 46429843245 deploy to kubernetes: deploy job 13:35:05 -> 13:37:34 success (the site on Contabo, from the 13:00 copy).
+No Migrate cluster run for check, stop, start or compare exists up to 2026-12-01 (k8s-deployments Actions list).
+
+== From Jithendar (stated as his) ==
+- "I used round-robin DNS at Cloudflare and started deploying applications." (the Contabo traffic before the cutover was deliberate)
+- The plan and the rollback were both tested (no details: [ASK JITHENDAR]).
+- Cloudflare SSL mode Full (strict), proxy on.
+
+== Not from the repos ==
+- moks-rag #28 (merged 2026-12-01 03:14 UTC; run 46568239732 deleted moks-rag-stack and created eight Applications on
+  Contabo): noted in the Todo only, because migrate.conf STOP still names argocd/application/moks-rag-stack.

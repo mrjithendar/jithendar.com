@@ -1,0 +1,24 @@
+The two clusters, from the configuration in mrjithendar/k8s-deployments (master, 30 November 2026) and from the
+records of what was built. No addresses, server ids or account details.
+
+== mk4: k3s on Hetzner Cloud, Falkenstein (fsn1), Arm64, since 10 November 2026
+hetzner-k3s.yaml:      masters_pool cax11 x1; worker pool "workers" cax21 x2 and pool "workers1" cax31 x1
+What ran on 28 November: master1 (CAX11, 2 vCPU, 4 GB) and workers 1-3 (CAX21, 4 vCPU, 8 GB each; 7.55 GiB
+                       allocatable). The cax31 pool never got a server (see below). 14 vCPU, 28 GB in all.
+Edge:                  Hetzner load balancer mk4-edge (LB11) in front of the Istio ingress gateway
+Private network:       Hetzner network 10.0.0.0/16, flannel without encryption
+28 November 2026:      worker1 ran out of memory and was NotReady 11 minutes (postmortem: blog/kubernetes-node-out-
+                       of-memory-postmortem-mk4). A site rollout then stayed Pending: no node had the 1.25 GiB a pod
+                       requests. Adding a worker failed: Hetzner "primary_ip_limit" - the project allows 10 primary
+                       IPs and all 10 were in use (4 servers x IPv4 + IPv6, and 2 for the load balancer).
+
+== contabo-k3s: k3s on Contabo, region EU, amd64, built 30 November 2026
+contabo-k3s/terraform/nodes.auto.tfvars: plans = { V153 = "server" (Cloud VPS 4), V166 = "agent" (Cloud VPS 6 NVMe) },
+                       private_network = true, load_balancer = "dns", region = "EU"
+Servers:               master-1 (Cloud VPS 4: 4 vCPU, 8 GB, 100 GB SSD), worker-1..3 (Cloud VPS 6: 6 vCPU, 12 GB,
+                       100 GB NVMe). 22 vCPU, 44 GB in all.
+Edge:                  no load balancer: Cloudflare proxied round-robin DNS, one A record per worker (#58), after the
+                       Cloudflare Load Balancing add-on was judged too expensive for this site
+Private network:       Contabo private network "jithendar-k3s" (#59); flannel VXLAN over it (#71)
+Nodes:                 found through the Contabo API by plan and display name (#61); the provider has no list data
+                       source, and deleting a contabo_instance only cancels it at the end of its term

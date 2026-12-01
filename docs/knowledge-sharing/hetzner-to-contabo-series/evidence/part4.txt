@@ -1,0 +1,98 @@
+Part 4: content/blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac.mdx
+Sources read 2026-12-01. Repos at: k8s-deployments a5955e8, jithendar.com 0b68e1c (pre-move state: baadf5c, the first
+parent of the #43 merge), moks-rag 21814ee, practice-programming c9751c2. Run logs: gh run view <id> --log[-failed].
+IP addresses below are masked; none appear in the article except 0.0.0.0, 127.0.0.1 and 203.0.113.4 (a documentation
+address in the repo file itself).
+
+--- Before (mk4) ---------------------------------------------------------------------------------------------------
+k8s-deployments@a5955e8:hetzner-k3s.yaml lines 25-29
+    allowed_networks: ssh: - 0.0.0.0/0 "# tighten to your own IP, e.g. 203.0.113.4/32"; api: - 0.0.0.0/0 "# tighten to your own IP"
+jithendar.com@baadf5c:.github/jithendar-ci-applier.yaml
+    kubeconfig template with ${MK4_API_SERVER}, ${MK4_CA_DATA}, ${MK4_CI_APPLY_TOKEN}; header: "scripts/setup-ci-applier.sh
+    sets the secret (and renders this file locally to test it)."
+jithendar.com@baadf5c:.github/workflows/deploy-kubernetes.yml lines 148-158
+    MK4_API_SERVER: ${{ vars.MK4_API_SERVER }} ... perl -pe 's/\$\{(MK4_[A-Z_]+)\}/$ENV{$1}/g' .github/jithendar-ci-applier.yaml
+k8s-deployments@a5955e8:.github/mk4-terraform-kubeconfig.yaml (same pattern for the platform: MK4_TERRAFORM_TOKEN)
+Earlier article on master: content/blog/github-actions-authenticate-minikube.mdx ("a public API port, a scoped
+ServiceAccount token, and a kubeconfig built at run time").
+
+--- Firewall on Contabo -------------------------------------------------------------------------------------------
+k8s-deployments@a5955e8:contabo-k3s/ansible/prepare.yml lines 60-74: "Allow SSH (before the firewall is enabled)" port 22
+    from ssh_cidrs; "Allow the Kubernetes API from the administrators" port 6443 from api_cidrs (quoted).
+k8s-deployments@a5955e8:contabo-k3s/ansible/group_vars/all.yml: "SSH is open to the internet with keys only
+    (prepare.yml turns passwords off): GitHub's runners, which run the deploy workflow, connect from changing
+    addresses." ssh_cidrs: ["0.0.0.0/0"]
+k8s-deployments@a5955e8:contabo-k3s/ansible/group_vars/k3s_cluster.yml: admin_cidrs from env ADMIN_CIDRS, "from the
+    environment because this repository is public"
+Jithendar (2026-12-01): next step is to turn on Contabo's firewall.
+
+--- kube-tunnel ---------------------------------------------------------------------------------------------------
+k8s-deployments@a5955e8:contabo-k3s/ansible/api-tunnel.yml
+    user kube-tunnel: system: true, shell /usr/sbin/nologin, home /var/lib/kube-tunnel; .ssh owner root ("Root's, so
+    the user cannot change its own keys.")
+    authorized_keys content (quoted): restrict,port-forwarding,permitopen="127.0.0.1:6443",command="/usr/sbin/nologin" ...
+    comment: "The key's own limits, in case sshd's below were ever lost"
+    /etc/ssh/sshd_config.d/50-kube-tunnel.conf Match block (quoted, comment line dropped, indentation from the YAML removed)
+    sshd -t in a block; rescue removes the file: "Never leave a file behind that would stop sshd from starting."
+    "/usr/sbin/sshd -T -C user={{ item }},host=localhost,addr=127.0.0.1" for kube-tunnel and root, assert
+    'permitopen 127.0.0.1:6443' in kube-tunnel's and not in root's.
+
+--- The composite action ------------------------------------------------------------------------------------------
+jithendar.com@0b68e1c:.github/actions/contabo-k3s-api/action.yml
+    description: "The same file is in jithendar.com, practice-programming, moks-rag and monitoring."
+    PORT: "16443"; ssh ... -o StrictHostKeyChecking=accept-new ... -f -N -L "127.0.0.1:$PORT:127.0.0.1:6443" "kube-tunnel@$SSH_HOST" (quoted)
+    comments: "The API's certificate names 127.0.0.1." / "Host key as first seen: the API's certificate (CA_DATA) is what
+    proves the far end."; kubeconfig server https://127.0.0.1:$PORT; who=$(... kubectl ... auth whoami ...) (quoted)
+jithendar.com@0b68e1c:.github/workflows/deploy-kubernetes.yml lines 149-155 (uses: ./.github/actions/contabo-k3s-api,
+    four secrets; quoted) and 245-249 "Close the tunnel to the Contabo API": pkill -f 'L 127.0.0.1:16443:' || true
+
+--- CI access ------------------------------------------------------------------------------------------------------
+k8s-deployments@a5955e8:contabo-k3s/ci-access.yml (jithendar.com and moks-rag entries quoted; one inline comment dropped)
+k8s-deployments@a5955e8:.github/workflows/contabo-k3s-ci-access.yml
+    on: workflow_dispatch (input rotate_tokens); header steps 1-4 (paraphrased in the article)
+    ssh-keygen -q -t ed25519 -N '' -C kube-tunnel -f "$RUNNER_TEMP/kube-tunnel"
+    rbac read with gh api "repos/$repo/contents/$file" (default branch); rotate deletes "<sa>-token" Secrets first
+    tests: ssh ... kube-tunnel@$MASTER id must not succeed or print uid=; -L 127.0.0.1:16444:127.0.0.1:22 must not greet "SSH-"
+    actions/create-github-app-token ... # v3.3.0, permission-secrets: write, permission-environments: write;
+    comment: "(No variables: this version of the action cannot ask for them, so the CA is a secret too.)"
+Run 46428613839 (k8s-deployments, 2026-11-30T13:27:38Z -> 13:29:56Z = 2 min 18 s), log lines quoted:
+    argocd/github-rag-argocd-deployer: OK / grafana-dashboards/github-dashboards-deployer: OK /
+    jithendar/github-ci-applier: OK / jithendar/github-ci-deployer: OK / kube-tunnel: no command, no other port /
+    mrjithendar/jithendar.com (repository secrets): CONTABO_K3S_SSH_KEY CONTABO_K3S_SSH_HOST CONTABO_K3S_CA_DATA CONTABO_K3S_CI_APPLY_TOKEN
+
+--- RBAC -----------------------------------------------------------------------------------------------------------
+jithendar.com@0b68e1c:kubernetes/85-ci-applier.yaml: Role verbs get/list/watch/create/patch/update (no delete); "It still
+    cannot delete anything, create pods directly (...), read or write Secrets"; WHAT THAT MEANS comment (quoted).
+moks-rag@21814ee:deploy/argocd/ci-rbac.yaml: rule applications, resourceNames ["moks-rag-stack"], verbs ["delete"] (quoted)
+moks-rag run 46568239732 (2026-12-01 03:24 UTC): "moks-rag-stack deleted; what it ran is still running." (not quoted)
+
+--- Problems -------------------------------------------------------------------------------------------------------
+jithendar.com run 46412537056 (2026-11-30 11:47 UTC), --log-failed:
+    ##[error]ServiceAccount jithendar/flow-runner does not exist: a person creates it first (kubernetes/README.md)
+    ##[error]ServiceAccount jithendar/seo-agent-manager does not exist: a person creates it first (kubernetes/README.md)
+    fix: k8s-deployments #77 (flow-runs-10-access.yaml into jithendar.com's rbac list; comment in ci-access.yml)
+practice-programming run 46425131305 (2026-11-30 13:06 UTC), --log-failed:
+    Waiting for deployment "practice-dispatcher" rollout to finish: 0 out of 2 new replicas have been updated...
+    error: timed out waiting for the condition
+    ##[error]Rollout of practice-dispatcher did not finish within 5m
+    cause per ci-access.yml comment: "without the ServiceAccounts practice-api and practice-dispatcher the Deployments
+    cannot create a single pod"; fix k8s-deployments #79 (four practice-executor-*.yaml files)
+jithendar.com run 46414458290 (2026-11-30 12:00 UTC), --log-failed:
+    Contabo k3s API through SSH: signed in as system:serviceaccount:jithendar:github-ci-applier
+    error: resource mapping not found ... no matches for kind "ScaledObject" in version "keda.sh/v1alpha1"
+    ensure CRDs are installed first
+    ##[error]Server dry run of group site failed. If the message says "forbidden", the cluster still has an older
+    github-ci-applier Role: run mrjithendar/k8s-deployments → Actions → Contabo k3s CI access once ...
+    KEDA missing: Create Contabo k3s runs 46413642238 (11:54) and 46415130831 (12:04) failed; the platform apply
+    succeeded in 46418346829 (12:24-12:39).
+
+--- Verify ---------------------------------------------------------------------------------------------------------
+jithendar.com run 46429843245 (2026-11-30 13:35 UTC) log lines quoted (signed in as ...github-ci-applier; three
+    "successfully rolled out"; "all smoke checks passed").
+practice-programming run 46429770667 log lines quoted (signed in as github-ci-applier, then github-ci-deployer).
+kubectl auth can-i answers: expected from the Role (patch yes; delete no; get secrets no), not run.
+ssh shell attempt: expected output (OpenSSH "PTY allocation request failed on channel 0" with restrict/PermitTTY no;
+    nologin(8) "This account is currently not available."), not run.
+
+--- Figure ---------------------------------------------------------------------------------------------------------
+diagrams/part4.py -> contabo-series-ci-access.drawio, 1000 x 690 (featuredImage 2000 x 1380 at export scale 2).
