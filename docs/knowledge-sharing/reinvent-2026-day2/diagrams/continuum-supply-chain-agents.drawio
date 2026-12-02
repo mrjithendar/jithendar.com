@@ -1,0 +1,151 @@
+<mxfile host="app.diagrams.net" agent="reinvent-2026-day2/build_diagrams.py" version="32.6.10" type="device">
+  <diagram id="continuum-supply-chain-agents" name="continuum-supply-chain-agents">
+    <mxGraphModel dx="1000" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="960" pageHeight="626" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="page" value="" vertex="1" parent="1" style="rounded=0;fillColor=#ffffff;strokeColor=none;locked=1;">
+          <mxGeometry x="0" y="0" width="960" height="626" as="geometry" />
+        </mxCell>
+        <mxCell id="z-sc" value="Continuum for software supply chain: check before install" style="rounded=1;arcSize=3;dashed=1;dashPattern=6 4;fillColor=#f8fafc;strokeColor=#1d4ed8;align=left;spacingRight=10;verticalAlign=top;spacingLeft=10;spacingTop=4;spacingBottom=4;fontFamily=Helvetica;fontSize=12;fontStyle=1;fontColor=#1d4ed8;whiteSpace=wrap;html=1;container=0;" parent="1" vertex="1">
+          <mxGeometry x="20" y="48" width="920" height="250" as="geometry" />
+        </mxCell>
+        <mxCell id="z-ag" value="Continuum for agents: find what is already running" style="rounded=1;arcSize=3;dashed=1;dashPattern=6 4;fillColor=none;strokeColor=#94a3b8;align=left;spacingRight=10;verticalAlign=top;spacingLeft=10;spacingTop=4;spacingBottom=4;fontFamily=Helvetica;fontSize=12;fontStyle=1;fontColor=#475569;whiteSpace=wrap;html=1;container=0;" parent="1" vertex="1">
+          <mxGeometry x="20" y="320" width="920" height="170" as="geometry" />
+        </mxCell>
+        <mxCell id="e0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;exitX=1;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0;entryY=0.2;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="dev" target="check">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;exitX=1;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="ci" target="check">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;exitX=1;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0;entryY=0.8;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="coder" target="check">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;exitX=1;exitY=0.25;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="check" target="ok">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#be123c;strokeWidth=2;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;dashed=1;dashPattern=6 4;exitX=1;exitY=0.6;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="check" target="bad">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#0f766e;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;dashed=1;dashPattern=8 4;exitX=1;exitY=0.5;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="clouds" target="inv">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#be123c;strokeWidth=2;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;dashed=1;dashPattern=6 4;exitX=1;exitY=0.3;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="inv" target="flag">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#475569;strokeWidth=1.5;endArrow=block;endFill=1;endSize=7;fontFamily=Helvetica;fontSize=11;fontColor=#0f172a;labelBackgroundColor=#ffffff;jumpStyle=gap;jumpSize=6;exitX=1;exitY=0.75;exitDx=0;exitDy=0;exitPerimeter=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;entryPerimeter=0;" parent="1" edge="1" source="inv" target="reg">
+          <mxGeometry x="0.0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="heading" value="&lt;b&gt;AWS Continuum: supply chain (preview) and agents (gated preview)&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=15;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="20" y="12" width="920" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="dev" value="&lt;b style=&quot;font-size:13px&quot;&gt;Developer workstation&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;npm install, pip install&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#f8fafc;strokeColor=#334155;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="40" y="84" width="190" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="ci" value="&lt;b style=&quot;font-size:13px&quot;&gt;Build pipeline&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;CI/CD dependency step&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#f0fdfa;strokeColor=#0f766e;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="40" y="154" width="190" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="coder" value="&lt;b style=&quot;font-size:13px&quot;&gt;AI coding agent&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;adds packages, MCP servers&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#f5f3ff;strokeColor=#6d28d9;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="40" y="224" width="190" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="check" value="&lt;b style=&quot;font-size:13px&quot;&gt;Continuum blocking&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;checks each package and&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;MCP server before install&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;behavioural detection engine&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;keeps the block list current&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#b91c1c;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="290" y="112" width="250" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="ok" value="&lt;b style=&quot;font-size:13px&quot;&gt;Allowed&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;the install continues from the registry&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#ecfdf5;strokeColor=#047857;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="600" y="84" width="320" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="bad" value="&lt;b style=&quot;font-size:13px&quot;&gt;Blocked&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;malicious package never reaches the build&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#f1f5f9;strokeColor=#64748b;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="600" y="154" width="320" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="img" value="&lt;b style=&quot;font-size:13px&quot;&gt;Runtime images (gated preview)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;Python, Node.js, Java, Go on AL2027&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;dashed=1;dashPattern=6 4;" parent="1" vertex="1">
+          <mxGeometry x="600" y="224" width="320" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="clouds" value="&lt;b style=&quot;font-size:13px&quot;&gt;AWS, Azure, Google Cloud&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;containers and serverless&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;functions that hide agents&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;no tags or code changes&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#1d4ed8;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="40" y="362" width="250" height="96" as="geometry" />
+        </mxCell>
+        <mxCell id="inv" value="&lt;b style=&quot;font-size:13px&quot;&gt;Agent inventory&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;identity, permissions,&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;models and tools, each&lt;/span&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;with supporting evidence&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#fef2f2;strokeColor=#b91c1c;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="350" y="362" width="250" height="96" as="geometry" />
+        </mxCell>
+        <mxCell id="flag" value="&lt;b style=&quot;font-size:13px&quot;&gt;Flag&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;access beyond the agent&amp;#x27;s job&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#f1f5f9;strokeColor=#64748b;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="660" y="352" width="260" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="reg" value="&lt;b style=&quot;font-size:13px&quot;&gt;AWS Agent Registry&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px;color:#334155&quot;&gt;EKS agents published; owners claim&lt;/span&gt;" style="whiteSpace=wrap;html=1;fillColor=#f0fdfa;strokeColor=#0f766e;strokeWidth=1.5;fontColor=#0f172a;fontFamily=Helvetica;fontSize=12;align=center;verticalAlign=middle;spacing=4;spacingLeft=2;rounded=1;arcSize=10;" parent="1" vertex="1">
+          <mxGeometry x="660" y="418" width="260" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="note" value="Blocking is a public preview in N. Virginia, Oregon and Frankfurt, priced per package evaluation. Amazon Inspector is credited on more than 195,000 reports in the OpenSSF Malicious Packages database, over 80% of it." style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=11;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="20" y="502" width="920" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-title" value="&lt;b&gt;Legend&lt;/b&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#0f172a;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="20" y="544" width="80" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg0" value="" style="rounded=1;arcSize=20;fillColor=#f8fafc;strokeColor=#334155;strokeWidth=1.5;" parent="1" vertex="1">
+          <mxGeometry x="90" y="546" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt0" value="Developers" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="120" y="545" width="71.2" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg1" value="" style="rounded=1;arcSize=20;fillColor=#eff6ff;strokeColor=#1d4ed8;strokeWidth=1.5;" parent="1" vertex="1">
+          <mxGeometry x="203.2" y="546" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt1" value="Clouds scanned" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="233.2" y="545" width="98.08000000000001" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg2" value="" style="rounded=1;arcSize=20;fillColor=#ecfdf5;strokeColor=#047857;strokeWidth=1.5;" parent="1" vertex="1">
+          <mxGeometry x="343.28" y="546" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt2" value="Clean dependency" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="373.28" y="545" width="111.52000000000001" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg3" value="" style="rounded=1;arcSize=20;fillColor=#f5f3ff;strokeColor=#6d28d9;strokeWidth=1.5;" parent="1" vertex="1">
+          <mxGeometry x="496.79999999999995" y="546" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt3" value="Coding agents" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="526.8" y="545" width="91.36000000000001" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg4" value="" style="rounded=1;arcSize=20;fillColor=#f0fdfa;strokeColor=#0f766e;strokeWidth=1.5;" parent="1" vertex="1">
+          <mxGeometry x="630.16" y="546" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt4" value="Pipelines and registry" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="660.16" y="545" width="151.84" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg5" value="" style="rounded=1;arcSize=20;fillColor=#f1f5f9;strokeColor=#64748b;strokeWidth=1.5;" parent="1" vertex="1">
+          <mxGeometry x="90" y="570" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt5" value="Blocked or flagged" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="120" y="569" width="124.96000000000001" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg6" value="" style="rounded=1;arcSize=20;fillColor=#fef2f2;strokeColor=#b91c1c;strokeWidth=1.5;" parent="1" vertex="1">
+          <mxGeometry x="256.96000000000004" y="570" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt6" value="AWS Continuum" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="286.96000000000004" y="569" width="91.36000000000001" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg7" value="" style="rounded=1;arcSize=20;fillColor=#ffffff;strokeColor=#94a3b8;strokeWidth=1.5;dashed=1;dashPattern=4 3;" parent="1" vertex="1">
+          <mxGeometry x="390.32000000000005" y="570" width="22" height="14" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt7" value="Gated preview" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="420.32000000000005" y="569" width="91.36000000000001" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg8" value="" style="shape=line;strokeColor=#475569;strokeWidth=1.5;" parent="1" vertex="1">
+          <mxGeometry x="523.6800000000001" y="572" width="24" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt8" value="Request and response" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="553.6800000000001" y="569" width="138.4" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg9" value="" style="shape=line;strokeColor=#be123c;strokeWidth=2;dashed=1;dashPattern=6 4;" parent="1" vertex="1">
+          <mxGeometry x="704.08" y="572" width="24" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt9" value="Message or event" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="734.08" y="569" width="111.52000000000001" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="lg10" value="" style="shape=line;strokeColor=#0f766e;strokeWidth=1.5;dashed=1;dashPattern=8 4;" parent="1" vertex="1">
+          <mxGeometry x="90" y="596" width="24" height="10" as="geometry" />
+        </mxCell>
+        <mxCell id="lgt10" value="Deploy, approve or observe" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=top;whiteSpace=wrap;fontFamily=Helvetica;fontSize=12;fontColor=#334155;spacing=0;" parent="1" vertex="1">
+          <mxGeometry x="120" y="593" width="178.72000000000003" height="18" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

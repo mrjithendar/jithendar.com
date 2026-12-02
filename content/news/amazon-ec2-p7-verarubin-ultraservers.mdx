@@ -1,0 +1,116 @@
+---
+title: "Amazon EC2 P7-VeraRubin UltraServers Are Generally Available: What Changed"
+slug: amazon-ec2-p7-verarubin-ultraservers
+description: "EC2 P7-VeraRubin UltraServers put 72 NVIDIA Rubin GPUs in one NVLink domain, with P7-Rubin 8-GPU instances alongside. Specs, Regions and how to buy."
+seoTitle: "EC2 P7-VeraRubin UltraServers and P7-Rubin Instances Explained"
+seoDescription: "Amazon EC2 P7 at re:Invent 2026: 72 NVIDIA Rubin GPUs per UltraServer, 2.3x GPU compute over P6e-GB300, EFAv5 networking, Capacity Blocks and Regions."
+author: jithendar-dharmapuri
+category: aws-cloud
+tags: [AWS, re:Invent 2026, Amazon EC2, NVIDIA, Vera Rubin, GPU, UltraServers, AI Infrastructure, LLM Training, Inference, EFA, Nitro]
+contentType: analysis
+status: review
+related:
+  - news/amazon-ec2-x9g-x9gd-graviton5
+  - news/amazon-ergo-open-weight-model-bedrock
+  - blog/deploy-roboshop-ai-amazon-eks
+sources:
+  - title: "Amazon EC2 P7-VeraRubin UltraServers and P7-Rubin instances are now generally available"
+    url: https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-ec2-p7-verarubin-rubin-available/
+    publisher: Amazon Web Services
+  - title: "NVIDIA and AWS Bring Vera Rubin to General Availability on Amazon EC2, Advancing Agentic and Physical AI"
+    url: https://blogs.nvidia.com/blog/aws-vera-rubin-general-availability-amazon-ec2-agentic-physical-ai/
+    publisher: NVIDIA
+  - title: "AWS builds for more ambitious agents"
+    url: https://aws.amazon.com/blogs/aws/aws-builds-for-more-ambitious-agents/
+    publisher: Amazon Web Services
+  - title: "AWS makes Nvidia Vera Rubin systems available to AI customers"
+    url: https://www.aiaffairs.com/corporate/aws-nvidia-vera-rubin-ec2-availability/
+    publisher: AI Affairs
+---
+
+*AWS announced general availability on 1 December 2026. This article was written on 2 December 2026 from the AWS and NVIDIA announcements. Every performance multiplier below is a vendor figure compared with the previous generation. AWS has not published prices, per-GPU memory, CPU counts or cooling details in the announcement, and I have not used these systems.*
+
+Most engineers will never launch one of these. A P7-VeraRubin UltraServer is a full rack of the newest NVIDIA accelerators sold as one unit of compute, and the customers are companies that train or serve very large models. It is still worth understanding, for two reasons. The design shows where AI infrastructure is going, and the capacity that lands here is what sits behind the model APIs the rest of us call.
+
+## What AWS announced
+
+Two products became generally available on day 2 of re:Invent 2026:
+
+- **Amazon EC2 P7-VeraRubin UltraServers**, built on NVIDIA Vera Rubin NVL72.
+- **Amazon EC2 P7-Rubin instances**, with NVIDIA Rubin GPUs.
+
+AWS says that together they offer the highest GPU performance in Amazon EC2 for AI training and inference.
+
+| | P7-VeraRubin UltraServer | P7-Rubin instance |
+| --- | --- | --- |
+| GPUs | 72 NVIDIA Rubin GPUs | 8 NVIDIA Rubin GPUs |
+| How they connect | One NVLink domain | Inside one instance |
+| GPU compute vs previous | 2.3x P6e-GB300 UltraServers | 2.6x P6-B300 instances |
+| GPU memory bandwidth vs previous | 2.4x | 2x |
+| AWS's suggested workloads | Multi-trillion-parameter mixture-of-experts models, long-context reasoning, fine-tuning large models; pretraining across many UltraServers | Reasoning and multimodal inference up to about 1 trillion parameters; reinforcement-learning-based post-training |
+| Launch Region | US East (N. Virginia) | US West (Oregon) |
+
+![Amazon EC2 P7 at three scales. Left, one P7-VeraRubin UltraServer based on NVIDIA Vera Rubin NVL72: 72 NVIDIA Rubin GPUs in one NVLink domain so the GPUs behave as one pool, with 2.3 times the GPU compute and 2.4 times the GPU memory bandwidth of P6e-GB300 UltraServers; the AWS Nitro System provides no operator access, encryption by default and live updates; EFAv5 scale-out networking gives up to 115.2 terabits per second per UltraServer. Right, an EC2 UltraCluster of many UltraServers, each with 72 GPUs, joined by an EFAv5 fabric with encrypted traffic for pretraining and serving frontier models. Bottom, the P7-Rubin instance with 8 NVIDIA Rubin GPUs, 2.6 times the GPU compute and 2 times the memory bandwidth of P6-B300, for inference up to about one trillion parameters and RL post-training. Capacity is bought through EC2 Capacity Blocks for ML. UltraServers launch in N. Virginia and instances in Oregon; both are also offered in AWS AI Factories.](/images/reinvent-2026-day2/ec2-p7-verarubin-ultraserver.svg)
+
+## What an UltraServer is
+
+A normal GPU instance has a fixed number of GPUs inside one server, usually up to eight. Training a very large model needs more than eight GPUs to act together, and that is where networking becomes the limit. GPUs in different servers talk over the data-centre network, which is much slower than the links inside one server.
+
+An UltraServer changes the unit. All 72 Rubin GPUs sit in a single NVLink domain. NVLink is NVIDIA's direct GPU-to-GPU interconnect, so the GPUs can share work and memory traffic far faster than over a normal network. In practice, software sees something much closer to one very large accelerator than to nine separate eight-GPU machines.
+
+The two multipliers AWS quotes describe different things:
+
+- **GPU compute (2.3x)** is raw calculation speed.
+- **GPU memory bandwidth (2.4x)** is how fast data moves in and out of GPU memory. For inference on large models this is often the real limit, because generating each token means reading a large share of the weights.
+
+## Scaling beyond one rack
+
+One UltraServer is enough for serving a very large model or for fine-tuning. Pretraining a frontier model needs many of them.
+
+For that, UltraServers are deployed in EC2 UltraClusters, with up to 115.2 Tbps of EFAv5 scale-out bandwidth per UltraServer. EFA (Elastic Fabric Adapter) is AWS's network interface for tightly coupled workloads, and it bypasses the operating system's normal network stack to cut latency. So there are two tiers of connection: NVLink inside the rack, EFAv5 between racks.
+
+## Security: the Nitro part
+
+Both products run on the AWS Nitro System. AWS states three properties:
+
+- Nitro is designed so that no one, including AWS operators, can access customer workloads.
+- All data, including EFA traffic between servers, is encrypted by default.
+- Nitro can apply updates while the system keeps running.
+
+For a training run that lasts weeks, the third point is worth real money. A firmware update that forces a restart can cost days of progress if checkpoints are sparse.
+
+## How you buy it
+
+You do not launch these on demand from the console. Both are available through **EC2 Capacity Blocks for ML**, where you reserve GPU capacity for a defined window ahead of time.
+
+This shapes how teams plan. Experiments have to be ready when the block starts, because idle hours in a reserved block are paid hours.
+
+Both are also offered in AWS AI Factories, which are dedicated AWS AI infrastructure deployments for customers with digital sovereignty requirements.
+
+## The wider context
+
+- AWS's blog says the company plans to deploy 2 million more NVIDIA GPUs in 2027 and 2028.
+- AWS continues to build its own accelerators alongside NVIDIA's. The same keynote introduced Trainium3SR for faster inference, and AWS expects Trainium4 UltraServers in production in the second half of 2027.
+
+AWS is running two suppliers side by side. Amazon's own Ergo model, announced the same day, runs on Trainium3 in Bedrock.
+
+## Who should care
+
+- **Model builders** training or serving models in the hundreds of billions to trillions of parameters. This is the target customer.
+- **Teams self-hosting very large open-weight models.** AWS positions P7-Rubin for inference on models up to about 1 trillion parameters. If you plan to self-host something of that size, benchmark it. Do not rely on a headline.
+- **Everyone else.** You benefit indirectly. More capacity and faster hardware behind managed services tends to show up later as lower prices and higher rate limits.
+
+For ordinary inference, fine-tuning of small and medium models, or embedding jobs, this is far more machine than you need. Smaller GPU instances or a managed API will cost much less.
+
+## What is not published
+
+Be careful with planning until these are known for your account:
+
+- Price per hour or per block.
+- Memory per GPU and per system.
+- The CPU side: core counts and system memory.
+- Capacity Block availability dates, which will likely be the real constraint.
+
+## The takeaway
+
+P7 is the newest NVIDIA generation delivered in two shapes: a rack-scale UltraServer where 72 GPUs act as one pool, and an eight-GPU instance for inference and post-training. The interesting engineering is in the connections, NVLink inside the rack and EFAv5 between racks, and in keeping all of it encrypted and updatable without downtime. Unless you train frontier models, you will meet this hardware through an API. It is still useful to know what is on the other side of that API.

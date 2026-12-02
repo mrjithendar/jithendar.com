@@ -1,0 +1,120 @@
+---
+title: "AWS Amplify Reintroduced: From Code to a Live URL in Under a Minute"
+slug: aws-amplify-gen3-web-apps-live-url
+description: "The new AWS Amplify bundles hosting, PostgreSQL, sign-in and a Data API under one monthly plan, built for AI coding agents. What changed and who it suits."
+seoTitle: "AWS Amplify Reintroduced (Gen 3): What Changed and Who It Is For"
+seoDescription: "AWS Amplify at re:Invent 2026: hosting, managed PostgreSQL, authentication and a Data API in one service, flat monthly pricing, and deploys by coding agents."
+author: jithendar-dharmapuri
+category: aws-cloud
+tags: [AWS, re:Invent 2026, AWS Amplify, Web Hosting, PostgreSQL, Next.js, SvelteKit, Astro, AI Coding Agents, Serverless, Developer Experience]
+contentType: analysis
+status: review
+related:
+  - news/amazon-bedrock-gateway-smart-routing-cost-control
+  - blog/ssg-isr-nextjs-jithendar-com
+  - blog/deploy-moks-cms-kubernetes-k3s
+sources:
+  - title: "Reintroducing AWS Amplify for web apps that go live in under a minute"
+    url: https://aws.amazon.com/about-aws/whats-new/2026/11/reintroducing-aws-amplify-for-web-apps/
+    publisher: Amazon Web Services
+  - title: "AWS once again tries to make its Amplify app platform a thing"
+    url: https://thenewstack.io/aws-amplify-coding-agents/
+    publisher: The New Stack
+  - title: "My favorite launches of AWS re:Invent 2026"
+    url: https://builder.aws.com/content/3MoX4km30yIhiTVcOq8uGzH5Qbf/my-favorite-launches-of-aws-reinvent-2026
+    publisher: AWS Builder Center
+  - title: "My portfolio README says aws s3 sync. AWS just made that obsolete."
+    url: https://dev.to/bikash9cmd/my-portfolio-readme-says-aws-s3-sync-aws-just-made-that-obsolete-4fnc
+    publisher: DEV Community
+  - title: "AWS Unveils Amplify: One Command Deploys an App in Under a Minute"
+    url: https://en.sedaily.com/business/2026/12/01/aws-unveils-amplify-one-command-deploys-an-app-in-under-a
+    publisher: Seoul Economic Daily
+---
+
+*AWS announced the rebuilt Amplify on 30 November 2026 at the re:Invent developer keynote. This article was written on 2 December 2026 from the AWS announcement and early coverage. I have not deployed an app on it yet. Details that come from early hands-on reports and not from AWS are marked.*
+
+Deploying a small web app on AWS has always been harder than it should be. You need hosting, a database, sign-in and an API, and each of those is a separate service with its own console, permissions and bill. Many developers skip the work and use a platform outside AWS that hides it.
+
+AWS Amplify was supposed to be the answer, and it has now had three tries. The version launched at re:Invent 2026, which the community is calling Gen 3, makes a simple promise: code to a live URL in under a minute.
+
+## What is in the box
+
+The new Amplify gives you four things in one service:
+
+| Part | What you get |
+| --- | --- |
+| Hosting | A live URL, scaling with traffic, and full server-side rendering for Next.js, SvelteKit, Astro and other frameworks |
+| Database | Managed PostgreSQL |
+| Authentication | Sign-in, including sign-up with a social account |
+| Data API | An API generated automatically for your data |
+
+The choice of PostgreSQL is worth noticing. Earlier Amplify generations were built around DynamoDB and GraphQL, which many developers found unfamiliar. A normal relational database with SQL is what most web frameworks and most developers expect.
+
+![The new AWS Amplify from code to a live URL. On the left, a developer using the Amplify CLI or console, and an AI coding agent such as Kiro, Claude Code, Codex or Cursor with the Agent Toolkit, start a deploy of your app, built with Next.js, SvelteKit or Astro. In the middle, one deploy handles frontend and backend together in three steps: build, where the framework is detected and server-side rendering is supported; database changes, applied before the new version; and go live, when the new version receives traffic. Rollback uses the same commands. On the right, what one Amplify plan includes: hosting with a live URL in under a minute and autoscaling; managed PostgreSQL with one database per preview environment; authentication with sign-in including social accounts; and a Data API generated from the database schema. Visitors open the live URL, and the app can reach other AWS services such as S3 and Amazon Bedrock.](/images/reinvent-2026-day2/amplify-code-to-live-url.svg)
+
+## How a deploy works
+
+Three details in the announcement show that AWS thought about what goes wrong in real projects.
+
+**Frontend and backend deploy together.** A common failure on split platforms is a new frontend calling an API that has not been updated yet. One deploy removes that gap.
+
+**Database changes are applied before the new version goes live.** The schema is ready when the new code starts to receive traffic.
+
+**Preview environments get their own database.** When you open a branch to try a feature, it does not touch production data.
+
+Your existing work is safe too. AWS says existing Amplify apps and backends continue to run and deploy as they do today, with no code changes.
+
+## Built for coding agents
+
+This is the real reason for the rebuild. More and more apps are written by AI coding agents such as Kiro, Claude Code, Codex and Cursor. An agent can write a working app in minutes, and then it hits the deployment wall just as a person does.
+
+Amplify is designed so the agent can do the whole job:
+
+- The agent deploys a frontend and gets a live URL.
+- It adds a database and sign-in later, when the app needs them, without connecting a second provider.
+- You and your agent use the same commands to deploy, read logs and roll back.
+- The Agent Toolkit for AWS gives agents skills and guardrails for setup, deployment and troubleshooting.
+
+Early hands-on reports add a few things that the announcement does not state: a full local stack that runs without an AWS account, canary deploys with one-click rollback, and a backend that sleeps when idle. Treat these as reported and confirm them in the documentation.
+
+## Pricing
+
+Earlier Amplify versions billed by usage across several underlying services, which made the monthly cost hard to predict. The new model is one monthly plan that covers hosting, database and sign-in, with no per-seat fees.
+
+The Basic plan is free to start, with up to 25 apps and 2 backends, and no credit card is needed if you sign up with a social account. Paid plan prices are on the Amplify pricing page, and I would read the limits there carefully. Every flat plan has ceilings, and that is where the real price is.
+
+## Regions
+
+Nine at launch: US East (N. Virginia and Ohio), US West (Oregon), Europe (Ireland, London and Stockholm) and Asia Pacific (Mumbai, Sydney and Tokyo). Mumbai being in the first group is good news for developers in India. Singapore is not on the launch list.
+
+## Who should use it
+
+**A good fit:**
+
+- Side projects, prototypes and internal tools.
+- Small teams with no platform engineer.
+- Apps written mostly by a coding agent, where the deploy step should not need a human.
+- Teams that want to stay on AWS for compliance or data residency and still have a simple developer experience. AWS notes low-latency connections to services such as Amazon S3 and Amazon Bedrock.
+
+**Think twice:**
+
+- You already run a platform. This site, for example, is a Next.js app on a Kubernetes cluster with its own PostgreSQL, deploy workflow and monitoring. Moving it would trade control I use for convenience I do not need.
+- You need specific PostgreSQL extensions, versions or tuning. The announcement does not list what is supported.
+- You worry about lock-in. The database is standard PostgreSQL, which helps. The generated Data API and the auth integration are Amplify-specific, so plan how you would leave.
+
+## Open questions
+
+- Which PostgreSQL version and extensions are available, and how backups and point-in-time recovery work.
+- The hard limits of each plan.
+- Whether this third version gets long-term commitment. The New Stack's headline, that AWS is once again trying to make Amplify "a thing", reflects a fair doubt after two earlier generations.
+
+## How to try it safely
+
+1. **Deploy a throwaway app first**, by hand, so you understand each step.
+2. **Then let a coding agent do the same** and compare what it did.
+3. **Open a preview branch with a schema change** and check that production data is untouched.
+4. **Practise a rollback and a database export** before you need either.
+
+## The takeaway
+
+The new Amplify is AWS admitting that the gap was never capability. It was the number of steps. One service, one plan, a normal PostgreSQL database and commands that an agent can run make AWS a reasonable place to put a small app on day one. Whether it holds up at scale, and whether AWS keeps investing in it, are questions only the next year can answer.

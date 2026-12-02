@@ -1,0 +1,113 @@
+---
+title: "Graviton5 X9g and X9gd Instances: Up to 3 TiB of Memory on Arm"
+slug: amazon-ec2-x9g-x9gd-graviton5
+description: "Amazon EC2 X9g and X9gd bring Graviton5 to memory-optimised workloads: up to 192 vCPUs, 3 TiB of DDR5 and 11.4 TB of NVMe. Sizes, use cases and caveats."
+seoTitle: "Amazon EC2 X9g and X9gd (Graviton5): Specs and Use Cases"
+seoDescription: "EC2 X9g and X9gd from re:Invent 2026: Graviton5, 1:16 vCPU to memory, up to 3 TiB DDR5, local NVMe on X9gd and the X9gdz preview. Which one to choose."
+author: jithendar-dharmapuri
+category: aws-cloud
+tags: [AWS, re:Invent 2026, Amazon EC2, Graviton5, Arm, X9g, X9gd, Memory Optimized, In-Memory Databases, Vector Databases, Valkey, Nitro]
+contentType: analysis
+status: review
+related:
+  - news/amazon-ec2-p7-verarubin-ultraservers
+  - blog/valkey-redis-sentinel-minikube-terraform
+  - blog/aws-vpc-explained-guided-tour
+sources:
+  - title: "Amazon EC2 X9g Instances"
+    url: https://aws.amazon.com/ec2/instance-types/x9g/
+    publisher: Amazon Web Services
+  - title: "Introducing High-Frequency Graviton5-based Amazon EC2 X9gdz instances"
+    url: https://aws.amazon.com/about-aws/whats-new/2026/12/high-frequency-graviton5-ec2-x9gdz/
+    publisher: Amazon Web Services
+  - title: "Five EC2 Launches on 1 December: X9g, I9g GA, and X9gdz, C9gn, Mac in Preview"
+    url: https://dev.to/damogallagher/five-ec2-launches-on-1-december-x9g-i9g-ga-and-x9gdz-c9gn-mac-in-preview-528d
+    publisher: DEV Community
+  - title: "AWS expands Arm-based Graviton5 portfolio with new high-frequency variant"
+    url: https://newsroom.arm.com/news/aws-expands-arm-based-graviton5-with-new-instances
+    publisher: Arm Newsroom
+  - title: "AWS Graviton"
+    url: https://en.wikipedia.org/wiki/AWS_Graviton
+    publisher: Wikipedia
+---
+
+*AWS announced X9g and X9gd on 1 December 2026. This article was written on 2 December 2026 from the AWS product page, the X9gdz announcement and early write-ups. Performance figures are AWS's comparisons with the previous generation. I have not benchmarked these instances.*
+
+Some workloads are limited by memory, not by CPU. An in-memory database, a large cache or a vector index wants everything in RAM, and the question is how many gigabytes you can get per dollar and how fast the processor can reach them.
+
+Amazon EC2's X family is built for that. On day 2 of re:Invent 2026, AWS made the Graviton5 generation of it generally available as **X9g** and **X9gd**, and previewed a third variant, **X9gdz**.
+
+## Where Graviton5 fits
+
+Graviton is AWS's own Arm-based processor line. Graviton5 was first shown in December 2025 with the general-purpose M9g instances, which became generally available in June 2026. The X9g launch brings the same chip to memory-optimised shapes. In total AWS added six Graviton5 instance types this week, covering memory, storage and network-heavy work.
+
+## What X9g and X9gd offer
+
+Compared with the Graviton4-based X8g, AWS states:
+
+- up to 25% better compute performance,
+- an L3 cache five times larger,
+- DDR5 memory at 8800 MT/s, which AWS calls the fastest memory in the cloud,
+- up to 2x the network bandwidth and 1.8x the EBS bandwidth.
+
+Every size has a 1:16 ratio of vCPU to memory, so each vCPU comes with 16 GiB.
+
+![The Graviton5 memory-optimised family. At the top, AWS Graviton5 with Arm Neoverse V3 cores: up to 25 percent more compute than Graviton4 X8g, a 5 times larger L3 cache, DDR5 at 8800 MT/s, always-on memory encryption and the Nitro Isolation Engine with formally verified isolation. Below it, three instance types. X9g, generally available, has EBS-only storage, 1 to 192 vCPUs at a 1 to 16 ratio, 16 GiB to 3 TiB of memory, up to 100 Gbps network and up to 72 Gbps EBS. X9gd, generally available, has the same sizes plus local NVMe SSD from 59 GB up to three 3,800 GB drives, 11.4 TB, on the largest sizes and metal. X9gdz, in preview, uses a high-frequency Graviton5 with up to 96 vCPUs, 1.5 TiB of memory and 11.4 TB of local NVMe for single-thread speed in EDA, databases and simulation. Typical workloads: in-memory databases such as Redis or Valkey and SAP HANA, vector databases with big indexes kept in RAM for RAG retrieval, relational databases with large buffer pools and real-time analytics, and EDA and simulation.](/images/reinvent-2026-day2/ec2-x9g-graviton5-family.svg)
+
+### Sizes
+
+A selection from the product page (X9gd adds the storage column to the same shapes):
+
+| Size | vCPU | Memory | X9gd local NVMe | Network | EBS |
+| --- | --- | --- | --- | --- | --- |
+| large | 2 | 32 GiB | 1 x 118 GB | Up to 15 Gbps | Up to 12 Gbps |
+| 2xlarge | 8 | 128 GiB | 1 x 474 GB | Up to 17 Gbps | Up to 12 Gbps |
+| 12xlarge | 48 | 768 GiB | 3 x 950 GB | 25 Gbps | 18 Gbps |
+| 24xlarge | 96 | 1,536 GiB | 3 x 1,900 GB | 50 Gbps | 36 Gbps |
+| 48xlarge | 192 | 3,072 GiB | 3 x 3,800 GB | 100 Gbps | 72 Gbps |
+
+The family starts at medium (1 vCPU, 16 GiB) and includes a bare-metal size with the same resources as 48xlarge.
+
+## X9g, X9gd or X9gdz?
+
+**X9g** uses EBS only. Choose it when the data lives in memory and on network storage, and the instance can be replaced without losing anything local. Most caches and managed-style databases fit here.
+
+**X9gd** adds local NVMe SSD, up to 11.4 TB. Choose it when the workload needs very fast scratch space next to the memory: a database that spills sorts to disk, a vector database that keeps part of its index on SSD, or an analytics engine with large temporary files. Remember that instance store is ephemeral. The data is gone if the instance stops or the hardware fails, so anything on it must be replicated or rebuildable.
+
+**X9gdz** is in preview. It uses a high-frequency variant of Graviton5 and offers up to 96 vCPUs, 1.5 TiB of memory and 11.4 TB of local NVMe. AWS describes it as its fastest instance for electronic design automation (EDA) and the highest-frequency Graviton instance. It is for work where the speed of one thread matters more than the number of cores, such as EDA tools, some relational databases and simulation.
+
+## Why the cache and memory speed matter
+
+The 25% compute number gets the attention, but for memory-heavy software the other two changes may matter more.
+
+A database lookup or a vector search touches memory in an unpredictable pattern. The CPU spends much of its time waiting for data to arrive from RAM. A larger L3 cache means more of the hot data, such as index pages and frequently read keys, stays close to the core. Faster DDR5 shortens the wait when the data is not in cache. Neither shows up in a simple CPU benchmark, and both show up in query latency.
+
+## Security features
+
+- **Always-on memory encryption.**
+- **Nitro Isolation Engine**, new with Graviton5. AWS says it uses formal verification to show that customer workloads are isolated from each other and from AWS operators.
+
+## Workloads that fit
+
+- **In-memory databases and caches**: Redis or Valkey, Memcached, SAP HANA.
+- **Vector databases**: large indexes for retrieval-augmented generation are memory-hungry, and recall and latency both suffer when the index does not fit in RAM.
+- **Relational databases** with large buffer pools.
+- **Real-time analytics.**
+- **EDA.** A customer quote on the product page reports compute time down by up to 33% across several simulation tools.
+
+## Moving to Graviton: the practical part
+
+If you are on x86 today, the instance is the easy part. The software is the work.
+
+1. **Container images must be arm64.** Build multi-architecture images so the same tag runs on both.
+2. **Check native dependencies.** Most popular databases and language runtimes have supported Arm for years. Proprietary agents, older drivers and some compiled extensions may not.
+3. **On Kubernetes**, add a Graviton node group and use node selectors or affinity to move one workload at a time.
+4. **Compare cost per unit of work**, such as dollars per million queries at your latency target, not the hourly price.
+
+## Availability
+
+X9g and X9gd are generally available in US East (N. Virginia) and US West (Oregon), according to early write-ups, with Savings Plans, On-Demand and Spot purchasing. X9gdz is a preview with a sign-up on the product page. The product page itself does not list Regions, so confirm in the console before you plan a migration.
+
+## The takeaway
+
+X9g and X9gd are a routine generation step with useful numbers: more compute, a much larger cache, faster memory and up to 3 TiB of RAM on Arm. If you run memory-bound databases or large vector indexes and your stack already works on arm64, they deserve a benchmark. If you are still on x86, this is one more reason to get your images building for both architectures.

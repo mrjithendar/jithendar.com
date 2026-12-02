@@ -1,0 +1,108 @@
+---
+title: "CloudWatch Omni Adds Agent Experiments and SLOs: A Release Gate for AI Agents"
+slug: cloudwatch-omni-agent-experiments-slos
+description: "CloudWatch Omni now has agent experiments, agent cost and SLOs. How to gate an agent release in CI and trigger investigations on burn rate, with a diagram."
+seoTitle: "CloudWatch Omni: Agent Experiments, Agent Cost and SLOs"
+seoDescription: "Amazon CloudWatch Omni (re:Invent 2026) adds agent experiments as a CI gate, agent cost visibility in preview and SLOs with burn-rate alerts. An SRE's view."
+author: jithendar-dharmapuri
+category: devops-sre
+tags: [AWS, re:Invent 2026, Amazon CloudWatch, CloudWatch Omni, AI Agents, Observability, SLO, Evals, CI/CD, SRE, OpenTelemetry]
+contentType: analysis
+status: review
+related:
+  - news/amazon-bedrock-gateway-smart-routing-cost-control
+  - news/aws-greenlight-agent-guardrails-automated-reasoning
+  - blog/rag-evaluation-ask-the-blog-jithendar-com
+sources:
+  - title: "Amazon CloudWatch Omni now includes agent experiments, agent cost, and SLOs"
+    url: https://aws.amazon.com/about-aws/whats-new/2026/12/cloudwatch-omni-agent-observability-v2/
+    publisher: Amazon Web Services
+  - title: "AWS builds for more ambitious agents"
+    url: https://aws.amazon.com/blogs/aws/aws-builds-for-more-ambitious-agents/
+    publisher: Amazon Web Services
+  - title: "CloudWatch Omni Agent Experiments, Agent Cost and SLOs: A CI Gate for Your Agents"
+    url: https://dev.to/damogallagher/cloudwatch-omni-agent-experiments-agent-cost-and-slos-a-ci-gate-for-your-agents-507e
+    publisher: DEV Community
+  - title: "AWS ships CloudWatch Omni to observe and evaluate AI agents"
+    url: https://ettayeb.fr/en/cloud/aws-cloudwatch-omni-agent-observability-2026/
+    publisher: ETTAYEB
+  - title: "New resource: aws_cloudwatchomni_experiment (issue 51431)"
+    url: https://github.com/hashicorp/terraform-provider-aws/issues/51431
+    publisher: GitHub
+---
+
+*AWS announced these additions on 1 December 2026. This article was written on 2 December 2026 from the AWS announcement and early write-ups. I have not run the new features. The SRE arithmetic in the SLO section is standard practice and is mine, not AWS's.*
+
+When you change application code, a test suite tells you whether you broke something. When you change an agent's prompt, model or tools, most teams have nothing equivalent. They try a few questions by hand, it looks fine, and they ship. A week later someone notices the agent has stopped using one of its tools.
+
+Amazon CloudWatch Omni, the observability experience for applications and AI agents that AWS launched in September 2026, received three additions on day 2 of re:Invent that target this gap: **agent experiments**, **agent cost** (in preview) and **Service Level Objectives**.
+
+## The three additions at a glance
+
+| Feature | Status | What it gives you |
+| --- | --- | --- |
+| Agent experiments | Available | A pass or fail verdict for a new agent version before release |
+| Agent cost | Preview | Estimated spend by agent, model, session or a custom attribute |
+| SLOs | Available | Availability and latency goals, error budgets and burn rates |
+
+AWS says the features are available in every Region where CloudWatch Omni is. One write-up counts 12 Regions.
+
+![The CloudWatch Omni agent release loop. Before release, in CI: a new agent version, meaning a prompt, model or tool change in a pull request, goes to an experiment run that uses your dataset of test cases and your evaluators to score each one, started by one command in the pipeline against Amazon Bedrock AgentCore Runtime or any HTTPS endpoint. The verdict is pass or fail, and it fails on a regression. A release happens only when the verdict is pass. After release, in CloudWatch Omni: the agent in production sends traces and metrics through OpenTelemetry from any cloud or runtime. Agent cost, in preview, shows spend per agent, model, session or tag and alerts at a spend threshold. Service Level Objectives track availability and latency goals, error budget and burn rate. Either can raise an alert when the burn rate is too high or the budget is nearly spent, which starts an investigation automatically with AWS DevOps Agent or a partner agent. Failures become new test cases for the next experiment.](/images/reinvent-2026-day2/cloudwatch-omni-agent-release-loop.svg)
+
+## Agent experiments: tests for agents
+
+An experiment has three parts:
+
+1. **A dataset.** Your own test cases: inputs, and what a good result looks like.
+2. **Evaluators.** Your own scoring logic for each case.
+3. **A verdict.** Pass or fail for the whole run.
+
+You test a new agent version against the dataset, each case is scored, and the run gets a verdict before release. AWS adds one rule I find especially useful: a run can fail if a case that passed on the last passing run now fails. That is a regression check. It catches "the average score went up but we broke the refund flow".
+
+The integration point is the pipeline. AWS says you add one command to CI to gate agents hosted on Amazon Bedrock AgentCore Runtime or on any HTTPS endpoint. The second option matters: an agent on Kubernetes, on another cloud or on a laptop tunnel can be gated the same way, as long as it answers over HTTPS.
+
+The hard part is not the tool. It is the dataset. A practical way to start:
+
+- Take 20 to 30 real conversations from production traces, with anything sensitive removed.
+- Include the failures you already know about.
+- Write the expected outcome for each as a check a machine can make: the right tool was called, the answer contains the order number, no refund above the limit.
+
+Every production incident then adds one more case. After a few months the dataset is a record of everything that has gone wrong.
+
+## Agent cost: who spent what
+
+Agent cost estimates the cost of your agents' model calls and evaluations. You can break it down by agent, model or session, or by a custom attribute that you record on each model call. AWS gives a release version as an example of such an attribute.
+
+That last option is what makes it useful for engineering. If every call carries the release version, you can answer "did version 42 make the agent more expensive per session?" on the day you ship it.
+
+Two limits to know. It is a preview. And it covers Amazon Bedrock models, wherever the agent itself runs. Calls to models outside Bedrock are not part of this view. You can set an alert for when an agent's estimated cost reaches a threshold.
+
+## SLOs and automatic investigations
+
+SLOs in Omni let you define availability and latency goals for services and operations, and then track attainment, error budget and burn rate over time.
+
+If these terms are new, a short example helps. Suppose the goal is 99.9% of agent requests succeeding over 30 days.
+
+- The **error budget** is the 0.1% you are allowed to fail. Over 30 days that is about 43 minutes of full outage.
+- The **burn rate** is how fast you are using that budget. A burn rate of 1 uses exactly the whole budget in 30 days. A burn rate of 14.4 uses 2% of the monthly budget in one hour, which is a common threshold for paging someone.
+
+The new part is what happens when an alert fires. Omni alerts, including burn-rate and error-budget alerts, can trigger an investigation with AWS DevOps Agent or with a partner agent such as ResolveAI. So the first look at traces and recent changes starts before a person opens a laptop.
+
+Remember that an agent can be fast, return HTTP 200 and still be wrong. Availability and latency SLOs do not measure whether it did the job. That is what experiments and evaluators are for.
+
+## Limits and open questions
+
+- **Pricing is not in the announcement.** Experiments call models, and evaluators often call models too, so a large dataset on every pull request has a real cost.
+- **Agent cost is an estimate** and covers Bedrock models only.
+- **Evaluators are yours to write.** A weak evaluator gives a confident wrong verdict.
+- **Infrastructure as code is catching up.** A request for a Terraform resource for Omni experiments was opened on 30 November and needs a newer SDK than the provider has.
+
+## What to do now
+
+1. **Build a 20-case dataset** this week, whatever tool you use.
+2. **Add a version attribute** to every model call.
+3. **Define one SLO** for your most important agent, and write down who is paged at which burn rate.
+
+## The takeaway
+
+These additions bring ordinary engineering discipline to agents: test before release, watch cost per version, and manage reliability with an error budget. None of that is new to SRE. What is new is having it in one place for agents, with a gate that can say no to a release.

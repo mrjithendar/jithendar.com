@@ -1,0 +1,106 @@
+---
+title: "AWS Greenlight Explained: Rules an AI Agent Cannot Talk Its Way Around"
+slug: aws-greenlight-agent-guardrails-automated-reasoning
+description: "AWS Greenlight (preview) turns written policy into formal rules and checks every agent action outside the model. How it works, with a diagram and limits."
+seoTitle: "AWS Greenlight: Automated Reasoning Rules for AI Agents"
+seoDescription: "AWS Greenlight from re:Invent 2026 enforces business rules on AI agents with automated reasoning, outside the agent. How it works, how it differs from IAM."
+author: jithendar-dharmapuri
+category: ai-agents
+tags: [AWS, re:Invent 2026, AWS Greenlight, AI Agents, Automated Reasoning, Agent Governance, Amazon Bedrock AgentCore, IAM, Guardrails]
+contentType: analysis
+status: review
+related:
+  - news/aws-iam-agent-workload-identity-spiffe
+  - news/cloudwatch-omni-agent-experiments-slos
+  - news/aws-continuum-software-supply-chain-agents
+sources:
+  - title: "AWS builds for more ambitious agents"
+    url: https://aws.amazon.com/blogs/aws/aws-builds-for-more-ambitious-agents/
+    publisher: Amazon Web Services
+  - title: "AWS re:Invent 2026 Day 2: The CEO Keynote and New Services, Read for Business"
+    url: https://dev.to/aws-builders/aws-reinvent-2026-day-2-the-ceo-keynote-and-new-services-read-for-business-1bnb
+    publisher: DEV Community
+  - title: "AWS Greenlight keeps AI agents within the rules with mathematical proof"
+    url: https://itdaily.com/news/security/aws-greenlight-ai-agents-rules/
+    publisher: ITdaily
+  - title: "AWS re:Invent 2026: Key announcements from Matt Garman's keynote"
+    url: https://tbreak.com/aws-reinvent-2026-keynote-announcements-matt-garman/
+    publisher: tbreak
+---
+
+*AWS announced Greenlight in preview on 1 December 2026. This article was written on 2 December 2026 from AWS's announcement and early coverage. I have not used the preview, and AWS has not yet published pricing, Regions or a date for general availability.*
+
+Most teams control an AI agent with a prompt. The system prompt says "never refund more than 500 dollars" and everyone hopes the model listens. That works until a long conversation, a strange input or a confident wrong step leads the model past the line. A prompt is a request. It is not a control.
+
+AWS Greenlight, announced on day 2 of re:Invent 2026, moves the rule out of the prompt and into a separate service that checks every action.
+
+## What Greenlight is
+
+Greenlight is an automated reasoning service. Automated reasoning is the branch of computer science that proves statements about a system with logic, not with statistics. AWS has used it for more than ten years in features such as IAM Access Analyzer and S3 Block Public Access.
+
+Greenlight applies the same idea to agents. In AWS's description it does three things:
+
+1. It converts policies and procedures written in plain language into deterministic rules.
+2. It analyses those rules for gaps and conflicts, including combinations of access that could allow an action nobody intended.
+3. After a person approves the rules, it enforces them outside the agent, so each action is checked even when the agent's own reasoning is wrong.
+
+The word that matters is *outside*. The agent cannot read the rules, edit them or argue with them.
+
+## How it works
+
+![AWS Greenlight in two stages. Stage one, define: policies, procedures and past agent action records, for example refund limits and approvals, are translated by Greenlight from plain language into deterministic formal rules; automated reasoning then finds gaps, conflicts and risky access combinations; a person approves, and nothing is enforced before that step. Stage two, enforce: an AI agent with its own identity from AWS IAM for agents sends a proposed action to the Greenlight check, which runs outside the agent, cannot be read or edited by the agent, and gives a deterministic verdict, the same answer for the same input. If the action is within the rules it runs against the business system, such as a refund API or booking system. If it breaks a rule it is blocked and logged with the blocking rule. New action records flow back to suggest rule updates.](/images/reinvent-2026-day2/greenlight-enforcement.svg)
+
+### Stage 1: define
+
+You give Greenlight your written procedures. Coverage of the launch says it can also draft rules from records of how agents behaved in the past. Greenlight turns this into formal rules and reports problems: two rules that contradict each other, a case no rule covers, or a set of permissions that together allow something risky.
+
+Nothing is enforced until a person approves. That step is important. A translation from English to logic can be wrong, and the approval is where a human checks that the formal rule means what the policy meant.
+
+### Stage 2: enforce
+
+At run time the agent proposes an action, for example "refund 320 dollars to order 8841". Greenlight evaluates the action against the approved rules and returns a verdict. The same input always gives the same verdict, which is what "deterministic" means here.
+
+AWS's own example is a customer-service agent that may issue refunds only up to an approved limit and only after the required checks. If the model skips a check, the refund does not go through.
+
+### The loop
+
+AWS says customers can feed new action records back in and approve rule updates that the system proposes. Rules are expected to change as the business learns.
+
+## Greenlight, IAM and guardrails are three different layers
+
+These are easy to mix up, so here is how I separate them.
+
+| Layer | Question it answers | Example |
+| --- | --- | --- |
+| IAM (with agent identity) | May this identity call this API at all? | The refund agent may call the payments API |
+| Content guardrails | Is this text acceptable to send or receive? | Block personal data in a reply |
+| Greenlight | Is this specific action allowed by business policy right now? | Refund only up to the limit, only after an identity check |
+
+IAM alone cannot express "up to 500 dollars after two checks". A content filter looks at words, not at business state. Greenlight sits between the agent and the action and reasons about the action itself. AWS says it works with the new IAM for agents, which gives each agent its own identity, so a rule can apply to one agent and not to another.
+
+## Why this matters for agent autonomy
+
+Today many teams put a human approval in front of every risky action. That does not scale: an agent that takes hundreds of steps cannot wait for a person at each one. AWS's argument is that hard rules let you remove some of those approvals safely. The agent acts alone inside the boundary, and a person is needed only when the boundary itself has to change.
+
+Early named users show the kind of work this targets. Delta Air Lines is checking that travel agents follow airline policy, and LoanLogics is checking mortgage actions against policy with a record an auditor can read.
+
+## Limits and open questions
+
+- **It is a preview.** AWS has not announced pricing, Regions or a general availability date.
+- **Rules are only as good as the policy.** If the written procedure is vague, the formal rule will be wrong or incomplete. Greenlight can find conflicts, but it cannot know what you meant.
+- **Not everything is a rule.** "Be polite" or "give good advice" cannot be proved. Greenlight covers actions with clear conditions. Quality still needs evaluation and monitoring.
+- **Integration surface.** The announcement does not say exactly where the check sits for agents that run outside Amazon Bedrock AgentCore. Find that out before you design around it.
+- **Multi-agent systems.** Support is listed as planned, along with deeper integration with AWS Context.
+
+## What to do now
+
+You do not need the preview to prepare.
+
+1. **List the actions your agents can take** that move money, change data or contact customers.
+2. **Write the rule for each one as a condition**, not as a wish: who, what, how much, after which checks.
+3. **Find the rules that live only in a prompt today.** Those are your highest risk.
+4. **Keep action logs.** Greenlight can learn from them, and you need them for audit anyway.
+
+## The takeaway
+
+Greenlight is AWS's attempt to give agents what IAM gave APIs: a boundary enforced by the platform, not by good behaviour. If it works as described, the useful change is not a smarter agent. It is an agent you can leave alone for well-defined work because the rules hold even when the model is wrong.
