@@ -1,0 +1,52 @@
+# Crew Postmortem crew: made in the admin (a spec). The SEO agent checks it before every save and every run.
+key: postmortem
+label: Postmortem crew
+description: "Turns the author's incident notes into a blameless, first-person postmortem article: what broke, how it was found, why it happened, how it was fixed and what changed."
+objective: "Publish incident write-ups other engineers can learn from, built only on what the author saw, ran and measured."
+categories:
+  - content
+tags: []
+enabled: true
+definition: spec
+agents:
+  - investigator
+  - writer
+  - reviewer
+tasks:
+  - analyse
+  - write
+  - review
+inputs:
+  - name: topic
+    label: What broke
+    description: "One line: what broke and where, e.g. home page 520s behind Cloudflare after pod restarts."
+    required: true
+  - name: impact
+    label: Impact
+    description: "Who or what was affected, for how long, with numbers."
+    required: false
+  - name: timeline
+    label: Timeline
+    description: "Timestamped notes in order, with the time zone."
+    required: true
+  - name: cause
+    label: Root cause
+    description: The root cause and the evidence for it.
+    required: true
+  - name: fix
+    label: Fix
+    description: "What fixed it: commands, configuration, pull requests."
+    required: true
+  - name: followups
+    label: Follow-ups
+    description: "What changed afterwards so it does not happen again, and what is still open."
+    required: false
+  - name: evidence
+    label: Evidence
+    description: "Log lines, metrics, alerts or command output, pasted as they were."
+    required: false
+output:
+  format: text
+  required_keys: []
+  description: The finished postmortem body in MDX.
+model: null

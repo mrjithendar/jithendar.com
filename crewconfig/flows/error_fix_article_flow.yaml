@@ -1,0 +1,67 @@
+# Flow Error fix article: steps run by the SEO agent's flow engine (custom_flow). The agent checks the steps before every save and every run.
+key: error_fix_article_flow
+label: Error fix article
+description: "The Error fix crew turns an error message and your notes into a troubleshooting article (diagnosis, one fix per cause, prevention), the Article packaging crew titles and describes it, and the draft waits in the review queue. The last step lists what to confirm before publishing."
+categories:
+  - content
+  - seo
+tags: []
+enabled: true
+disabled_reason: null
+definition: spec
+flow_name: custom_flow
+start: manual
+crews:
+  - article_packaging
+  - error_fix
+spec:
+  inputs:
+    - error
+    - context
+    - notes
+  steps:
+    - kind: crew
+      label: Write and review
+      crew: error_fix
+      inputs:
+        error: "{input.error}"
+        context: "{input.context}"
+        notes: "{input.notes}"
+      save_as: article
+    - kind: crew
+      label: Title
+      crew: article_packaging
+      inputs:
+        article: "{steps.article}"
+        part: title
+        topic: "{input.error}"
+      save_as: title
+    - kind: crew
+      label: Meta description
+      crew: article_packaging
+      inputs:
+        article: "{steps.article}"
+        part: description
+        topic: "{input.error}"
+      save_as: description
+    - kind: draft
+      id: draft
+      label: Draft for review
+      title: "{steps.title}"
+      description: "{steps.description}"
+      body: "{steps.article}"
+      collection: blog
+    - kind: crew
+      label: Pre-publish checklist
+      crew: article_packaging
+      inputs:
+        article: "{steps.article}"
+        part: checklist
+        notes: |-
+          {input.error}
+
+          {input.context}
+
+          {input.notes}
+      save_as: checklist
+      on_failure: continue

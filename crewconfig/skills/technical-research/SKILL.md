@@ -3,6 +3,9 @@ name: technical-research
 description: "How to research a technical article: which sources to trust, what to record, and how to report gaps."
 agents:
   - editorial.researcher
+  - upgrade_guide.researcher
+  - error_fix.diagnostician
+  - freshness.verifier
 tags: []
 enabled: true
 builtin: true

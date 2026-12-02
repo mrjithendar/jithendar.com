@@ -1,9 +1,13 @@
 ---
 name: technical-fact-check
-description: Checklist for reviewing commands, versions, config and code in technical writing against the sources.
+description: "Checklist for reviewing commands, versions, config and code in technical writing against the sources."
 agents:
   - editorial.reviewer
   - optimization.reviewer
+  - postmortem.reviewer
+  - upgrade_guide.reviewer
+  - error_fix.reviewer
+  - freshness.verifier
 tags: []
 enabled: true
 builtin: true
