@@ -7,14 +7,22 @@
   scripts/crewconfig.py manifest
 
 crewconfig/ is the site's CrewAI configuration as files (moks-cms docs/seo/CREWCONFIG.md): every crew with its agents
-and tasks, flow, skill, schedule, content source and category, and, read-only, the tools, prompt guardrails and model
-providers. The CMS writes it (AI & SEO → Configuration → Write to Git, or `pull` here) and imports it (a deployment,
-the crewconfig workflow, or `push` here).
+and tasks, flow, skill, schedule, content source and category, and, read-only, the tools and prompt guardrails. The CMS
+writes it (AI & SEO → Configuration → Write to Git, or `pull` here) and imports it (a deployment, the crewconfig
+workflow, or `push` here).
+
+Layouts (the manifest's `format`; without a manifest, format 2 when a path only format 2 has is present):
+  3 (moks-cms D-120)  crews/<key>.yaml (the crew with its agents and tasks inline), flows/<key>.yaml (flows defined
+                      here), builtin-flows.yaml, skills/<name>.md, categories.yaml, schedules.yaml, sources.yaml,
+                      reference.yaml (read-only), schemas/, a manifest without file checksums.
+  2 (D-101)           a folder per collection, agents/<crew>/<agent>.md, tasks/<crew>/<task>.md,
+                      skills/<name>/SKILL.md, code flows in flows/, a manifest with a checksum per file.
+Both are checked; in a format 3 folder a format 2 file is an error naming where its content goes.
 
 check     Every file against its JSON Schema (crewconfig/schemas/, written by the CMS from the schemas its importer
           uses), the bundle's own structure (a crew lists exactly the agents and tasks that have files; a task's agent
           is one of its crew's; a task's context names earlier tasks; what flows and schedules name is in the bundle),
-          the manifest (format; stale checksums are warnings: a file was edited by hand), and no secrets. YAML is read
+          the manifest (format; in format 2, stale checksums are warnings: a file was edited by hand), and no secrets. YAML is read
           as data, as the CMS reads it: no tags, no aliases beyond a few, duplicate keys refused, only true/false are
           booleans and dates stay text. No network. Exit 1 on any error.
 push      Restore crewconfig/ on the site: wait until GET /api/v1/crewai/config/status says the database answers, every
@@ -26,8 +34,8 @@ push      Restore crewconfig/ on the site: wait until GET /api/v1/crewai/config/
           cannot start (no key, the site has no such API).
 pull      Write the site's configuration (GET /api/v1/crewai/config) to crewconfig/, removing files of items that no
           longer exist. Refused when the site's export is incomplete (its SEO agent did not answer), unless --force.
-manifest  Rewrite manifest.json's list of files and their SHA-256 after a hand edit (the CMS rewrites the rest of it on
-          its next write).
+manifest  After a hand edit: format 2, rewrite manifest.json's list of files and their SHA-256; format 3 (no file list),
+          rewrite only its `counts` from the files. The CMS rewrites the rest of it on its next write.
 
 The key is an admin's API key (Admin → API keys) with the scopes crewai:read and crewai:import (crewai:read is enough
 for pull). Python 3.10+, PyYAML and jsonschema.
@@ -50,11 +58,12 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DIR = ROOT / "crewconfig"
-FORMAT = 2
+FORMAT = 3
 KIND = "moks-crewai-bundle"
 MAX_FILE = 256 * 1024
 MAX_TOTAL = 8 * 1024 * 1024
 
+# Format 2: a folder per collection, a file per crew, flow, agent, task and skill.
 COLLECTIONS = {
     "categories/categories.yaml": ("categories", "categories.schema.json"),
     "schedules/schedules.yaml": ("schedules", "schedules.schema.json"),
@@ -72,6 +81,18 @@ PATTERNS = [
     ("tasks", re.compile(rf"^tasks/({KEY})/({KEY})\.md$"), ("crew", "key"), "task.schema.json", "instructions"),
     ("skills", re.compile(rf"^skills/({SLUG})/SKILL\.md$"), ("name",), "skill.schema.json", "instructions"),
 ]
+# Format 3: collections at the root, a crew file holds its agents and tasks, code flows in builtin-flows.yaml.
+COLLECTIONS_V3 = {
+    "categories.yaml": ("categories", "categories.schema.json"),
+    "schedules.yaml": ("schedules", "schedules.schema.json"),
+    "sources.yaml": ("sources", "sources.schema.json"),
+}
+BUILTIN_FLOWS = "builtin-flows.yaml"
+REFERENCE = "reference.yaml"
+CREW_FILE = re.compile(rf"^crews/({KEY})\.yaml$")
+FLOW_FILE = re.compile(rf"^flows/({KEY})\.yaml$")
+SKILL_FILE = re.compile(rf"^skills/({SLUG})\.md$")
+KINDS = ("categories", "crews", "agents", "tasks", "flows", "skills", "schedules", "sources", "tools", "guardrails", "providers")
 SAFE_PATH = re.compile(r"^(?!.*\.\.)(?!/)[A-Za-z0-9_./-]{1,300}$")
 FRONT = re.compile(r"^﻿?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$")
 SECRETS = [
@@ -145,8 +166,41 @@ def _validator(schemas: dict[str, Any], name: str) -> Any:
     return cls(schema, format_checker=cls.FORMAT_CHECKER)
 
 
+def v2_only(path: str) -> bool:
+    """A path only the format 2 layout has (crews/ and flows/ files exist in both)."""
+    return path in COLLECTIONS or any(rx.match(path) for kind, rx, *_ in PATTERNS if kind not in ("crews", "flows"))
+
+
+def bundle_format(files: dict[str, str]) -> int:
+    """The folder's layout: its manifest's format, or, without one, 2 when a path only format 2 has is present."""
+    try:
+        f = json.loads(files["manifest.json"]).get("format")
+        if isinstance(f, int):
+            return 3 if f >= 3 else 2
+    except (KeyError, ValueError, AttributeError):
+        pass
+    return 2 if any(v2_only(p) for p in files) else 3
+
+
+def new_place(path: str) -> str | None:
+    """Where a format 2 file's content goes in format 3 (None: not a format 2 path)."""
+    if path in COLLECTIONS:
+        kind = COLLECTIONS[path][0]
+        return REFERENCE if kind in ("tools", "guardrails", "providers") else f"{kind}.yaml"
+    for kind, rx, *_ in PATTERNS:
+        m = rx.match(path)
+        if m and kind == "agents":
+            return f"crews/{m.group(1)}.yaml (its agents list)"
+        if m and kind == "tasks":
+            return f"crews/{m.group(1)}.yaml (its tasks list)"
+        if m and kind == "skills":
+            return f"skills/{m.group(1)}.md"
+    return None
+
+
 def parse(files: dict[str, str], rep: Report) -> dict[str, list[dict[str, Any]]]:
-    """Files → items per kind (as the CMS's fromFiles), each checked against its schema."""
+    """Files → items per kind (as the CMS's fromFiles), each checked against its schema. Each item keeps the file it came
+    from under `_path` (for the structure check's messages)."""
     schemas: dict[str, Any] = {}
     for p, t in files.items():
         if re.fullmatch(r"schemas/[a-z-]+\.schema\.json", p):
@@ -156,9 +210,10 @@ def parse(files: dict[str, str], rep: Report) -> dict[str, list[dict[str, Any]]]
                 rep.error(p, f"not JSON: {e}")
     if not schemas:
         rep.error("schemas/", "no schemas: the CMS writes them with every export")
-    items: dict[str, list[dict[str, Any]]] = {k: [] for k in ("categories", "crews", "agents", "tasks", "flows", "skills", "schedules", "sources", "tools", "guardrails", "providers")}
+    items: dict[str, list[dict[str, Any]]] = {k: [] for k in KINDS}
     seen: dict[str, str] = {}
     total = 0
+    fmt = bundle_format(files)
 
     def check(path: str, name: str, value: Any, prefix: str = "") -> bool:
         v = _validator(schemas, name)
@@ -176,7 +231,107 @@ def parse(files: dict[str, str], rep: Report) -> dict[str, list[dict[str, Any]]]
             rep.error(path, f"{kind[:-1]} {ident} is also defined in {seen[ref]}")
             return
         seen[ref] = path
-        items[kind].append(item)
+        items[kind].append({**item, "_path": path})
+
+    def collection(path: str, text: str, kind: str, schema: str) -> None:
+        doc = load_yaml(text)
+        if not isinstance(doc, dict):
+            raise ValueError(f'holds an object with a "{kind}" list')
+        if check(path, schema, doc):
+            for item in doc.get(kind) or []:
+                ident = item["url"] if kind == "sources" else item.get("slug") or item.get("name") or item.get("id")
+                add(kind, path, item, str(ident))
+
+    def front(text: str) -> tuple[dict[str, Any], str]:
+        fm = FRONT.match(text)
+        if not fm:
+            raise ValueError("starts with front matter between --- lines")
+        meta = load_yaml(fm.group(1)) or {}
+        if not isinstance(meta, dict):
+            raise ValueError("front matter is a YAML object")
+        return meta, re.sub(r"^\s*\n", "", fm.group(2)).rstrip()
+
+    def v3(path: str, text: str) -> None:
+        """One file of the format 3 layout (moks-cms src/lib/crewai/bundle/files.ts readV3)."""
+        if path in COLLECTIONS_V3:
+            return collection(path, text, *COLLECTIONS_V3[path])
+        if path == BUILTIN_FLOWS:
+            doc = load_yaml(text)
+            if not isinstance(doc, dict):
+                raise ValueError('holds an object with a "flows" list')
+            if check(path, "builtin-flows.schema.json", doc):
+                for i, f in enumerate(doc.get("flows") or []):
+                    add("flows", path, {**f, "definition": "code", "flow_name": f["key"]}, f["key"])
+            return
+        if path == REFERENCE:
+            doc = load_yaml(text)
+            if not isinstance(doc, dict):
+                raise ValueError("holds a YAML object")
+            if check(path, "reference.schema.json", doc):
+                for t in doc.get("tools") or []:
+                    add("tools", path, t, t["name"])
+                for g in doc.get("guardrails") or []:
+                    add("guardrails", path, g, g["id"])
+                known = {f["key"] for f in doc.get("flows") or []}
+                listed = {f["key"] for f in (load_yaml(files[BUILTIN_FLOWS]) or {}).get("flows") or []} if BUILTIN_FLOWS in files else set()
+                for k in sorted(known - listed):
+                    rep.warn(path, f"flows: {k} is not in {BUILTIN_FLOWS}: ignored")
+            return
+        m = CREW_FILE.match(path)
+        if m:
+            doc = load_yaml(text)
+            if not isinstance(doc, dict):
+                raise ValueError("holds a YAML object")
+            for name in ("agents", "tasks"):
+                lst = doc.get(name)
+                if not isinstance(lst, list) or not all(isinstance(x, dict) for x in lst):
+                    rep.error(path, f"{name} is a list of {name} with their fields (key, …), written in this file; format 2 kept them in {name}/{m.group(1)}/<{name[:-1]}>.md")
+                    return
+            if doc.get("key") != m.group(1):
+                rep.error(path, f"key {doc.get('key')} differs from the file's name")
+                return
+            if not check(path, "crew.schema.json", doc):
+                return
+            k = m.group(1)
+            add("crews", path, {**doc, "agents": [a["key"] for a in doc["agents"]], "tasks": [t["key"] for t in doc["tasks"]]}, k)
+            for a in doc["agents"]:
+                add("agents", path, {**a, "crew": k}, f"{k}.{a['key']}")
+            for t in doc["tasks"]:
+                add("tasks", path, {**t, "crew": k}, f"{k}.{t['key']}")
+            return
+        m = FLOW_FILE.match(path)
+        if m:
+            doc = load_yaml(text)
+            if not isinstance(doc, dict):
+                raise ValueError("holds a YAML object")
+            if doc.get("definition") == "code":
+                rep.error(path, f"a flow defined in code is an entry of {BUILTIN_FLOWS} (format 2 kept it in flows/)")
+                return
+            raw = {"key": m.group(1), **doc}
+            if raw["key"] != m.group(1):
+                rep.error(path, f"key {raw['key']} differs from the file's name")
+                return
+            if check(path, "flow.schema.json", raw):
+                add("flows", path, raw, m.group(1))
+            return
+        m = SKILL_FILE.match(path)
+        if m:
+            meta, body = front(text)
+            raw = {"name": m.group(1), **meta}
+            if raw["name"] != m.group(1):
+                rep.error(path, f"name {raw['name']} differs from the file's name")
+                return
+            if not body:
+                rep.error(path, "the body (instructions) is empty")
+                return
+            if check(path, "skill.schema.json", raw):
+                add("skills", path, {**raw, "instructions": body}, m.group(1))
+            return
+        moved = new_place(path)
+        if moved:
+            rep.error(path, f"format 2 layout: in format 3 this goes in {moved}")
+            return
+        rep.warn(path, "not part of the bundle layout: ignored")
 
     for path, text in sorted(files.items()):
         total += len(text.encode())
@@ -189,6 +344,9 @@ def parse(files: dict[str, str], rep: Report) -> dict[str, list[dict[str, Any]]]
         if path == "manifest.json" or path.endswith("README.md") or path.startswith("schemas/"):
             continue
         try:
+            if fmt >= 3:
+                v3(path, text)
+                continue
             if path in COLLECTIONS:
                 kind, schema = COLLECTIONS[path]
                 doc = load_yaml(text)
@@ -266,31 +424,32 @@ def structure(items: dict[str, list[dict[str, Any]]], rep: Report) -> None:
             t = tasks.get(k, {}).get(tk)
             if not t:
                 continue
+            tp = t.get("_path", f"tasks/{k}/{tk}.md")
             if t["agent"] not in c["agents"]:
-                rep.error(f"tasks/{k}/{tk}.md", f"agent {t['agent']} is not one of the crew's agents")
+                rep.error(tp, f"agent {t['agent']} is not one of the crew's agents")
             for x in t.get("context") or []:
                 if x not in c["tasks"][:i]:
-                    rep.error(f"tasks/{k}/{tk}.md", f"context {x} is not an earlier task of the crew")
+                    rep.error(tp, f"context {x} is not an earlier task of the crew")
         if c["definition"] == "code" and not c.get("code"):
             rep.warn(p, "a crew defined in code without its read-only code block (an export writes it)")
     for a in items["agents"]:
         if a["crew"] not in crews:
-            rep.error(f"agents/{a['crew']}/{a['key']}.md", f"no crew {a['crew']} (crews/{a['crew']}.yaml)")
+            rep.error(a.get("_path", f"agents/{a['crew']}/{a['key']}.md"), f"no crew {a['crew']} (crews/{a['crew']}.yaml)")
     for t in items["tasks"]:
         if t["crew"] not in crews:
-            rep.error(f"tasks/{t['crew']}/{t['key']}.md", f"no crew {t['crew']} (crews/{t['crew']}.yaml)")
+            rep.error(t.get("_path", f"tasks/{t['crew']}/{t['key']}.md"), f"no crew {t['crew']} (crews/{t['crew']}.yaml)")
     cats = {c["slug"] for c in items["categories"]}
     urls = {s["url"] for s in items["sources"]}
     spec_flows = {f["key"] for f in items["flows"] if f["definition"] == "spec"}
     for c in items["crews"]:
         for x in c.get("categories") or []:
             if x not in cats:
-                rep.warn(f"crews/{c['key']}.yaml", f"category {x} is not in categories/categories.yaml (the site must have it)")
+                rep.warn(f"crews/{c['key']}.yaml", f"category {x} is not in the bundle's categories (the site must have it)")
     for f in items["flows"]:
-        p = f"flows/{f['key']}.yaml"
+        p = f.get("_path", f"flows/{f['key']}.yaml")
         for x in f.get("categories") or []:
             if x not in cats:
-                rep.warn(p, f"category {x} is not in categories/categories.yaml (the site must have it)")
+                rep.warn(p, f"category {x} is not in the bundle's categories (the site must have it)")
         if f["definition"] == "code" and f["key"] != f.get("flow_name"):
             rep.error(p, f"a flow defined in code keeps its name as its key ({f.get('flow_name')})")
         if f["definition"] == "spec":
@@ -304,10 +463,10 @@ def structure(items: dict[str, list[dict[str, Any]]], rep: Report) -> None:
                 rep.error(p, "a content flow's key is content_ and 12 hex digits")
             for u in (f.get("content") or {}).get("sources") or []:
                 if u not in urls:
-                    rep.warn(p, f"source {u} is not in sources/sources.yaml (the site must have it)")
+                    rep.warn(p, f"source {u} is not in the bundle's content sources (the site must have it)")
     for s in items["schedules"]:
         if s["flow"] == "custom_flow" and (s.get("inputs") or {}).get("flow") not in spec_flows:
-            rep.warn("schedules/schedules.yaml", f"{s['name']}: inputs.flow is not a spec flow in the bundle (the site must have it)")
+            rep.warn(s.get("_path", "schedules.yaml"), f"{s['name']}: inputs.flow is not a spec flow in the bundle (the site must have it)")
 
 
 def secrets(files: dict[str, str], rep: Report) -> None:
@@ -333,6 +492,8 @@ def manifest_check(files: dict[str, str], rep: Report) -> None:
         rep.error("manifest.json", f"kind is {m.get('kind')!r}, not {KIND}")
     if int(m.get("format") or 0) > FORMAT:
         rep.error("manifest.json", f"format {m.get('format')} is newer than this check knows ({FORMAT})")
+    if "files" not in m:
+        return  # format 3 lists no files: drift is the site's baseline, and a repository save checks each file's blob
     listed = {f["path"]: f["sha256"] for f in m.get("files") or []}
     stale = [p for p, s in listed.items() if p in files and hashlib.sha256(files[p].encode()).hexdigest() != s]
     added = [p for p in files if p != "manifest.json" and listed and p not in listed]
@@ -523,7 +684,8 @@ def cmd_pull(a: argparse.Namespace) -> int:
         if not SAFE_PATH.match(p):
             print(f"refused: unsafe path {p}", file=sys.stderr)
             return 1
-    managed = re.compile(r"^(crews|flows|agents|tasks|skills|categories|schedules|sources|tools|prompts|providers|schemas)/|^manifest\.json$|^README\.md$")
+    # Both layouts: a pull of a format 3 export into a format 2 folder removes the format 2 files.
+    managed = re.compile(r"^(crews|flows|agents|tasks|skills|categories|schedules|sources|tools|prompts|providers|schemas)/|^(categories|schedules|sources|builtin-flows|reference)\.yaml$|^manifest\.json$|^README\.md$")
     removed = 0
     if d.is_dir():
         for p in read_dir(d):
@@ -548,6 +710,14 @@ def cmd_manifest(a: argparse.Namespace) -> int:
     p = d / "manifest.json"
     m = json.loads(p.read_text(encoding="utf-8"))
     files = read_dir(d)
+    if bundle_format(files) >= 3:
+        # Format 3 has no file list; only the counts follow the files. The checksum stays the CMS's (it is computed from
+        # what an import compares and rewritten on its next write; nothing checks it against the files).
+        items = parse(files, Report())
+        m["counts"] = {k: len(items[k]) for k in KINDS if k != "providers"}
+        p.write_text(json.dumps(m, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print("manifest.json counts: " + ", ".join(f"{n} {k}" for k, n in m["counts"].items() if n))
+        return 0
     m["files"] = [{"path": k, "sha256": hashlib.sha256(v.encode()).hexdigest()} for k, v in sorted(files.items()) if k != "manifest.json"]
     p.write_text(json.dumps(m, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"manifest.json lists {len(m['files'])} files")

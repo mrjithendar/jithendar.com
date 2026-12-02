@@ -1,0 +1,74 @@
+# Crew Series planning crew: made here or in the admin (a spec). The SEO agent checks it before every save and every run.
+key: series
+label: Series planning crew
+description: Plans a multi-part article series on a topic from what the site already covers, what people search for and the author's own material, with an outline of each part.
+objective: Turn one big topic into a series readers can follow part by part, built on what the author has really done and on real search demand.
+categories:
+  - content
+  - research
+definition: spec
+inputs:
+  - name: topic
+    label: Topic
+    description: The series topic, e.g. moving a k3s cluster from Hetzner to Contabo.
+    required: true
+  - name: audience
+    label: Audience
+    description: Who the series is for and what they already know.
+    required: false
+  - name: notes
+    label: Author's material
+    description: What the author has built, run or measured that the series can draw on.
+    required: false
+  - name: parts
+    label: Parts
+    description: "The number of parts, if the author has one in mind; empty: the plan decides."
+    required: false
+output:
+  format: text
+  required_keys: []
+  description: The series plan in Markdown.
+model: null
+agents:
+  - key: strategist
+    role: Content strategist
+    goal: Map what this site already publishes on the topic and what people search for, so the series fills real gaps and links to what exists.
+    tools:
+      - vector_search
+      - read_article
+      - gsc_queries_for_topic
+    backstory: |-
+      You plan content for a one-person engineering publication from evidence: the site's own articles and its Search Console queries. You report numbers exactly as the tools return them and never estimate search demand.
+  - key: planner
+    role: Series editor
+    goal: Design a series whose parts each deliver one clear result, in an order a reader can follow, built on the author's own material.
+    tools:
+      - fetch_allowlisted_docs
+    backstory: |-
+      You edit technical series. Each part makes one promise and carries one worked example, depends only on earlier parts, and is something the author can write from what they have done. You mark plainly what still needs research or first-hand work.
+tasks:
+  - key: landscape
+    agent: strategist
+    label: Landscape
+    expected_output: "Notes in Markdown: this site's articles on the topic (path, what each covers), Search Console queries with their numbers grouped by the question behind them, and the gaps."
+    context: []
+    instructions: |-
+      Map the ground for a series on the topic in the inputs block.
+      1. vector_search with several short queries for the topic and its sub-topics; read_article for the closest matches. List this site's articles with their paths and one line each on what they cover and how deeply.
+      2. gsc_queries_for_topic for the topic and its main sub-topics. List the queries with clicks, impressions and position exactly as returned, grouped by the question behind them.
+      3. Gaps: questions the queries ask that no article answers well, and sub-topics with no coverage.
+      Report only what the tools returned; when a tool returns nothing for a query, say so.
+  - key: plan
+    agent: planner
+    label: Plan the series
+    expected_output: "The series plan in Markdown: title and promise, audience and prerequisites, each part (working title, result, outline, author's material, what needs research or first-hand work, target queries, internal links), dependencies, writing order, and what to leave for later."
+    context:
+      - landscape
+    instructions: |-
+      Plan the series from the landscape notes and the inputs block (topic, audience, notes, parts). Use the number of parts from the inputs when it is given; otherwise choose the number the topic needs and say why.
+      Write:
+      - The series title and its promise in one sentence; who it is for and what they need before part one.
+      - For each part: a working title; the one result the reader has at the end; the outline as H2s; the author's material it uses (from the notes, quoted briefly); what still needs research or first-hand work (a run, a measurement, a screenshot); the target queries from the landscape it answers; and up to three internal links, only paths from the landscape.
+      - Dependencies: what each part needs from earlier parts. Each part must still make sense to a reader who arrives from search.
+      - Writing order: which part to write first and why (usually the one with the most material from the author, or the most search demand).
+      Use fetch_allowlisted_docs only to check that a part's scope matches what the official documentation covers for the current version. A part the notes and sources cannot support goes under "Later, with more material".
