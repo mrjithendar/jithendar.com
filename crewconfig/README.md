@@ -11,11 +11,11 @@ repository editor; `manifest.json` is rewritten by both (an import only warns wh
 |---|---|---|---|
 | `categories/categories.yaml` | Categories | 7 | imported |
 | `sources/sources.yaml` | Content sources | 0 | imported |
-| `crews/` | Crews | 5 | imported |
-| `agents/` | Agents | 17 | imported |
-| `tasks/` | Tasks | 18 | imported |
+| `crews/` | Crews | 11 | imported |
+| `agents/` | Agents | 32 | imported |
+| `tasks/` | Tasks | 33 | imported |
 | `skills/` | Skills | 22 | imported |
-| `flows/` | Flows | 25 | imported |
+| `flows/` | Flows | 30 | imported |
 | `schedules/schedules.yaml` | Schedules | 19 | imported |
 | `tools/tools.yaml` | Tools | 12 | read-only |
 | `prompts/guardrails.yaml` | Prompt guardrails | 3 | read-only |

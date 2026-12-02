@@ -9,15 +9,15 @@
     "cms": "0336cc2d913b",
     "agent": "88bf4ea2de96"
   },
-  "checksum": "2490ca6fb0d248fda8d4725e5ce87f7de1af83cd5066179bcc72f28514dc9b26",
+  "checksum": "01eca93aa5e9a0715ec93b74aad36c7c8213b760d09dbd7989fae459fc98b373",
   "counts": {
     "categories": 7,
     "sources": 0,
-    "crews": 5,
-    "agents": 17,
-    "tasks": 18,
+    "crews": 11,
+    "agents": 32,
+    "tasks": 33,
     "skills": 22,
-    "flows": 25,
+    "flows": 30,
     "schedules": 19,
     "tools": 12,
     "guardrails": 3
@@ -34,17 +34,30 @@
     ],
     "sources": [],
     "crews": [
+      "article_packaging",
       "editorial",
+      "error_fix",
+      "freshness",
       "news",
       "optimization",
+      "postmortem",
       "promotion",
-      "report"
+      "report",
+      "series",
+      "upgrade_guide"
     ],
     "agents": [
+      "article_packaging.packager",
       "editorial.researcher",
       "editorial.reviewer",
       "editorial.seo_editor",
       "editorial.writer",
+      "error_fix.diagnostician",
+      "error_fix.reviewer",
+      "error_fix.writer",
+      "freshness.auditor",
+      "freshness.editor",
+      "freshness.verifier",
       "news.analyst",
       "news.art_director",
       "news.fact_checker",
@@ -54,17 +67,32 @@
       "optimization.analyst",
       "optimization.editor",
       "optimization.reviewer",
+      "postmortem.investigator",
+      "postmortem.reviewer",
+      "postmortem.writer",
       "promotion.copywriter",
       "promotion.strategist",
       "report.analyst",
-      "report.site_analyst"
+      "report.site_analyst",
+      "series.planner",
+      "series.strategist",
+      "upgrade_guide.researcher",
+      "upgrade_guide.reviewer",
+      "upgrade_guide.writer"
     ],
     "tasks": [
+      "article_packaging.package",
       "editorial.research",
       "editorial.review",
       "editorial.revise",
       "editorial.seo",
       "editorial.write",
+      "error_fix.diagnose",
+      "error_fix.review",
+      "error_fix.write",
+      "freshness.corrections",
+      "freshness.inventory",
+      "freshness.verify",
       "news.analysis",
       "news.art",
       "news.check",
@@ -74,10 +102,18 @@
       "optimization.analyse",
       "optimization.edit",
       "optimization.review",
+      "postmortem.analyse",
+      "postmortem.review",
+      "postmortem.write",
       "promotion.ideas",
       "promotion.posts",
       "report.analyse",
-      "report.write"
+      "report.write",
+      "series.landscape",
+      "series.plan",
+      "upgrade_guide.research",
+      "upgrade_guide.review",
+      "upgrade_guide.write"
     ],
     "skills": [
       "comparison-article",
@@ -108,6 +144,8 @@
       "backup_flow",
       "content_ideas_flow",
       "daily_search_pipeline",
+      "error_fix_article_flow",
+      "freshness_check_flow",
       "ga4_sync_flow",
       "gsc_sync_flow",
       "internal_linking_flow",
@@ -120,12 +158,15 @@
       "news_style_review_flow",
       "news_train_flow",
       "optimize_article_flow",
+      "postmortem_article_flow",
       "promotion_flow",
       "publish_flow",
       "reindex_flow",
       "report_flow",
       "seo_ml_flow",
+      "series_plan_flow",
       "tech_audit_flow",
+      "upgrade_guide_flow",
       "weekly_index_pipeline",
       "weekly_recommendations_flow",
       "weekly_seo_pipeline"
@@ -173,6 +214,26 @@
   },
   "dependencies": {
     "crews": {
+      "article_packaging": {
+        "agents": [
+          "article_packaging.packager"
+        ],
+        "tasks": [
+          "article_packaging.package"
+        ],
+        "tools": [
+          "gsc_queries_for_topic"
+        ],
+        "flows": [
+          "error_fix_article_flow",
+          "postmortem_article_flow",
+          "upgrade_guide_flow"
+        ],
+        "categories": [
+          "content",
+          "seo"
+        ]
+      },
       "editorial": {
         "agents": [
           "editorial.researcher",
@@ -198,6 +259,55 @@
         ],
         "categories": [
           "content"
+        ]
+      },
+      "error_fix": {
+        "agents": [
+          "error_fix.diagnostician",
+          "error_fix.writer",
+          "error_fix.reviewer"
+        ],
+        "tasks": [
+          "error_fix.diagnose",
+          "error_fix.write",
+          "error_fix.review"
+        ],
+        "tools": [
+          "fetch_allowlisted_docs",
+          "read_article",
+          "style_guide",
+          "vector_search"
+        ],
+        "flows": [
+          "error_fix_article_flow"
+        ],
+        "categories": [
+          "content",
+          "seo"
+        ]
+      },
+      "freshness": {
+        "agents": [
+          "freshness.auditor",
+          "freshness.verifier",
+          "freshness.editor"
+        ],
+        "tasks": [
+          "freshness.inventory",
+          "freshness.verify",
+          "freshness.corrections"
+        ],
+        "tools": [
+          "fetch_allowlisted_docs",
+          "read_article",
+          "style_guide"
+        ],
+        "flows": [
+          "freshness_check_flow"
+        ],
+        "categories": [
+          "content",
+          "seo"
         ]
       },
       "news": {
@@ -259,6 +369,29 @@
           "seo"
         ]
       },
+      "postmortem": {
+        "agents": [
+          "postmortem.investigator",
+          "postmortem.writer",
+          "postmortem.reviewer"
+        ],
+        "tasks": [
+          "postmortem.analyse",
+          "postmortem.write",
+          "postmortem.review"
+        ],
+        "tools": [
+          "fetch_allowlisted_docs",
+          "style_guide",
+          "vector_search"
+        ],
+        "flows": [
+          "postmortem_article_flow"
+        ],
+        "categories": [
+          "content"
+        ]
+      },
       "promotion": {
         "agents": [
           "promotion.copywriter",
@@ -292,6 +425,53 @@
         ],
         "categories": [
           "seo"
+        ]
+      },
+      "series": {
+        "agents": [
+          "series.strategist",
+          "series.planner"
+        ],
+        "tasks": [
+          "series.landscape",
+          "series.plan"
+        ],
+        "tools": [
+          "fetch_allowlisted_docs",
+          "gsc_queries_for_topic",
+          "read_article",
+          "vector_search"
+        ],
+        "flows": [
+          "series_plan_flow"
+        ],
+        "categories": [
+          "content",
+          "research"
+        ]
+      },
+      "upgrade_guide": {
+        "agents": [
+          "upgrade_guide.researcher",
+          "upgrade_guide.writer",
+          "upgrade_guide.reviewer"
+        ],
+        "tasks": [
+          "upgrade_guide.research",
+          "upgrade_guide.write",
+          "upgrade_guide.review"
+        ],
+        "tools": [
+          "fetch_allowlisted_docs",
+          "read_article",
+          "style_guide",
+          "vector_search"
+        ],
+        "flows": [
+          "upgrade_guide_flow"
+        ],
+        "categories": [
+          "content"
         ]
       }
     },
@@ -339,6 +519,29 @@
         "categories": [
           "seo",
           "automation"
+        ]
+      },
+      "error_fix_article_flow": {
+        "crews": [
+          "article_packaging",
+          "error_fix"
+        ],
+        "schedules": [],
+        "sources": [],
+        "categories": [
+          "content",
+          "seo"
+        ]
+      },
+      "freshness_check_flow": {
+        "crews": [
+          "freshness"
+        ],
+        "schedules": [],
+        "sources": [],
+        "categories": [
+          "content",
+          "seo"
         ]
       },
       "ga4_sync_flow": {
@@ -464,6 +667,17 @@
           "seo"
         ]
       },
+      "postmortem_article_flow": {
+        "crews": [
+          "article_packaging",
+          "postmortem"
+        ],
+        "schedules": [],
+        "sources": [],
+        "categories": [
+          "content"
+        ]
+      },
       "promotion_flow": {
         "crews": [
           "promotion"
@@ -519,6 +733,17 @@
           "seo"
         ]
       },
+      "series_plan_flow": {
+        "crews": [
+          "series"
+        ],
+        "schedules": [],
+        "sources": [],
+        "categories": [
+          "content",
+          "research"
+        ]
+      },
       "tech_audit_flow": {
         "crews": [],
         "schedules": [
@@ -528,6 +753,17 @@
         "categories": [
           "seo",
           "monitoring"
+        ]
+      },
+      "upgrade_guide_flow": {
+        "crews": [
+          "article_packaging",
+          "upgrade_guide"
+        ],
+        "schedules": [],
+        "sources": [],
+        "categories": [
+          "content"
         ]
       },
       "weekly_index_pipeline": {
@@ -710,7 +946,8 @@
       "search-metadata": {
         "agents": [
           "editorial.seo_editor",
-          "news.seo_editor"
+          "news.seo_editor",
+          "article_packaging.packager"
         ]
       },
       "security-advisory": {
@@ -728,12 +965,19 @@
       "technical-fact-check": {
         "agents": [
           "editorial.reviewer",
-          "optimization.reviewer"
+          "optimization.reviewer",
+          "postmortem.reviewer",
+          "upgrade_guide.reviewer",
+          "error_fix.reviewer",
+          "freshness.verifier"
         ]
       },
       "technical-research": {
         "agents": [
-          "editorial.researcher"
+          "editorial.researcher",
+          "upgrade_guide.researcher",
+          "error_fix.diagnostician",
+          "freshness.verifier"
         ]
       },
       "topic-selection": {
@@ -780,15 +1024,28 @@
     "categories:research": "5a3b1d1a312652f74e2146738f687434d7bd2205a64a0db7b94a0fa9ca9173f3",
     "categories:monitoring": "6a4cc58fd0d7cf64d1770d01bb692ff89cd2aa12282fac062d979e94c8b7a6e9",
     "categories:custom": "fc372ad29857e6f594d266bb526e3e63a6bea3b02e956d800dd6255f47b9c6be",
+    "crews:article_packaging": "41e91751daaed7932e126b304132e5943fd300fc96996ad08e65766e931c0183",
     "crews:editorial": "9c6062ddb945e2a813aac00e9c6b9bed2d46e34137a144ea410cbc4189696c9c",
+    "crews:error_fix": "feb9daf7edc2724546f873edc3a9acde9b9728de769d254c20ec238635093834",
+    "crews:freshness": "e0903c304aeb364691493e9da3ec6d9dbb48408cad76a3584adf330eea851a99",
     "crews:news": "f678ddfcbc89eec268e6e47c72724d3e1911c2dc3f9c20fe93a11e2efbfb12aa",
     "crews:optimization": "7c57c3d99834c35644b8a72cd017ca94960642e0704a2a2d340d50664877504e",
+    "crews:postmortem": "425c46632814953dc2770131367d706c12b35bc59b9e36bc138dad0516749fbc",
     "crews:promotion": "eb9c66f1da9551b90e78409f1b16c4bd942445af7b89ea7437391b2c77e35777",
     "crews:report": "59955f6f93dcfe7f81afb60cb9b78b49a7f30371c7fc305e054c28fc1731ba30",
+    "crews:series": "270032fe7a04db0b92bb124083ebdf258ba6e5b3315b382b8a22154961f373c9",
+    "crews:upgrade_guide": "a889608884b25b7be08f39e5907c26ed3ef9c04054b978ce0b9b6fc71e92bd3a",
+    "agents:article_packaging.packager": "d43cdfec42dc70ed8fc6ed08ef4151f9475986b10924908764727b84ba18dfaf",
     "agents:editorial.researcher": "ec04097d1bdd73ddd9a4eaa8c166d7ce24051ee4410b1dbb69cd6200d57cb143",
     "agents:editorial.reviewer": "d8ea57a18a026263ac03c861356c66b93c1b0c4ea4222a617c90b627b4f93842",
     "agents:editorial.seo_editor": "8bae68728ec1c856bb4ac4d31a3b516d02cc9926546e70e6e02beea673abc03a",
     "agents:editorial.writer": "e32c97aa096f7ee9febd7e7114bc2fff34cedefb0ab1e176cc64188825143aa7",
+    "agents:error_fix.diagnostician": "c45fecd085b4e0f8a323ab9c6d453eb30b55242c38ba7ed4cddf7640577c632b",
+    "agents:error_fix.reviewer": "d0458fef2cde9877721408f3eb2c9c7c92717fb75052856a407b857cf108567a",
+    "agents:error_fix.writer": "3f96fd4a78ff5b1b3ffb7de5220498e43cd78a2163eff686d19d60cc2ea8182d",
+    "agents:freshness.auditor": "7320e1ebaf3ab84d1e977ff910cb8c1062769ab9527e67b8e39d42a0a7890b8a",
+    "agents:freshness.editor": "770d448b49cc25dccacd9ff002ca9d7ef791c1d9c1cca46aa6ab895486e6f140",
+    "agents:freshness.verifier": "d09ef3febbdd37213c4dabb7e636a138e98fceb8423f02c87ecd7e798ea44ff3",
     "agents:news.analyst": "52026863db8e7d3f353beabe3ad484aae0e54adbc18f54f5db0fb10ebdd18dd4",
     "agents:news.art_director": "2cad652c7ad750848d528ac4f99932348c9e22607d865bf25b0e9a56de5b1e1b",
     "agents:news.fact_checker": "05fbcff218cbe2fd0443816aa7fd839008db42d4e4318be02bebaa1d8945c660",
@@ -798,15 +1055,30 @@
     "agents:optimization.analyst": "125817a56e3c88ab1108f36ed5a1e26e6233f2a8409ef4a0608e1c3f44058ce2",
     "agents:optimization.editor": "2d76f3e361039c04d737c3c04016bbf9f65fb81bfe989bcc76e3c1a24ce07a63",
     "agents:optimization.reviewer": "e01f6597485a77b331411ffdcaf65da411eeb7450d33664addb11e55c2979e25",
+    "agents:postmortem.investigator": "51489c9ff1abd5b415cd20412e5b4ed9f42316b5fa5acbcbcef98c0680358748",
+    "agents:postmortem.reviewer": "2aad6db00e60308cff21f4fe4d0b67170f6732bc1990c14a74dc3b16cbc914d7",
+    "agents:postmortem.writer": "588074a4516d74f7b548a8aee9055fe6d1fd6a034e218dcc1b50ca921e3b6c39",
     "agents:promotion.copywriter": "2e37e0bf3cc0afe24e4baa3dd5463a63f8efa76e28ec1322e6d8bd31cf832163",
     "agents:promotion.strategist": "0757ca53f5c466a2fe30ad7c5c951a9d7966fb313f7d92d960884e4b7892ac68",
     "agents:report.analyst": "a99c441e886a09f9da3c969451a3401781fe103623829fad6536257b6534180e",
     "agents:report.site_analyst": "5dfb4e952f9ea09fb9815f0fa5891f57feb391047a7403a12fd05e65462dd42f",
+    "agents:series.planner": "7171c0b845a7454a7899773539735690a032b76bd1667cd59e5595111e263db1",
+    "agents:series.strategist": "2ef8353071b0b81c473a35f7c44801c753ce6bbe6cbba076409e75320807dc4c",
+    "agents:upgrade_guide.researcher": "668e579c87915821259925a3717eeb73f6ff966b288c2e73ee2b8e00a3b99764",
+    "agents:upgrade_guide.reviewer": "451f456f95f83413dcf9cbd3254f40ba8af344d442d0ed6af701a2940d5893c9",
+    "agents:upgrade_guide.writer": "c4a1448e96f3ee99310a7ef2bebd163439df863af70b7905d091cba0c9aae06e",
+    "tasks:article_packaging.package": "1f4e44942578925d19e83beda89d3d54cb9e59c53b3ca5db2c9f06cd5cdbe72a",
     "tasks:editorial.research": "2f5e76f28a76840915883194775c777e4aa8fa76b07b5e20e11b552490985944",
     "tasks:editorial.review": "e190f09d97c5809c1f21be22d0a491d7d2308fa5a13b9f8aac143f8b2ed99dc2",
     "tasks:editorial.revise": "7eecae8b3050389f193279dee9a98a4a94a02233f9261a71ad232e5927478ce4",
     "tasks:editorial.seo": "8119fa526dbe1dc22a4cdc3335a8c734b8da33fd2022aea4d9d9c2b809ffd869",
     "tasks:editorial.write": "7747a500c0cb37837fcaacb6291ffe66932b841c0b28b772f6903106d7ccc2d0",
+    "tasks:error_fix.diagnose": "db59ec51e9c9b870c4e1aa0183198227daf16c9786e198a9614b3df1d8420ad3",
+    "tasks:error_fix.review": "a37e4ecc0303ded071c629a2d9c162ac7220982b563dca868c82d47ec9e532da",
+    "tasks:error_fix.write": "c452833ae8fbb50f2802653dd5eeed5243de3c758e6936920ad7f85669284996",
+    "tasks:freshness.corrections": "24becb81536ce14fc13d5519769634ca995f890a71a6738fb754bd64c49f17cb",
+    "tasks:freshness.inventory": "80703254eed444c454a5f5aaed3d35184d4160bfd5ab5ef420a15e036f138151",
+    "tasks:freshness.verify": "74f354a13645d7f3cbe6f68033c808529d87d3040a171adab2b142ec827bed61",
     "tasks:news.analysis": "de1d6f9b07d3e366b0296ae5531604d75dd8ffe72260d739bb85fcf0eb25274b",
     "tasks:news.art": "efd8dc55133014dfdcc3b73d0b9f9b38d09a8e890526d7edb3e85023a7146233",
     "tasks:news.check": "b62c22776775009b674ad6322cda1ac4b6e8c0ccb42d4918901705df3640a906",
@@ -816,10 +1088,18 @@
     "tasks:optimization.analyse": "55470d9fa7b948215c37301869c0c96e54c0b6d67d59c36ca931303c2bdc0487",
     "tasks:optimization.edit": "e86010006aba365e6ca5651037b55a7e2dfd0b3dc0e8d9a0b262517c46ddf566",
     "tasks:optimization.review": "9371b86765fd7942d17e754c9d550efb74679dede30d171c30c1c46656789cd2",
+    "tasks:postmortem.analyse": "b3b84bb281f3617cdb3fd2e34f92141e374314ec5a2bb2c5e18229f217594281",
+    "tasks:postmortem.review": "f82fd28d4ca2110f763f45f0c2648d4e0a3cc889a05844c0d05f230670634764",
+    "tasks:postmortem.write": "bbf67c9070c559d2b63f47a8bc7be6ca72a4e423922f4edc5e8cd19b35e1e1f5",
     "tasks:promotion.ideas": "bae945d539ada72befefbbd717f82bfccf1629d3bce4ccf6338ed737c63ee5ee",
     "tasks:promotion.posts": "5c27ef58ddfd9461a4d323b31b89d2005dc135beaad083a9a89d4e15287ec851",
     "tasks:report.analyse": "871f7c37b70ec3a2534395ee516a4c13e55cced93a36693eabe75eabc676a134",
     "tasks:report.write": "1c384d81bf02b7fa6367e7323629fe4b003626567083a9f2a8ec24e533c7da1b",
+    "tasks:series.landscape": "143fe5eceefbbb2b5659f075d8640310367cc2031bd46da9badc7f0a6ca8611c",
+    "tasks:series.plan": "44a04ae3d81067563ee5b297aa04c26af6070ff4d5f7c3d7d3a7bfccb434f9ce",
+    "tasks:upgrade_guide.research": "c1b9a1c13d8b005fe3a9ded26250c5a773f042ea7c431b6f535bf8b7e3e57514",
+    "tasks:upgrade_guide.review": "0fdad954eb680ba11f87ce7406bfd2bdbd8550142d6847caebaa3ed6ed3d3af9",
+    "tasks:upgrade_guide.write": "4ae71105deb9e753105a42bf8b284e8c660f20dfbaaf196e57167992feade3c7",
     "skills:comparison-article": "70b5cd3cbc93add970012ead9b15bbc75513c0dd23aa8d049bdae8c5079409a6",
     "skills:content-refresh": "aea24db7f78e7894b87cb7de6ad2a16745364601e64e7a9441b8dec94a8b0458",
     "skills:cover-image-brief": "a59cda0e19745548bf81d70c26ab1ca7796d55226399f895bea3868dfebff4a0",
@@ -835,17 +1115,19 @@
     "skills:release-coverage": "c648ddd5985385e7812e2adbe08164b9e863e92deac06c0ffdbe356c49d3ed1a",
     "skills:search-cluster-coverage": "8f763887026bce6a999a892503a7b03e73df11cc5c74e6073bd839f72e9bb538",
     "skills:search-diagnosis": "86f0859e564dbb15aafff8be43347266f043c248b6f8204677f5782d4cb1cda9",
-    "skills:search-metadata": "859a20175ce602b37893b0da4a2a3897913dcc69132a83ccaabb69a8c6934a82",
+    "skills:search-metadata": "7df022ffad084158fe9bb58ae108d0c719aed38d1e09799ddb58d5aea5fcd1d1",
     "skills:security-advisory": "f0600194d668cd2944f046e4bfe2a84bbaccfcb11b1a2b0bb45767cb5c60eed7",
     "skills:seo-briefing": "a8b0f9e99e5efb1024eff86cc5846eff9c180b1e78a098c6c3642ae7d1c556f2",
-    "skills:technical-fact-check": "b7b9afc8c77cea4b9a3dc31c50b4b05ff36174eb6ea06c591a1298f2c3a4ca58",
-    "skills:technical-research": "0a2f92c5947e6a35edc297bb65ce7e229a0229f18f23fa2f921fd787bef78f5f",
+    "skills:technical-fact-check": "0b49132ebb2e545a4a701de3dab48a0a707c4c66708d60459a6d5f6e17c28ce9",
+    "skills:technical-research": "01daaf85800d969ab8208825ae29bc61ceb4b2ec8f9c849d29b4ad71efbfff21",
     "skills:topic-selection": "8c2c763339e1e41569b44df5210eccde372977b4aeddf79a349103b39eb75d7e",
     "skills:troubleshooting-article": "3a74a361d70e543d1d2d79d44fef2d1a6bef439edcd7221e6ada6c9df06e8d85",
     "flows:ask_gaps_flow": "d618f4a90d9875d4c9e5a5fe10c60dea91ed31334a2350e772bfbe645d2af7f7",
     "flows:backup_flow": "e40ab5191b301e1be8a44458b6ef53f98cace6d356688b3fcdde86b77864cd1c",
     "flows:content_ideas_flow": "3e567491745d256ecbbf8cc45515499272bdcef61b383fcf955397a7e7464d30",
     "flows:daily_search_pipeline": "c28f0c8a760b63f3d9c32f29cc668697577a716b8285997f4100127f8e26089d",
+    "flows:error_fix_article_flow": "c61684e32b16c991a0c8c2c2ce8f83de91f7ad6ada22246f702a30296412e6be",
+    "flows:freshness_check_flow": "c6e745f60f07933c2533972a6e5d272f98b500a43f4f6d1a54bcfae9f392cd5c",
     "flows:ga4_sync_flow": "23b736da773c2a720854edf325d7c565ef68d4fddc17bae25617c90992311fe7",
     "flows:gsc_sync_flow": "4fc29ee627a9d9a9350f2688b13a3f983f41f7bfa402fda2441fe932e02db8c5",
     "flows:internal_linking_flow": "aa6fe73d8be95fbbd5dffa3026e90fdd530eca0f60f8ddc52a045f79d5aa540e",
@@ -858,12 +1140,15 @@
     "flows:news_style_review_flow": "0e9c502e6c391c351420d38707083034ba9cda4984afbe8fb6a4b6a30fb1078d",
     "flows:news_train_flow": "35695bb8a0b1412415d200657ef984c67aa22182bdafe1b1e05fca7cdb133ecb",
     "flows:optimize_article_flow": "1700dc538dd451956c8967aff18580df06b8a9b8bdc1ac97e1b5175d3b8553b4",
+    "flows:postmortem_article_flow": "37e1adb541621d56a7fe722c64f4612bcb4b4ea22d6b380590bbc956de8fa85b",
     "flows:promotion_flow": "a7d1e97c03417c8351c9ba079de7dc66979ca55694a2c75bd277208ce5bb06a4",
     "flows:publish_flow": "82465122225c76d2c3ac82bccc409888a3d684711d5b3d924fe0df390fc52c57",
     "flows:reindex_flow": "23e191c868669b8d992f8ab2ad361bd31f32581c0bf569eb7e15172c093b8da5",
     "flows:report_flow": "33568c7dcef0dd5685e31275d139d3f1ac11381c3172b52fb65dafab3ec3ca4d",
     "flows:seo_ml_flow": "b44c3eb1e11a28cfb8b7b4da64ffd69f40f74a26b8f9f4cc1c82cc003b62a0d2",
+    "flows:series_plan_flow": "6dc8eddba1de6f080fd8a05af43468abc3391dc798ed17ffeac2ed1f58781a44",
     "flows:tech_audit_flow": "a548394ed6de4853a88c27e1b5ee849b700ea49745dbcb664be50a8f6bcd0fb9",
+    "flows:upgrade_guide_flow": "5076d6850402217402a60724315812a50c4948ad9d8ed2931c605c9c9e1595cf",
     "flows:weekly_index_pipeline": "5fbbe40db3dc6061c0a39403ff1d1dd3f9be7c1471ffbb138dad62678d9a649f",
     "flows:weekly_recommendations_flow": "6ffe6a039904993a25634ef7620d7a11bac73674b52b2c64e09fdda726306e1f",
     "flows:weekly_seo_pipeline": "88ff6e0de891920db07f55063a0421d2c808de0bc6eff67e7ae6a1a156a5555a",
@@ -890,7 +1175,11 @@
   "files": [
     {
       "path": "README.md",
-      "sha256": "4820a3bcd40f73476532bf1b75d96c978d1b838e22a893b1f30ac32e1923fdf3"
+      "sha256": "627d4107127893a563b91c0ba39f71d8e460fc7b2d7eef61e17c818389c97734"
+    },
+    {
+      "path": "agents/article_packaging/packager.md",
+      "sha256": "fae14352e991564298b00a3bd8f9594053016ed2f100548209d5f37972ebed45"
     },
     {
       "path": "agents/editorial/researcher.md",
@@ -907,6 +1196,30 @@
     {
       "path": "agents/editorial/writer.md",
       "sha256": "b2719665e3b83e67e890161ab0c600b029c82bb5bb515900e767f39c43bcdbbf"
+    },
+    {
+      "path": "agents/error_fix/diagnostician.md",
+      "sha256": "956cf2d7725e7a6259ea1039e416f8421c6d1fafb73a9c0956ab9c175680ee26"
+    },
+    {
+      "path": "agents/error_fix/reviewer.md",
+      "sha256": "f8ae594f6c645b73af0293eb5f37221b1e13b3e83114075e41c1f3d9c5551f7b"
+    },
+    {
+      "path": "agents/error_fix/writer.md",
+      "sha256": "27b20f6e2ee8a11e06cc6ab2f1563ff64d3a65327312ed2e5617cb12d5aa9fc0"
+    },
+    {
+      "path": "agents/freshness/auditor.md",
+      "sha256": "d80f297019c82bc4e3a85d520ec4a7c70271b636455fd0ed50a9f5ffd9313f58"
+    },
+    {
+      "path": "agents/freshness/editor.md",
+      "sha256": "bb1e0c888c3b6b5bf4f7bf62e9beeccd0e427f8cb2f05dccc1883f29c785fe36"
+    },
+    {
+      "path": "agents/freshness/verifier.md",
+      "sha256": "a28fffb3c4b3f1f06d59b40b96eea6712a349f27e58603f79149e9ff3675c7da"
     },
     {
       "path": "agents/news/analyst.md",
@@ -945,6 +1258,18 @@
       "sha256": "ecb90dae47e2a5d963bf10e2ca5df64170bca2dc263ffe3d30af735067ffb032"
     },
     {
+      "path": "agents/postmortem/investigator.md",
+      "sha256": "7146fcfdf951a99be890a8e1de503050e563699ed67f6185edba1034d186cb3d"
+    },
+    {
+      "path": "agents/postmortem/reviewer.md",
+      "sha256": "723c240b74bd179f733176f55e0a5a452b459911c77115177de35c21e3457f69"
+    },
+    {
+      "path": "agents/postmortem/writer.md",
+      "sha256": "486acb5ff9fcd544a1fe960ed0fcbe4b3b64143e9d8fb2117071e6378ff4a253"
+    },
+    {
       "path": "agents/promotion/copywriter.md",
       "sha256": "85ce373e3639e6c389e959fa04e49c223a9416083f709a21e78d36cb825a7b28"
     },
@@ -961,12 +1286,44 @@
       "sha256": "2c991db0e3bbe1a8dde55dc4304233b2b9a08b511cf2b5ae554dcb2c8853e4c1"
     },
     {
+      "path": "agents/series/planner.md",
+      "sha256": "f7d578a1599044efc6084e168cdb30e7e5226290bf7a16ed01da6ead7f3da9f9"
+    },
+    {
+      "path": "agents/series/strategist.md",
+      "sha256": "bc54abf2a2b995b9c0acaa345d1aacfb0fd29b488265e831693b6728d1d053cf"
+    },
+    {
+      "path": "agents/upgrade_guide/researcher.md",
+      "sha256": "c7371e53d8033a90bfa03cabd7d62cb0c721d5436315e1c8a6f197d86929ebff"
+    },
+    {
+      "path": "agents/upgrade_guide/reviewer.md",
+      "sha256": "4c5392b016f916b0b68d0187f6e69dbf426b162c5db94e9d07697c8eb3ba1a4b"
+    },
+    {
+      "path": "agents/upgrade_guide/writer.md",
+      "sha256": "48bbf36fd8b3cc94c147ee066de727c8a8606bf57213494dc890b58e7f617963"
+    },
+    {
       "path": "categories/categories.yaml",
       "sha256": "bc63a232d36303c3d8db55fda2745b28d066f3de97662de0b637f0eda9284929"
     },
     {
+      "path": "crews/article_packaging.yaml",
+      "sha256": "47245a3622ccf65fbc2c1d07991ab58884b3c16805cd70b4f1ea80eed1ddae1f"
+    },
+    {
       "path": "crews/editorial.yaml",
       "sha256": "28e7cf05f4830edcf1177fd5a80f1dab981de2a9abfa001bb9e981e3717dfffb"
+    },
+    {
+      "path": "crews/error_fix.yaml",
+      "sha256": "b9a5b95e69bab30428c3f7fa466d349421cfd11e4d5826cead1387722bef9c42"
+    },
+    {
+      "path": "crews/freshness.yaml",
+      "sha256": "01abaa77262d24db5a0d69f599a20c82483b909a06d687930f32e0a723bca831"
     },
     {
       "path": "crews/news.yaml",
@@ -977,12 +1334,24 @@
       "sha256": "d3b3d2920681df8410c12c8cdec3360c491b9b9a44e841cd7ef126b04b570b8e"
     },
     {
+      "path": "crews/postmortem.yaml",
+      "sha256": "1cf84bb62a0d78f379a8a31d5d46915986df0bb2837f7e08cefc13fbd7e358b6"
+    },
+    {
       "path": "crews/promotion.yaml",
       "sha256": "ba900d29fae82afd52224f10c056cd82a12a48956e445884c632dc8a57702a24"
     },
     {
       "path": "crews/report.yaml",
       "sha256": "c575c6c8c7b9174f9a874410acc39a7228c74a860a003c059f3ac5b370d967ae"
+    },
+    {
+      "path": "crews/series.yaml",
+      "sha256": "fb94ac0a292c42507e41a7ab9b0d891079858f285928fba74c9e141987c0f1c0"
+    },
+    {
+      "path": "crews/upgrade_guide.yaml",
+      "sha256": "75ab55efcc76fe9020857a3d0d94095a26c1e3c09bf731cc8fa0b45cc5afd2b4"
     },
     {
       "path": "flows/ask_gaps_flow.yaml",
@@ -999,6 +1368,14 @@
     {
       "path": "flows/daily_search_pipeline.yaml",
       "sha256": "38a3591fa49617a620a81be5131b1c914abe1bb2df0dd7f7c69be7ec2ba75313"
+    },
+    {
+      "path": "flows/error_fix_article_flow.yaml",
+      "sha256": "dc92ee2391d3e2b1dd63b694b4d4db72bcd39fde0eb961428d2277217fc4cf13"
+    },
+    {
+      "path": "flows/freshness_check_flow.yaml",
+      "sha256": "b99f43b43402dd7db474303c6ae2e77132aba3e771451343b6182aef1e580707"
     },
     {
       "path": "flows/ga4_sync_flow.yaml",
@@ -1049,6 +1426,10 @@
       "sha256": "f669eb68151316c1ca7a30ddcc75c33f83271b3ee99c7f2fd7081e98f04ba0fc"
     },
     {
+      "path": "flows/postmortem_article_flow.yaml",
+      "sha256": "5705ce45d9849d740e52be7598da95eebf4ecb75557c3b3e0c1bdfc1f88b1466"
+    },
+    {
       "path": "flows/promotion_flow.yaml",
       "sha256": "954a46fab32ff74b096e24f1226f5a78d3f452fe9e520afdf5ca8c353aa41a40"
     },
@@ -1069,8 +1450,16 @@
       "sha256": "8b698eee67b5ce64ca7204c52ab8336d83e34f3e8d001ec274d25becee607d60"
     },
     {
+      "path": "flows/series_plan_flow.yaml",
+      "sha256": "8c5229261e068884173d0cdb7f73cc55937e7b3a431964d58a5d95c27a7ff4e3"
+    },
+    {
       "path": "flows/tech_audit_flow.yaml",
       "sha256": "49a2a6ad362391e4f250547a08a7c5cf05c834bc21054291a2baa29099e2ca98"
+    },
+    {
+      "path": "flows/upgrade_guide_flow.yaml",
+      "sha256": "44d59d0a08261a14618503f53a3ac740251bb0912ae210779a51bc82764dbfc3"
     },
     {
       "path": "flows/weekly_index_pipeline.yaml",
@@ -1202,7 +1591,7 @@
     },
     {
       "path": "skills/search-metadata/SKILL.md",
-      "sha256": "69e5b4e601aae7363ed0295348313b0e574dd0263a48ba982a02024b16342fae"
+      "sha256": "6b85cb01ecac8d64733dd5b90476bc92d8da51054f5e3cb205bb554fce1ae2aa"
     },
     {
       "path": "skills/security-advisory/SKILL.md",
@@ -1214,11 +1603,11 @@
     },
     {
       "path": "skills/technical-fact-check/SKILL.md",
-      "sha256": "9f41a9813d65a4ce8f5d721541f37f6eaf9a8c85a239cd092b75afd82e4b1baf"
+      "sha256": "dabfe3d55c642db3387dc23e385e414a8924592be8b2703475af8b96e15fcdb2"
     },
     {
       "path": "skills/technical-research/SKILL.md",
-      "sha256": "a165ed8ca8923338fe54e9e7218964ec6bc271b990590e60a90f0443d1f4c61b"
+      "sha256": "81d18b5c2eeeb7509f131ba9ea5a7eb63fc7de5db20da0473438c54ce4fa1f0e"
     },
     {
       "path": "skills/topic-selection/SKILL.md",
@@ -1227,6 +1616,10 @@
     {
       "path": "skills/troubleshooting-article/SKILL.md",
       "sha256": "fefd86fa9f56cd5b067bc8ea0211e8501888b252c5d2af599493f985080a993c"
+    },
+    {
+      "path": "tasks/article_packaging/package.md",
+      "sha256": "f01f2d7026f85cc3883236a253085eb299ea576418f22863030cbe6070fdf6e8"
     },
     {
       "path": "tasks/editorial/research.md",
@@ -1247,6 +1640,30 @@
     {
       "path": "tasks/editorial/write.md",
       "sha256": "b968290ccfcbc936535a336d5e21790122127e89e7e348fabd24c8106c475328"
+    },
+    {
+      "path": "tasks/error_fix/diagnose.md",
+      "sha256": "759b08c94b5a5049bfd0f6bebdbe67fb13f72435d27353c976068af066951a4d"
+    },
+    {
+      "path": "tasks/error_fix/review.md",
+      "sha256": "5d89ec5f3b8248d9d329e89e33ada1058a2791984ee1820383056727def5e6a8"
+    },
+    {
+      "path": "tasks/error_fix/write.md",
+      "sha256": "a7f5a1911813ac369740ffe93e69847b80b5b71dff34dc757dfe9ff4a7a27dfe"
+    },
+    {
+      "path": "tasks/freshness/corrections.md",
+      "sha256": "a45bf612696411f733f0df2eed1821df0860041ed4dded05daec785f0e1f739d"
+    },
+    {
+      "path": "tasks/freshness/inventory.md",
+      "sha256": "32c71a21a5d6d4f32fc5c43be7873dd435d355bf3dff1176b044f3a4ade4923e"
+    },
+    {
+      "path": "tasks/freshness/verify.md",
+      "sha256": "bd85a984ddf60ede75737fbef0e7fa94a626b4ae53a32290dd955303a76762d1"
     },
     {
       "path": "tasks/news/analysis.md",
@@ -1285,6 +1702,18 @@
       "sha256": "4e661fbe7e9c769dc7acf809a1af76f3f06bf14ea090206bc4cd2c3f662d118a"
     },
     {
+      "path": "tasks/postmortem/analyse.md",
+      "sha256": "c91b3b8bf1e573f4386e099bfbf2bf37f65890b6551cea47a1dac05825b715c9"
+    },
+    {
+      "path": "tasks/postmortem/review.md",
+      "sha256": "e555a414c5827b3309696523b4913a3f6aae700937233c9ddafb007e9684fa98"
+    },
+    {
+      "path": "tasks/postmortem/write.md",
+      "sha256": "de66989ea0f9e029f7a16b506a1550c0872d1cb3d18a067527e30b1c9a18832b"
+    },
+    {
       "path": "tasks/promotion/ideas.md",
       "sha256": "d9823f0753c425b282fa7750a976fa8c026363bc2c8cdba0178f282082c5fb10"
     },
@@ -1299,6 +1728,26 @@
     {
       "path": "tasks/report/write.md",
       "sha256": "575f135f721b705817aba4cd6558feb99d6fd5a9b67a9f86fec0f44635ba98e4"
+    },
+    {
+      "path": "tasks/series/landscape.md",
+      "sha256": "c884bcea03169642088e9417ec26050f4dc479c003b22d97dbb19e20796d5a7d"
+    },
+    {
+      "path": "tasks/series/plan.md",
+      "sha256": "9f19c9159d189c616f52860ea4bfa5cf7994e44dbbf1ef05704b28db7f4d858b"
+    },
+    {
+      "path": "tasks/upgrade_guide/research.md",
+      "sha256": "22107ae7999f137b3222e10d570caf049cb25fb2ee38cfaedaa5c0356295d7d0"
+    },
+    {
+      "path": "tasks/upgrade_guide/review.md",
+      "sha256": "a9bbd0062a136785983985f53d2979e1ec2cd482c1e26ee9b22ef8380ed104a0"
+    },
+    {
+      "path": "tasks/upgrade_guide/write.md",
+      "sha256": "a419e43a9ee84ffa8f5f9fd21a7ba3f7f2f42697b29def6a8e2c851a49ca3a9c"
     },
     {
       "path": "tools/tools.yaml",

@@ -1,0 +1,68 @@
+# Flow Upgrade guide: steps run by the SEO agent's flow engine (custom_flow). The agent checks the steps before every save and every run.
+key: upgrade_guide_flow
+label: Upgrade guide
+description: "The Upgrade guide crew researches the official release notes between two versions and writes a step-by-step upgrade guide (with your notes when you did the upgrade), the Article packaging crew titles and describes it, and the draft waits in the review queue. The last step lists what to confirm before publishing."
+categories:
+  - content
+tags: []
+enabled: true
+disabled_reason: null
+definition: spec
+flow_name: custom_flow
+start: manual
+crews:
+  - article_packaging
+  - upgrade_guide
+spec:
+  inputs:
+    - software
+    - from_version
+    - to_version
+    - environment
+    - notes
+  steps:
+    - kind: crew
+      label: Write and review
+      crew: upgrade_guide
+      inputs:
+        software: "{input.software}"
+        from_version: "{input.from_version}"
+        to_version: "{input.to_version}"
+        environment: "{input.environment}"
+        notes: "{input.notes}"
+      save_as: article
+    - kind: crew
+      label: Title
+      crew: article_packaging
+      inputs:
+        article: "{steps.article}"
+        part: title
+        topic: "{input.software} upgrade"
+      save_as: title
+    - kind: crew
+      label: Meta description
+      crew: article_packaging
+      inputs:
+        article: "{steps.article}"
+        part: description
+        topic: "{input.software} upgrade"
+      save_as: description
+    - kind: draft
+      id: draft
+      label: Draft for review
+      title: "{steps.title}"
+      description: "{steps.description}"
+      body: "{steps.article}"
+      collection: blog
+    - kind: crew
+      label: Pre-publish checklist
+      crew: article_packaging
+      inputs:
+        article: "{steps.article}"
+        part: checklist
+        notes: |-
+          {input.environment}
+
+          {input.notes}
+      save_as: checklist
+      on_failure: continue

@@ -1,0 +1,39 @@
+# Crew Series planning crew: made in the admin (a spec). The SEO agent checks it before every save and every run.
+key: series
+label: Series planning crew
+description: "Plans a multi-part article series on a topic from what the site already covers, what people search for and the author's own material, with an outline of each part."
+objective: "Turn one big topic into a series readers can follow part by part, built on what the author has really done and on real search demand."
+categories:
+  - content
+  - research
+tags: []
+enabled: true
+definition: spec
+agents:
+  - strategist
+  - planner
+tasks:
+  - landscape
+  - plan
+inputs:
+  - name: topic
+    label: Topic
+    description: "The series topic, e.g. moving a k3s cluster from Hetzner to Contabo."
+    required: true
+  - name: audience
+    label: Audience
+    description: Who the series is for and what they already know.
+    required: false
+  - name: notes
+    label: Author's material
+    description: "What the author has built, run or measured that the series can draw on."
+    required: false
+  - name: parts
+    label: Parts
+    description: "The number of parts, if the author has one in mind; empty: the plan decides."
+    required: false
+output:
+  format: text
+  required_keys: []
+  description: The series plan in Markdown.
+model: null

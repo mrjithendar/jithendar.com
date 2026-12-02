@@ -1,0 +1,108 @@
+---
+title: "AWS Assurance Explained: Continuous, AI-Powered Audit Readiness"
+slug: aws-assurance-ai-compliance-audit-readiness
+description: "AWS Assurance collects compliance evidence continuously and maps it to SOC 2, PCI DSS, NIST 800-53 and FedRAMP. How it works, pricing notes and limits."
+seoTitle: "AWS Assurance: AI-Powered Compliance and Audit Readiness"
+seoDescription: "AWS Assurance (GA at re:Invent 2026): continuous evidence collection across 600+ AWS resources, 4,000+ controls, 15+ frameworks, an MCP server and AI agents."
+author: jithendar-dharmapuri
+category: cybersecurity
+tags: [AWS, re:Invent 2026, AWS Assurance, Compliance, Audit, SOC 2, PCI DSS, NIST 800-53, FedRAMP, GRC, AI Agents, MCP]
+contentType: analysis
+status: review
+related:
+  - news/aws-continuum-software-supply-chain-agents
+  - news/aws-iam-agent-workload-identity-spiffe
+  - news/aws-greenlight-agent-guardrails-automated-reasoning
+sources:
+  - title: "Announcing AWS Assurance, an AI-powered compliance service for continuous monitoring and audit readiness"
+    url: https://aws.amazon.com/about-aws/whats-new/2026/12/aws-assurance-ga/
+    publisher: Amazon Web Services
+  - title: "Announcing the general availability of AWS Assurance"
+    url: https://aws.amazon.com/blogs/security/announcing-the-general-availability-of-aws-assurance/
+    publisher: Amazon Web Services
+  - title: "AWS Assurance"
+    url: https://aws.amazon.com/assurance/
+    publisher: Amazon Web Services
+  - title: "AWS Assurance GA: Audit Readiness, APU Pricing and Where Audit Manager Fits"
+    url: https://dev.to/damogallagher/aws-assurance-ga-audit-readiness-apu-pricing-and-where-audit-manager-fits-62n
+    publisher: DEV Community
+  - title: "AWS builds for more ambitious agents"
+    url: https://aws.amazon.com/blogs/aws/aws-builds-for-more-ambitious-agents/
+    publisher: Amazon Web Services
+---
+
+*AWS announced the general availability of AWS Assurance on 1 December 2026. This article was written on 2 December 2026 from AWS's announcement, its product page and one early write-up. I have not run the service. Nothing here is compliance or legal advice.*
+
+Anyone who has been through a SOC 2 or PCI DSS audit knows the routine. For a few weeks each year, engineers stop building and start collecting: screenshots of console settings, exports of IAM policies, lists of who has access to what. Then the audit ends, everyone goes back to work, and the evidence starts going stale the same afternoon.
+
+AWS Assurance, which became generally available on day 2 of re:Invent 2026, is built to replace that yearly scramble with a state AWS calls always-on audit readiness.
+
+## What AWS Assurance is
+
+Assurance is a compliance service for governance, risk and compliance (GRC) teams. It does four things continuously:
+
+1. **Discovers resources** across your AWS environment.
+2. **Collects evidence** about how they are configured.
+3. **Maps that evidence** to the controls of regulatory frameworks.
+4. **Reports findings** with a suggested fix.
+
+The scale AWS quotes: more than 600 AWS resource types scanned natively, more than 4,000 controls, and more than 15 regulatory frameworks, with SOC 2, PCI DSS, NIST 800-53 and FedRAMP named. You can also bring a custom framework, which matters if your company has internal controls on top of the public ones.
+
+![The AWS Assurance evidence flow. On the left, AWS Organizations accounts contain more than 600 resource types such as compute, storage, IAM and networking; AI agents built on Amazon Bedrock AgentCore; and uploaded documents such as policies and training records for non-technical controls. In the middle, AWS Assurance runs continuous discovery, where a resource change triggers a new assessment; keeps an evidence store, with evidence collected automatically and documents linked once; maps the evidence to more than 4,000 controls in more than 15 frameworks or a custom one; and produces ranked findings that name the resource, account and Region and suggest a fix. On the right, frameworks such as SOC 2, PCI DSS, NIST 800-53, FedRAMP and custom frameworks define the controls; the GRC team and auditors see audit readiness on any day; and an MCP server lets assistants and agents query findings and evidence.](/images/reinvent-2026-day2/aws-assurance-evidence-flow.svg)
+
+## How it works
+
+### Continuous assessment
+
+The key design choice is the trigger. An annual audit samples a moment in time. Assurance runs framework assessments continuously, and AWS's security blog says a resource change starts a new assessment automatically. If someone opens a security group that a control says must stay closed, the drift shows up near the time it happens, not eleven months later.
+
+### Technical and non-technical controls
+
+Frameworks contain two kinds of control, and tools usually handle only the first.
+
+- **Technical controls** can be read from the environment: is encryption on, is logging enabled, is multi-factor authentication required. Assurance collects this evidence automatically.
+- **Non-technical controls** live in documents: a security policy, training records, an incident response plan. For these you upload the supporting document once, and Assurance links it to every control it is relevant to. The service also guides teams on which artifacts a control needs and evaluates whether the submitted evidence meets the requirement.
+
+That second part is where the "AI-powered" label earns its place. Reading a policy document and judging whether it satisfies a control is language work, and it has always been manual.
+
+### Findings you can act on
+
+Each finding is ranked by priority and comes with a prescriptive remediation recommendation that names the specific resource, account and Region. That is the difference between "control CC6.1 is failing" and "this bucket in this account in this Region needs this setting".
+
+### Organization-wide
+
+Assurance integrates with AWS Organizations, so you can enable it for every account or only for chosen organizational units. Starting with one OU is a sensible way to learn the cost.
+
+## AI agents are in scope
+
+Assurance scans AI agents alongside the rest of your infrastructure, starting with agents built on Amazon Bedrock AgentCore. AWS's reasoning is that agents change environments quickly and on their own, so an environment can drift out of compliance faster than a manual process can notice.
+
+## The MCP server
+
+Assurance provides a Model Context Protocol server. It lets AI assistants and agents connect to your Assurance environment to query audit readiness, review assessment results and evidence, and bring findings into existing GRC, security or developer workflows.
+
+In practice, an engineer could ask an assistant in the IDE "which of my team's resources are failing PCI controls?" and get an answer from live data. Treat access to that server carefully. Compliance findings are a map of your weak points, so the server should have the same access control as the findings themselves.
+
+## Pricing and availability
+
+- **Regions:** US East (N. Virginia), US West (Oregon), Asia Pacific (Sydney), Asia Pacific (Tokyo) and Europe (Ireland).
+- **Trial:** AWS mentions a 60-day free trial.
+- **Price:** the announcement points to the pricing page. One early write-up reports $0.10 per Assurance Processing Unit plus $0.05 per GB-month of stored evidence, and notes that usage grows with the number of controls, how often they are assessed and how many resources you have. Confirm the current numbers on the AWS pricing page before you estimate.
+
+## What it does not do
+
+- **It does not make you compliant.** It reports readiness. An auditor still examines the evidence and signs the report.
+- **It sees AWS.** Controls that cover laptops, SaaS tools, offices or other clouds need evidence from elsewhere, uploaded as documents or handled in another tool.
+- **AI judgement needs review.** When a model decides that a policy document satisfies a control, a person should spot-check that decision, especially for the controls your auditor cares most about.
+
+## How to start
+
+1. **Pick one framework** you are already audited against.
+2. **Enable Assurance on one OU** during the trial, not on the whole organization.
+3. **Compare its findings with your last audit report.** Do they agree? Where they differ, find out which one is right.
+4. **Watch the usage for a week** before widening the scope.
+5. **Involve your auditor early.** Ask whether they will accept evidence exported from Assurance and in what form.
+
+## The takeaway
+
+Compliance work has two parts: being in a good state, and proving it. Assurance automates much of the proving and shortens the time between a change and the discovery that it broke a control. For teams that lose weeks every year to evidence collection, that is a practical improvement, as long as nobody mistakes a green dashboard for the audit itself.

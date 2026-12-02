@@ -1,0 +1,104 @@
+---
+title: "AWS IAM Agent and Workload Identity: A Name for Every Agent"
+slug: aws-iam-agent-workload-identity-spiffe
+description: "AWS IAM now gives each agent or workload its own SPIFFE identity on top of its IAM role. How it works on EKS and AgentCore, with a diagram and limits."
+seoTitle: "AWS IAM Agent and Workload Identity (SPIFFE) Explained"
+seoDescription: "IAM agent and workload identity (preview, re:Invent 2026): per-agent SPIFFE identities, short-lived JWT and X.509 credentials, EKS Pod Identity, CloudTrail."
+author: jithendar-dharmapuri
+category: aws-cloud
+tags: [AWS, re:Invent 2026, IAM, Workload Identity, SPIFFE, Amazon EKS, EKS Pod Identity, AI Agents, CloudTrail, Zero Trust, Kubernetes]
+contentType: analysis
+status: review
+related:
+  - news/aws-greenlight-agent-guardrails-automated-reasoning
+  - news/aws-continuum-software-supply-chain-agents
+  - blog/deploy-roboshop-ai-amazon-eks
+sources:
+  - title: "AWS Identity and Access Management (IAM) announces support for agent and workload identity (preview)"
+    url: https://aws.amazon.com/about-aws/whats-new/2026/12/aws-iam-agent-workload-identity/
+    publisher: Amazon Web Services
+  - title: "Amazon EKS announces support for agent and workload identity (Preview)"
+    url: https://aws.amazon.com/about-aws/whats-new/2026/12/eks-supports-iam-for-agents-preview/
+    publisher: Amazon Web Services
+  - title: "IAM Agent and Workload Identity on EKS: Per-Pod SPIFFE Names, Preview Limits"
+    url: https://dev.to/damogallagher/iam-agent-and-workload-identity-on-eks-per-pod-spiffe-names-preview-limits-58ja
+    publisher: DEV Community
+  - title: "AWS builds for more ambitious agents"
+    url: https://aws.amazon.com/blogs/aws/aws-builds-for-more-ambitious-agents/
+    publisher: Amazon Web Services
+  - title: "SPIFFE: Secure Production Identity Framework for Everyone"
+    url: https://spiffe.io/
+    publisher: SPIFFE
+---
+
+*AWS announced this preview on 1 December 2026. This article was written on 2 December 2026 from the AWS announcements and early write-ups. I have not tested the preview. Where AWS has not published a detail, I say so.*
+
+Here is a problem every platform team with agents will meet. Ten agents run in one Amazon EKS cluster and share one IAM role. One of them deletes an S3 object it should not have touched. You open CloudTrail and see the role name. Which of the ten agents did it? The log cannot tell you.
+
+IAM roles answer "what is this caller allowed to do?". They were never designed to answer "which workload is this?". On day 2 of re:Invent 2026, AWS added the missing half: **agent and workload identity** in IAM, in preview.
+
+## What is new
+
+Each agent or workload gets its own verifiable identity that builds on the IAM role it already uses. AWS describes the split in one line: the role defines what it can do, and the identity shows which agent made each request.
+
+A "workload" here means any non-human caller: an application, a service or an automated workflow. So this is not only for AI agents. A normal microservice gets the same benefit.
+
+The main properties from the announcement:
+
+- **SPIFFE-compliant.** SPIFFE is an open standard for workload identity, used by projects such as SPIRE and by service meshes such as Istio. A standard format means systems outside AWS can verify the identity.
+- **Attested.** AWS issues an identity only after the service that runs the workload proves what it is. You cannot simply claim a name.
+- **Short-lived credentials.** The workload receives JWTs and X.509 certificates that renew automatically. There is no long-lived secret to leak.
+- **Named by you.** You choose identity names that match your business, such as a team and an agent name.
+- **Usable in policy and audit.** You can reference the identity in IAM policies and see it in AWS CloudTrail.
+- **One-time setup.** Setup is once per account or organization, and AWS says it scales to millions of agents and workloads.
+
+## How it works
+
+![AWS IAM agent and workload identity, in preview. On the left, where the workload runs: an Amazon EKS pod through EKS Pod Identity, where EKS verifies the pod first; Amazon Bedrock AgentCore Runtime; and AgentCore Gateway for tools and MCP servers. In the middle, AWS IAM with a one-time setup per account: step one, attestation, the platform proves what the workload really is; step two, an identity is issued with a SPIFFE-compliant name you choose per agent; step three, short-lived credentials, a JWT and an X.509 certificate, renewed automatically. On the right, what the identity opens: AWS services, where the IAM role decides what it may do, the identity shows which agent did it, and policies can name the identity; your own APIs, which verify the JWT or mTLS certificate; third-party services through the IAM Credential Broker preview; and AWS CloudTrail, where each request is traced to one agent.](/images/reinvent-2026-day2/iam-agent-workload-identity.svg)
+
+1. **Attestation.** The platform that runs the workload vouches for it. On EKS, the cluster verifies the pod before any identity is issued.
+2. **Issuance.** IAM issues a SPIFFE identity. In the SPIFFE standard an identity is a URI such as `spiffe://example.org/payments/refund-agent`. That example is only an illustration of the standard format. Check the IAM documentation for the exact layout AWS uses.
+3. **Credentials.** The workload receives a short-lived JWT and an X.509 certificate, and both rotate without your code doing anything.
+4. **Use.** The credentials work with AWS services, with your own APIs and with third-party services.
+
+At launch the supported runtimes are Amazon EKS, Amazon Bedrock AgentCore Runtime and AgentCore Gateway.
+
+## On Amazon EKS
+
+For Kubernetes teams the delivery mechanism is EKS Pod Identity. A pod already gets its IAM role that way. Now Pod Identity also gives the pod its own identity, and AWS says that identity stays with the workload whichever role it uses.
+
+This changes two daily tasks:
+
+- **Granting access.** You can give access to one specific workload instead of to every pod that shares a role.
+- **Auditing.** You can follow one workload's activity under a single identity, inside AWS and outside it.
+
+If you already run Istio or SPIRE, you know the pattern: the mesh gives every pod a SPIFFE identity for mTLS. The difference is that this identity is issued by IAM and understood by IAM policies and CloudTrail, so one name works from the mesh layer down to the AWS API layer.
+
+## Two related pieces
+
+The announcement mentions two companions under the "IAM for agents" name:
+
+- **AWS IAM Credential Broker (preview)** gives agents credentials for external services, so API keys for third-party tools do not have to sit in environment variables.
+- **Enterprise-Managed Authorization for AWS Sign-In** simplifies agent access to the AWS MCP Server.
+
+Other launches from the same day build on the identity. AWS Greenlight, which enforces business rules on agent actions, is described as working with IAM for agents.
+
+## Limits and open questions
+
+- **Preview.** AWS documentation describes the feature as subject to change. Do not build a production control on it yet.
+- **Regions.** IAM support is in all commercial Regions. One write-up notes that the EKS part excludes Bahrain and UAE.
+- **Cost.** The same write-up reports no extra charge during the preview, but X.509 certificates are billed through AWS Private CA. Check this before you issue a certificate to every pod.
+- **Runtimes.** Lambda, ECS and plain EC2 are not in the launch list.
+- **Details not yet in the announcement.** The policy condition keys, credential lifetimes, attestation methods and the CloudTrail event fields are in the documentation, not the announcement. Read them before you design policies.
+- **An identity is not a permission.** Giving each agent a name does not reduce what its role allows. If ten agents share an over-broad role, you now know which one misused it, but all ten still could.
+
+## What to do now
+
+1. **Count your shared roles.** Find every IAM role used by more than one workload. That list is where you are blind today.
+2. **Choose a naming scheme early.** Something like team, system and agent. Names are hard to change once policies and dashboards use them.
+3. **Try it in a non-production EKS cluster** and look at what CloudTrail records.
+4. **Plan to split roles later.** Identity gives you the data to see which permissions each workload really uses.
+
+## The takeaway
+
+Agents made an old gap urgent. A role says what a caller may do; until now nothing in IAM said who the caller was at the level of a single workload. A standard, attested, short-lived identity per agent closes that gap, and it is the base that rules, audits and investigations for agents will depend on.

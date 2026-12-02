@@ -1,0 +1,112 @@
+---
+title: "AWS Continuum for Software Supply Chain and Agents: Blocking Bad Packages Before Install"
+slug: aws-continuum-software-supply-chain-agents
+description: "AWS Continuum now checks open-source packages and MCP servers before install and finds shadow AI agents across clouds. How both previews work, with limits."
+seoTitle: "AWS Continuum: Supply Chain and Agent Security (Preview)"
+seoDescription: "AWS Continuum at re:Invent 2026: supply chain blocking for packages and MCP servers in public preview, and Continuum for agents in gated preview. Explained."
+author: jithendar-dharmapuri
+category: cybersecurity
+tags: [AWS, re:Invent 2026, AWS Continuum, Supply Chain Security, Open Source, MCP, AI Agents, Amazon Inspector, DevSecOps, Amazon EKS, CI/CD]
+contentType: analysis
+status: review
+related:
+  - news/aws-iam-agent-workload-identity-spiffe
+  - news/aws-assurance-ai-compliance-audit-readiness
+  - blog/dependabot-setup-five-repositories
+sources:
+  - title: "Introducing AWS Continuum for software supply chain (Preview)"
+    url: https://aws.amazon.com/about-aws/whats-new/2026/12/continuum-software-supply-chain-preview/
+    publisher: Amazon Web Services
+  - title: "Introducing AWS Continuum for agents (Gated Preview)"
+    url: https://aws.amazon.com/about-aws/whats-new/2026/12/aws-continuum-for-agents-gated-preview/
+    publisher: Amazon Web Services
+  - title: "AWS Continuum: Six Security Launches, What Is GA, and What Each Costs"
+    url: https://dev.to/damogallagher/aws-continuum-six-security-launches-what-is-ga-and-what-each-costs-4fbd
+    publisher: DEV Community
+  - title: "AWS expands autonomous security tools at re:Invent"
+    url: https://news.lavx.hu/article/aws-expands-autonomous-security-tools-at-re-invent
+    publisher: LavX News
+  - title: "AWS at re:Invent 2026: betting on the agentic cloud (keynote transcript)"
+    url: https://www.investing.com/news/transcripts/aws-at-reinvent-2026-betting-on-the-agentic-cloud-93CH-5059875
+    publisher: Investing.com
+---
+
+*AWS announced these Continuum capabilities on 1 December 2026. This article was written on 2 December 2026 from the AWS announcements and early coverage. I have not used the previews. Recap posts often list "AWS Continuum for software supply chain and agents" as one item. They are two separate capabilities with different preview status, and I cover both.*
+
+A developer types `npm install` and trusts that the package is what its name says. That trust has been abused for years with look-alike names, hijacked maintainer accounts and packages that run a script the moment they are installed. Now add AI coding agents, which install dependencies and connect to MCP servers many times a day with no person reading the name first. The number of install decisions has gone up, and the human check has gone down.
+
+AWS Continuum is AWS's autonomous security service, launched in June 2026. On day 2 of re:Invent it grew to cover the software supply chain and AI agents.
+
+## Part 1: Continuum for software supply chain
+
+### What it does
+
+The blocking capability, now in public preview, checks open-source packages and MCP servers **before** they are installed and blocks the ones identified as malicious. AWS says it connects to three places where installs happen:
+
+- developer workstations,
+- build pipelines,
+- AI coding agents.
+
+You enable it from the AWS Management Console.
+
+![AWS Continuum in two parts. Top, Continuum for software supply chain, check before install: a developer workstation running npm install or pip install, a build pipeline at its CI/CD dependency step, and an AI coding agent that adds packages and MCP servers all send install requests to Continuum blocking, which checks each package and MCP server before install using a behavioural detection engine that keeps the block list current. An allowed install continues from the registry; a blocked malicious package never reaches the build. Separately, runtime images in gated preview provide Python, Node.js, Java and Go on Amazon Linux 2027. Bottom, Continuum for agents, find what is already running: it scans AWS, Azure and Google Cloud, including containers and serverless functions that hide agents, with no tags or code changes, and builds an agent inventory of identity, permissions, models and tools, each with supporting evidence. It flags access beyond the agent's job and publishes agents on Amazon EKS to AWS Agent Registry so owners can claim them.](/images/reinvent-2026-day2/continuum-supply-chain-agents.svg)
+
+### Why "before install" matters
+
+Most dependency scanners work after the fact. They read a lockfile or a built image and report known vulnerabilities. That is useful for bugs, but it is too late for malware. A malicious package can steal credentials during installation through an install script. By the time a scanner reports it, the token is gone.
+
+Checking at install time closes that window. The package never lands on the laptop or the build runner.
+
+### Where the block list comes from
+
+Continuum uses a behavioural detection engine that keeps the block list current, so teams do not have to vet each package by hand. AWS backs this with a number: Amazon Inspector is credited on more than 195,000 malicious package reports in the OpenSSF Malicious Packages database, which is over 80% of all reports in it as of 13 November 2026.
+
+"Behavioural" suggests the engine looks at what a package does, such as network calls or file access during install, not only at its name or version. The announcement does not describe the method further, and it does not list which package managers and registries are supported. Check the documentation for the ecosystems you use.
+
+### MCP servers are part of the supply chain now
+
+Including MCP servers is the forward-looking part. An MCP server gives an agent tools. A malicious one can read whatever the agent can read and steer what the agent does next. Installing an MCP server is at least as sensitive as installing a library, and most organisations have no review step for it.
+
+### Hardened runtime images
+
+A second piece is in gated preview: secure-by-design runtime container images for Python, Node.js, Java and Go. They are built on Amazon Linux 2027, include only what is needed to run, and are patched for critical and high severity issues. Smaller base images mean fewer packages that can have vulnerabilities.
+
+### Status and price
+
+- **Blocking:** public preview in US East (N. Virginia), US West (Oregon) and Europe (Frankfurt), priced per package evaluation.
+- **Runtime images:** gated preview, by request.
+
+## Part 2: Continuum for agents
+
+### The shadow agent problem
+
+A team builds an agent, puts it in a container and deploys it. To the platform it looks like any other service. Nobody registered it as an agent, and the security team does not know it exists, which model it calls or what it can reach.
+
+Continuum for agents, in gated preview, finds AI agents running across AWS, Microsoft Azure and Google Cloud, including these unregistered ones. AWS says it needs no tagging, registration or code changes from developers.
+
+### What you get
+
+For each agent, an inventory entry lists its identity, permissions, models and tools, with evidence for each item. Continuum then flags access that goes beyond the agent's intended job. An agent that summarises support tickets and also holds write access to a production database is the kind of thing this should surface.
+
+Agents that run on Amazon EKS are published to AWS Agent Registry, part of Amazon Bedrock AgentCore, so their owners can claim them. That turns an unknown workload into one with a named owner.
+
+### Status
+
+Gated preview in US East (N. Virginia), US West (Oregon), Europe (Frankfurt) and Europe (Ireland). No pricing is published. The announcement does not explain how discovery works or how an agent's "intended job" is decided, and those two details determine how many false alarms you get.
+
+## Limits and open questions
+
+- **Previews change.** Do not make either capability your only control.
+- **A block list is not complete.** A new malicious package can exist for hours before any engine knows it. Lockfiles, pinned versions and a private registry still matter.
+- **Developer friction.** A wrongly blocked package stops work. Find out how exceptions are requested and how fast they are handled.
+
+## What to do now
+
+1. **Turn on the basics you control today:** committed lockfiles, pinned versions, and install scripts disabled where your package manager allows it.
+2. **Make an inventory of MCP servers** your teams use. Most organisations cannot produce this list.
+3. **Give CI the smallest credentials possible**, so a bad install has little to steal.
+4. **Try blocking in one pipeline** and measure evaluations per build, since the price is per evaluation.
+
+## The takeaway
+
+Agents install software and connect to tools faster than people can review. Continuum moves the check to the moment of install and adds a way to find agents nobody declared. Both are previews, and neither replaces basic dependency hygiene, but the direction is right: review has to be automatic, because the installer no longer is a person.

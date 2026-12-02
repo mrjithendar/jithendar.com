@@ -1,0 +1,104 @@
+---
+title: "Amazon Ergo Explained: AWS's First Open-Weight Model on Bedrock"
+slug: amazon-ergo-open-weight-model-bedrock
+description: "Amazon Ergo is a 1.1-trillion-parameter open-weight model for coding and agents. Price, speed, licence and the three ways to run it, with a diagram."
+seoTitle: "Amazon Ergo: Open-Weight Model on Bedrock Explained"
+seoDescription: "Amazon Ergo from re:Invent 2026: 1.1T parameters, 1M context, $1/$3 per million tokens on Bedrock, open weights on Hugging Face. What it means for engineers."
+author: jithendar-dharmapuri
+category: ai-engineering
+tags: [AWS, re:Invent 2026, Amazon Ergo, Amazon Bedrock, Open-Weight Models, LLM, AI Agents, Trainium, SageMaker]
+contentType: analysis
+status: review
+related:
+  - news/amazon-bedrock-gateway-smart-routing-cost-control
+  - news/amazon-ec2-p7-verarubin-ultraservers
+  - news/aws-greenlight-agent-guardrails-automated-reasoning
+sources:
+  - title: "AWS builds for more ambitious agents"
+    url: https://aws.amazon.com/blogs/aws/aws-builds-for-more-ambitious-agents/
+    publisher: Amazon Web Services
+  - title: "Amazon-FMR/Ergo model card"
+    url: https://huggingface.co/Amazon-FMR/Ergo
+    publisher: Hugging Face
+  - title: "Amazon is back in the LLM race with open-weights Ergo"
+    url: https://www.theregister.com/ai-and-ml/2026/12/02/amazon-is-back-in-the-llm-race-with-open-weights-ergo/5313855
+    publisher: The Register
+  - title: "Amazon Unveils Ergo, a Massive Open AI Model for Agentic Coding"
+    url: https://decrypt.co/384382/amazon-unveils-ergo-massive-open-ai-model-agentic-coding
+    publisher: Decrypt
+  - title: "AWS at re:Invent 2026: betting on the agentic cloud (keynote transcript)"
+    url: https://www.investing.com/news/transcripts/aws-at-reinvent-2026-betting-on-the-agentic-cloud-93CH-5059875
+    publisher: Investing.com
+---
+
+*Amazon announced Ergo on 1 December 2026 at re:Invent. This article was written on 2 December 2026. Every speed, price and benchmark figure below is Amazon's own unless I say otherwise, and no independent group has finished testing the model yet.*
+
+For years the question about Amazon and large language models was simple: where is their strong model? Ergo is the answer AWS gave on day 2 of re:Invent 2026. It is a large model for software engineering and agent work, it is served on Amazon Bedrock, and its weights are public. That last part is new for Amazon.
+
+This article explains what Ergo is, what it costs, how you can run it, and what I would check before moving a workload to it.
+
+## What Amazon released
+
+Ergo-1.0 is a mixture-of-experts model. The Hugging Face model card describes 1.1 trillion parameters in total, of which about 55 billion are active for each token. Press reading of the same card adds that the model has 256 routable experts and uses 8 of them per token, plus one shared expert.
+
+A mixture-of-experts design matters for cost. The model is very large on disk, but each token only pays for a small slice of it. That is how a 1.1-trillion-parameter model can be fast and cheap to serve.
+
+The other headline numbers:
+
+| Property | Value |
+| --- | --- |
+| Context window | 1 million tokens |
+| Maximum output | 128,000 tokens |
+| Bedrock price, input | $1 per million tokens |
+| Bedrock price, cached input | $0.03 per million tokens |
+| Bedrock price, output | $3 per million tokens |
+| Bedrock speed, standard | More than 400 output tokens per second |
+| Bedrock speed, turbo (limited preview) | Up to 2,200 output tokens per second |
+| Weights | Hugging Face, in MXFP4 (626 GB), MXFP8 and BF16 |
+
+AWS calls the prices introductory, so treat them as a starting point and not a promise.
+
+## Three ways to run it
+
+![Amazon Ergo deployment options. A coding agent or application calls Ergo on Amazon Bedrock, which is managed and has zero data retention. Standard mode runs at more than 400 output tokens per second on Trainium3 at 1 dollar per million input tokens and 3 dollars per million output tokens. Turbo mode, a limited preview, reaches up to 2,200 output tokens per second on Trainium3 with Trainium3SR and has no announced price. Both serve the same Ergo-1.0 model: a mixture of experts with 1.1 trillion parameters, 55 billion active per token, 256 experts with 8 used per token, a 1 million token context and 128 thousand token output. Outside Bedrock, the weights can be downloaded from Hugging Face as Amazon-FMR/Ergo in MXFP4 at 626 GB, MXFP8 and BF16, then run on your own hardware under the custom Ergo licence or customised in Amazon SageMaker AI.](/images/reinvent-2026-day2/ergo-deployment-options.svg)
+
+**1. Amazon Bedrock, standard mode.** This is the default path. You call the model through the Bedrock API and pay per token. The model card says Bedrock does not store prompts or outputs and does not train on them.
+
+**2. Amazon Bedrock, turbo mode.** Turbo is a limited preview. It runs on Trainium3 together with the new Trainium3SR chip, which AWS built to speed up the response-generation part of inference. The claimed 2,200 tokens per second is roughly five times the standard speed. AWS has not published a price.
+
+**3. Your own infrastructure.** Because the weights are public, you can download them and run Ergo on hardware you control, or customise it with your own data in Amazon SageMaker AI. This is the option for teams with strict data-location rules or a need to fine-tune.
+
+## What "open weight" means here
+
+Open weight is not the same as open source. Two points are worth knowing before you plan around it.
+
+First, the licence is custom. It is not Apache 2.0 or MIT. Early coverage describes it as free for most uses, including commercial products, and The Register reports that it carries conditions for companies that want to offer the model as a hosted service. Read the licence text yourself before you build a product on self-hosted Ergo.
+
+Second, self-hosting is a serious hardware project. The smallest published version is 626 GB. All of those weights must sit in accelerator memory even though only 55 billion parameters fire per token, so this needs a multi-GPU server, not a workstation. For most teams, Bedrock will be the cheaper way to use the model, and the open weights are an exit door and a fine-tuning option.
+
+## The performance claims
+
+Amazon says Ergo ranks first among the open-weight models it tested on its internal holdback evaluations and is competitive with leading proprietary models. Two comparisons from the keynote stand out: 50% faster than Kimi K3.1 Pro at 10% lower cost, and 3.5 times as fast as Claude Opus 5.5 at one tenth of the cost. Decrypt reports a score of 74.2% on the DeepSWE benchmark.
+
+I would hold these loosely. They are vendor numbers, partly on private test sets. "Competitive with" is not "equal to". The honest reading is that Ergo is aimed at the price and speed tier, not at beating the strongest proprietary model on the hardest task.
+
+## A quick cost example
+
+Take one agent task that reads 2 million input tokens across its steps and writes 100,000 output tokens.
+
+- Without caching: 2 x $1 + 0.1 x $3 = **$2.30**
+- With 1.5 million of those input tokens served from cache: 0.5 x $1 + 1.5 x $0.03 + 0.1 x $3 = about **$0.85**
+
+Agents re-read the same system prompt, tool definitions and files on every step, so the cached-input price matters more than the headline price. Design prompts so the stable part comes first.
+
+## What I would check before switching
+
+1. **Your own evaluation set.** Run the tasks you care about. A coding benchmark does not tell you how the model handles your Terraform modules or your runbooks.
+2. **Tool-calling reliability.** For agents, a model that picks the wrong tool one time in twenty is expensive no matter what the token price is.
+3. **Long-context behaviour.** A 1 million token window is useful only if answers stay accurate when it is nearly full. Test it.
+4. **Regional availability and quotas.** The announcement does not list Regions. Check the Bedrock console for yours.
+5. **Knowledge cutoff.** One write-up notes that the Hugging Face and Bedrock cards give different cutoffs (June and May 2026). Either way, use retrieval for anything recent.
+
+## The takeaway
+
+Ergo gives AWS customers a fast, cheap, first-party model for agent workloads, with an unusual extra: you can take the weights with you. Start with a small evaluation on Bedrock, measure cost per completed task and not cost per token, and keep the licence in mind if self-hosting is part of the plan.

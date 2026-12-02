@@ -1,9 +1,10 @@
 ---
 name: search-metadata
-description: Titles, meta descriptions, slugs and headings that match search intent without clickbait.
+description: "Titles, meta descriptions, slugs and headings that match search intent without clickbait."
 agents:
   - editorial.seo_editor
   - news.seo_editor
+  - article_packaging.packager
 tags: []
 enabled: true
 builtin: true
