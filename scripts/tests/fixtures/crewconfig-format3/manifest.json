@@ -1,0 +1,43 @@
+{
+  "kind": "moks-crewai-bundle",
+  "format": 3,
+  "min_format": 3,
+  "generator": "moks-cms",
+  "exported_at": "2026-11-24T10:29:33.568Z",
+  "source": "jithendar.com",
+  "app": {
+    "cms": "0336cc2d913b",
+    "agent": "88bf4ea2de96"
+  },
+  "checksum": "5e9f0a0f5fda00c6b550a6e0fa9004defed0ca520020c62282d577cb2add16ce",
+  "counts": {
+    "categories": 7,
+    "sources": 0,
+    "crews": 2,
+    "agents": 4,
+    "tasks": 4,
+    "skills": 1,
+    "flows": 2,
+    "schedules": 2,
+    "tools": 12,
+    "guardrails": 3
+  },
+  "unsupported": [
+    {
+      "component": "content profiles (writing and image)",
+      "reason": "Content flows name them by key (writing_profile_key, image_profile_key); they are edited under AI & SEO → Content → Profiles and are not part of the bundle yet. An import refuses a content flow whose profile this site lacks."
+    },
+    {
+      "component": "LLM provider keys, budgets and the agent's settings",
+      "reason": "Credentials and runtime limits: set per site in Settings (providers are listed read-only, with where their key is)."
+    },
+    {
+      "component": "run history, drafts and model state",
+      "reason": "Runtime data, not configuration."
+    },
+    {
+      "component": "model providers",
+      "reason": "The SEO agent did not list its LLM providers (GET /llm-providers)."
+    }
+  ]
+}

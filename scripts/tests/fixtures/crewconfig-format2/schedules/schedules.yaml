@@ -1,0 +1,18 @@
+# When flows start: cron in the schedule's time zone. A schedule's flow cannot change on import (rename it instead).
+schedules:
+- name: report-monthly
+  flow: report_flow
+  description: Monthly report and PDF, on the 2nd.
+  cron: 0 8 2 * *
+  timezone: Etc/UTC
+  inputs:
+    period: monthly
+  enabled: true
+- name: report-weekly
+  flow: report_flow
+  description: Weekly report and PDF.
+  cron: 0 8 * * 1
+  timezone: Etc/UTC
+  inputs:
+    period: weekly
+  enabled: true

@@ -1,0 +1,11 @@
+{
+  "yaml.schemas": {
+    "./crewconfig/schemas/crew.schema.json": "crewconfig/crews/*.yaml",
+    "./crewconfig/schemas/flow.schema.json": "crewconfig/flows/*.yaml",
+    "./crewconfig/schemas/builtin-flows.schema.json": "crewconfig/builtin-flows.yaml",
+    "./crewconfig/schemas/categories.schema.json": "crewconfig/categories.yaml",
+    "./crewconfig/schemas/schedules.schema.json": "crewconfig/schedules.yaml",
+    "./crewconfig/schemas/sources.schema.json": "crewconfig/sources.yaml",
+    "./crewconfig/schemas/reference.schema.json": "crewconfig/reference.yaml"
+  }
+}
