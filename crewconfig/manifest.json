@@ -9,7 +9,7 @@
     "cms": "0336cc2d913b",
     "agent": "88bf4ea2de96"
   },
-  "checksum": "01eca93aa5e9a0715ec93b74aad36c7c8213b760d09dbd7989fae459fc98b373",
+  "checksum": "09d3554a858452622a8d7e52662d9dfa7cf383fba56fe7c0a338e4119f9cae45",
   "counts": {
     "categories": 7,
     "sources": 0,
@@ -946,8 +946,7 @@
       "search-metadata": {
         "agents": [
           "editorial.seo_editor",
-          "news.seo_editor",
-          "article_packaging.packager"
+          "news.seo_editor"
         ]
       },
       "security-advisory": {
@@ -965,19 +964,12 @@
       "technical-fact-check": {
         "agents": [
           "editorial.reviewer",
-          "optimization.reviewer",
-          "postmortem.reviewer",
-          "upgrade_guide.reviewer",
-          "error_fix.reviewer",
-          "freshness.verifier"
+          "optimization.reviewer"
         ]
       },
       "technical-research": {
         "agents": [
-          "editorial.researcher",
-          "upgrade_guide.researcher",
-          "error_fix.diagnostician",
-          "freshness.verifier"
+          "editorial.researcher"
         ]
       },
       "topic-selection": {
@@ -1115,11 +1107,11 @@
     "skills:release-coverage": "c648ddd5985385e7812e2adbe08164b9e863e92deac06c0ffdbe356c49d3ed1a",
     "skills:search-cluster-coverage": "8f763887026bce6a999a892503a7b03e73df11cc5c74e6073bd839f72e9bb538",
     "skills:search-diagnosis": "86f0859e564dbb15aafff8be43347266f043c248b6f8204677f5782d4cb1cda9",
-    "skills:search-metadata": "7df022ffad084158fe9bb58ae108d0c719aed38d1e09799ddb58d5aea5fcd1d1",
+    "skills:search-metadata": "859a20175ce602b37893b0da4a2a3897913dcc69132a83ccaabb69a8c6934a82",
     "skills:security-advisory": "f0600194d668cd2944f046e4bfe2a84bbaccfcb11b1a2b0bb45767cb5c60eed7",
     "skills:seo-briefing": "a8b0f9e99e5efb1024eff86cc5846eff9c180b1e78a098c6c3642ae7d1c556f2",
-    "skills:technical-fact-check": "0b49132ebb2e545a4a701de3dab48a0a707c4c66708d60459a6d5f6e17c28ce9",
-    "skills:technical-research": "01daaf85800d969ab8208825ae29bc61ceb4b2ec8f9c849d29b4ad71efbfff21",
+    "skills:technical-fact-check": "b7b9afc8c77cea4b9a3dc31c50b4b05ff36174eb6ea06c591a1298f2c3a4ca58",
+    "skills:technical-research": "0a2f92c5947e6a35edc297bb65ce7e229a0229f18f23fa2f921fd787bef78f5f",
     "skills:topic-selection": "8c2c763339e1e41569b44df5210eccde372977b4aeddf79a349103b39eb75d7e",
     "skills:troubleshooting-article": "3a74a361d70e543d1d2d79d44fef2d1a6bef439edcd7221e6ada6c9df06e8d85",
     "flows:ask_gaps_flow": "d618f4a90d9875d4c9e5a5fe10c60dea91ed31334a2350e772bfbe645d2af7f7",
@@ -1591,7 +1583,7 @@
     },
     {
       "path": "skills/search-metadata/SKILL.md",
-      "sha256": "6b85cb01ecac8d64733dd5b90476bc92d8da51054f5e3cb205bb554fce1ae2aa"
+      "sha256": "69e5b4e601aae7363ed0295348313b0e574dd0263a48ba982a02024b16342fae"
     },
     {
       "path": "skills/security-advisory/SKILL.md",
@@ -1603,11 +1595,11 @@
     },
     {
       "path": "skills/technical-fact-check/SKILL.md",
-      "sha256": "dabfe3d55c642db3387dc23e385e414a8924592be8b2703475af8b96e15fcdb2"
+      "sha256": "9f41a9813d65a4ce8f5d721541f37f6eaf9a8c85a239cd092b75afd82e4b1baf"
     },
     {
       "path": "skills/technical-research/SKILL.md",
-      "sha256": "81d18b5c2eeeb7509f131ba9ea5a7eb63fc7de5db20da0473438c54ce4fa1f0e"
+      "sha256": "a165ed8ca8923338fe54e9e7218964ec6bc271b990590e60a90f0443d1f4c61b"
     },
     {
       "path": "skills/topic-selection/SKILL.md",
