@@ -1,13 +1,13 @@
 # Flow Series plan: steps run by the SEO agent's flow engine (custom_flow). The agent checks the steps before every save and every run.
 key: series_plan_flow
 label: Series plan
-description: "The Series planning crew plans a multi-part series on a topic from this site's articles, Search Console demand and your material: each part's result, outline, sources and links, and the order to write them in."
+description: "The Series planning crew plans a multi-part series on a topic from this site's articles, Search Console demand and your material: each part's result, outline, sources and links, and the order to write them in. Off until the run page shows step-flow outputs (moks-cms #255): switch it on after that release."
 categories:
   - content
   - research
 tags: []
 enabled: false
-disabled_reason: "Its result is the crew's answer, which the run page shows only after the moks-cms release that adds step-flow outputs to it. Switch it on then."
+disabled_reason: null
 definition: spec
 flow_name: custom_flow
 start: manual
