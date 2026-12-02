@@ -14,27 +14,35 @@ schedules:
     timezone: Etc/UTC
     inputs: {}
     enabled: true
+  - name: daily-search-pipeline
+    flow: custom_flow
+    description: "Daily except Monday: Search Console sync, GA4 sync, then Promotion (step flow daily_search_pipeline)."
+    cron: 10 6 * * 0,2-6
+    timezone: Etc/UTC
+    inputs:
+      flow: daily_search_pipeline
+    enabled: true
   - name: ga4-sync
     flow: ga4_sync_flow
-    description: Daily GA4 sync.
+    description: "Off: the daily search pipeline (Monday: weekly SEO pipeline) runs this flow now, after the steps it depends on. Was: Daily GA4 sync."
     cron: 20 6 * * *
     timezone: Etc/UTC
     inputs: {}
-    enabled: true
+    enabled: false
   - name: gsc-sync
     flow: gsc_sync_flow
-    description: Daily Search Console sync.
+    description: "Off: the daily search pipeline (Monday: weekly SEO pipeline) runs this flow now, after the steps it depends on. Was: Daily Search Console sync."
     cron: 10 6 * * *
     timezone: Etc/UTC
     inputs: {}
-    enabled: true
+    enabled: false
   - name: internal-linking
     flow: internal_linking_flow
-    description: Weekly internal links merged into open drafts, after the weekly drafts.
+    description: "Off: the weekly SEO pipeline runs this flow now, after the steps it depends on. Was: Weekly internal links merged into open drafts, after the weekly drafts."
     cron: 0 9 * * 1
     timezone: Etc/UTC
     inputs: {}
-    enabled: true
+    enabled: false
   - name: news-dispatch
     flow: news_dispatch_flow
     description: "Content flows: daily clean-up and gauges. The content flows themselves start on their own times (the one dispatcher)."
@@ -58,18 +66,18 @@ schedules:
     enabled: true
   - name: promotion
     flow: promotion_flow
-    description: Daily channel scores and post drafts for newly published articles, after the Search Console sync.
+    description: "Off: the daily search pipeline (Monday: weekly SEO pipeline) runs this flow now, after the steps it depends on. Was: Daily channel scores and post drafts for newly published articles, after the Search Console sync."
     cron: 40 7 * * *
     timezone: Etc/UTC
     inputs: {}
-    enabled: true
+    enabled: false
   - name: reindex
     flow: reindex_flow
-    description: Weekly incremental reindex of the article embeddings (publishing also reindexes each article).
+    description: "Off: the weekly index pipeline runs this flow now, after the steps it depends on. Was: Weekly incremental reindex of the article embeddings (publishing also reindexes each article)."
     cron: 17 3 * * 0
     timezone: Etc/UTC
     inputs: {}
-    enabled: true
+    enabled: false
   - name: report-monthly
     flow: report_flow
     description: Monthly report and PDF, on the 2nd.
@@ -88,25 +96,18 @@ schedules:
     enabled: true
   - name: seo-ml
     flow: seo_ml_flow
-    description: Weekly SEO models (decay, query clusters, intent, priority, related) and the retrieval eval, after the reindex.
+    description: "Off: the weekly index pipeline runs this flow now, after the steps it depends on. Was: Weekly SEO models (decay, query clusters, intent, priority, related) and the retrieval eval, after the reindex."
     cron: 47 4 * * 0
     timezone: Etc/UTC
     inputs: {}
-    enabled: true
+    enabled: false
   - name: tech-audit
     flow: tech_audit_flow
-    description: Weekly technical audit.
+    description: "Off: the weekly SEO pipeline runs this flow now, after the steps it depends on. Was: Weekly technical audit."
     cron: 0 3 * * 1
     timezone: Etc/UTC
     inputs: {}
-    enabled: true
-  - name: weekly-recommendations
-    flow: weekly_recommendations_flow
-    description: Weekly rules, scoring and the top drafts, after the syncs and the audit.
-    cron: 0 7 * * 1
-    timezone: Etc/UTC
-    inputs: {}
-    enabled: true
+    enabled: false
   - name: website-full-backup
     flow: backup_flow
     description: Creates a complete recoverable backup of jithendar.com
@@ -115,4 +116,27 @@ schedules:
     inputs:
       type: full
       notify: always
+    enabled: true
+  - name: weekly-index-pipeline
+    flow: custom_flow
+    description: "Sundays: the article reindex, then the SEO models and the retrieval eval (step flow weekly_index_pipeline)."
+    cron: 17 3 * * 0
+    timezone: Etc/UTC
+    inputs:
+      flow: weekly_index_pipeline
+    enabled: true
+  - name: weekly-recommendations
+    flow: weekly_recommendations_flow
+    description: "Off: the weekly SEO pipeline runs this flow now, after the steps it depends on. Was: Weekly rules, scoring and the top drafts, after the syncs and the audit."
+    cron: 0 7 * * 1
+    timezone: Etc/UTC
+    inputs: {}
+    enabled: false
+  - name: weekly-seo-pipeline
+    flow: custom_flow
+    description: "Mondays: the daily steps, then the technical audit, weekly recommendations and internal linking (step flow weekly_seo_pipeline)."
+    cron: 10 6 * * 1
+    timezone: Etc/UTC
+    inputs:
+      flow: weekly_seo_pipeline
     enabled: true

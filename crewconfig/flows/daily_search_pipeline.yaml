@@ -1,0 +1,33 @@
+# Flow Daily search pipeline: steps run by the SEO agent's flow engine (custom_flow). The agent checks the steps before every save and every run.
+key: daily_search_pipeline
+label: Daily search pipeline
+description: "Every day except Monday (the weekly SEO pipeline does these steps then): the Search Console sync, the GA4 sync, then Promotion once the Search Console data is in. Each step starts when the one before it has ended; Promotion is skipped, and says why, when the Search Console sync failed."
+categories:
+  - seo
+  - automation
+tags: []
+enabled: true
+disabled_reason: null
+definition: spec
+flow_name: custom_flow
+start: manual
+crews: []
+spec:
+  inputs: []
+  steps:
+    - id: gsc
+      kind: flow
+      label: Search Console sync
+      flow: gsc_sync_flow
+      on_failure: continue
+    - id: ga4
+      kind: flow
+      label: GA4 sync
+      flow: ga4_sync_flow
+      on_failure: continue
+    - id: promotion
+      kind: flow
+      label: Promotion
+      flow: promotion_flow
+      needs:
+        - gsc

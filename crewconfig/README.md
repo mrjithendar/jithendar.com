@@ -15,8 +15,8 @@ repository editor; `manifest.json` is rewritten by both (an import only warns wh
 | `agents/` | Agents | 32 | imported |
 | `tasks/` | Tasks | 33 | imported |
 | `skills/` | Skills | 22 | imported |
-| `flows/` | Flows | 27 | imported |
-| `schedules/schedules.yaml` | Schedules | 16 | imported |
+| `flows/` | Flows | 30 | imported |
+| `schedules/schedules.yaml` | Schedules | 19 | imported |
 | `tools/tools.yaml` | Tools | 12 | read-only |
 | `prompts/guardrails.yaml` | Prompt guardrails | 3 | read-only |
 
