@@ -1,7 +1,7 @@
 # CrewAI configuration
 
 The CrewAI setup of jithendar.com as files: every crew with its agents and tasks, every flow, skill, schedule and
-content source, and, read-only, the tools, prompt guardrails and model providers they run with. This folder is the
+content source, and, read-only, the tools and prompt guardrails they run with. This folder is the
 source the site's configuration is restored from after a deployment, and every change to it is a reviewed commit.
 
 Written by the CMS (AI & SEO → Configuration → Export, or Write to repository). Edit the files here or in the admin's
@@ -11,15 +11,14 @@ repository editor; `manifest.json` is rewritten by both (an import only warns wh
 |---|---|---|---|
 | `categories/categories.yaml` | Categories | 7 | imported |
 | `sources/sources.yaml` | Content sources | 0 | imported |
-| `crews/` | Crews | 5 | imported |
-| `agents/` | Agents | 17 | imported |
-| `tasks/` | Tasks | 18 | imported |
+| `crews/` | Crews | 11 | imported |
+| `agents/` | Agents | 32 | imported |
+| `tasks/` | Tasks | 33 | imported |
 | `skills/` | Skills | 22 | imported |
-| `flows/` | Flows | 22 | imported |
+| `flows/` | Flows | 27 | imported |
 | `schedules/schedules.yaml` | Schedules | 16 | imported |
 | `tools/tools.yaml` | Tools | 12 | read-only |
 | `prompts/guardrails.yaml` | Prompt guardrails | 3 | read-only |
-| `providers/providers.yaml` | Model providers | 0 | read-only |
 
 ## Editing
 

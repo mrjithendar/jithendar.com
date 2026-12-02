@@ -1,0 +1,37 @@
+# Crew Article packaging crew: made in the admin (a spec). The SEO agent checks it before every save and every run.
+key: article_packaging
+label: Article packaging crew
+description: "Writes one part of a finished article's packaging: its title, its meta description, or the checklist of what the author must confirm before publishing. The article flows run it once per part."
+objective: "Every AI draft reaches the review queue with a search-ready title and description, and with the list of claims the author must confirm before publishing."
+categories:
+  - content
+  - seo
+tags: []
+enabled: true
+definition: spec
+agents:
+  - packager
+tasks:
+  - package
+inputs:
+  - name: article
+    label: Article
+    description: The finished article body (MDX).
+    required: true
+  - name: part
+    label: Part
+    description: "title, description or checklist."
+    required: true
+  - name: topic
+    label: Search topic
+    description: Words to look up in Search Console for the title and description.
+    required: false
+  - name: notes
+    label: Author's notes
+    description: "The notes the article was written from, for the checklist."
+    required: false
+output:
+  format: text
+  required_keys: []
+  description: "The title, the meta description or the checklist, as plain text and nothing else."
+model: null

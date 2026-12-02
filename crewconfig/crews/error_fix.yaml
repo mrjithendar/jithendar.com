@@ -1,0 +1,37 @@
+# Crew Error fix crew: made in the admin (a spec). The SEO agent checks it before every save and every run.
+key: error_fix
+label: Error fix crew
+description: "Turns an error message and the author's notes into a troubleshooting article: the exact error, how to tell which cause applies, the fix for each cause and how to prevent it."
+objective: "Answer the exact error an engineer pastes into a search engine, with diagnosis before fixes and nothing that has not been verified."
+categories:
+  - content
+  - seo
+tags: []
+enabled: true
+definition: spec
+agents:
+  - diagnostician
+  - writer
+  - reviewer
+tasks:
+  - diagnose
+  - write
+  - review
+inputs:
+  - name: error
+    label: Error
+    description: "The exact error message or symptom, as it appeared."
+    required: true
+  - name: context
+    label: Context
+    description: "Where it happened: software and versions, platform, what was being done."
+    required: true
+  - name: notes
+    label: Author's notes
+    description: "What the author checked, what fixed it, command output."
+    required: false
+output:
+  format: text
+  required_keys: []
+  description: The finished troubleshooting article body in MDX.
+model: null
