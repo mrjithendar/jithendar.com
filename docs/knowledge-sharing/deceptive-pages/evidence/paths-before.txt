@@ -1,0 +1,40 @@
+# What anyone on the internet got from jithendar.com before Cloudflare Access, 2026-12-02 03:29 UTC.
+# curl from my laptop through Cloudflare, a desktop Chrome User-Agent, no cookies:
+#   curl -s -o /dev/null -w '%{http_code} %{redirect_url}' https://jithendar.com<path>
+
+/                            200
+/login                       200   (the site's own sign-in, for accounts on jithendar.com)
+/admin                       307 -> /login?next=%2Fadmin
+/argocd/                     200
+/kiali/                      200
+/chat/                       200
+/chat/auth                   200
+/llm/                        308 -> /llm/ui/
+/llm/ui/                     200
+/llm/sso/key/generate        303 -> /llm/ui/login
+/qdrant/dashboard            200
+/rag/playground/             200
+/rag/docs                    200   (the public RAG API's docs)
+/grafana/                    403   (Cloudflare's human check since 24 Nov)
+/prometheus/                 401   (gateway basic auth: a browser prompt, no page)
+/loki/                       401   (gateway basic auth)
+/docling/                    401   (gateway basic auth)
+/postgres/                   403   (IP allowlist)
+/redis/                      403   (IP allowlist)
+
+# 03:29:33, the page title each one served (curl -sL ... | grep -o '<title>[^<]*</title>')
+/argocd/            <title>Argo CD</title>
+/kiali/             <title>Kiali</title>
+/chat/auth          <title>Open WebUI</title>
+/llm/ui/login       <title>LiteLLM Dashboard</title>
+/qdrant/dashboard   <title>UI | Qdrant</title>
+/rag/playground/    <title>Docling Playground · moks-rag</title>
+/login              <title>Sign in | Jithendar.com</title>
+
+# 03:30:34, how each tool signs people in (their own public config endpoints)
+/kiali/api/auth/info       {"sessionInfo":{},"strategy":"token"}     a page asking for a token
+/argocd/api/v1/settings    no Dex, no OIDC                           a username and password form
+/chat/api/config           enable_signup false, no OAuth providers   an email and password form
+/llm/ui/login              LiteLLM's own username and password form
+/qdrant/dashboard          asks for an API key
+/rag/playground/           its own sign-in page (rag-api's, not a vendor's)

@@ -1,0 +1,286 @@
+---
+title: "Postmortem: Google Flagged My Blog as Deceptive Because My Admin Tools' Sign-in Pages Were Public"
+slug: deceptive-pages-safe-browsing-postmortem-jithendar-com
+description: "On 2 December 2026 Search Console showed Deceptive pages for jithendar.com. Public sign-in pages of Argo CD, LiteLLM and Open WebUI on the domain were why."
+seoTitle: "Google Safe Browsing Deceptive Pages on a Self-Hosted Blog: Postmortem"
+seoDescription: "Why Safe Browsing flagged my blog as deceptive: self-hosted Argo CD, LiteLLM and Open WebUI logins on my domain. How Cloudflare Access fixed it in an hour."
+author: jithendar-dharmapuri
+category: cybersecurity
+tags: [Postmortem, Google Safe Browsing, Search Console, Phishing, Cloudflare Access, Zero Trust, Istio, Kubernetes, Self-Hosting, SEO]
+contentType: analysis
+status: review
+featuredImage:
+  src: /images/deceptive-pages/deceptive-pages-before-after.png
+  alt: "Why Google called jithendar.com deceptive, and what changed on 2 December 2026, in three rows. Before, until 04:30 UTC: anyone, a reader, a bot or Google's Safe Browsing, goes through the Cloudflare proxy, which only does TLS and caching and lets every request through, to the Istio gateway, which routes each path to its tool with no sign-in of its own, to six sign-in pages, marked as the failure point: Argo CD, Kiali, Open WebUI, LiteLLM, Qdrant and the Docling Playground, answering 200 to anyone. A note says a well-known product's sign-in page on a domain that is not the product's is what phishing looks like to Safe Browsing, so it listed the site as deceptive. After: anyone goes through Cloudflare Access, which asks for an emailed code that only my address gets, then the Istio gateway, which will refuse requests with no Access token as the next step, then the same tools, whose own login now comes second. The 13 covered paths are listed: /argocd, /kiali, /chat, /llm, /qdrant, /rag/playground, /docling, /prometheus, /loki, /postgres, /redis, /ui and /v1, where Cloudflare's own login page answers first. Everything else is unchanged: readers and Googlebot go through the Cloudflare proxy with no email code to jithendar.com's articles, news, the site's own sign-in, the RAG API docs and the sitemap."
+  width: 1922
+  height: 1330
+related:
+  - blog/cloudflare-520-home-page-postmortem-jithendar-com
+  - blog/k3s-restart-loop-gatekeeper-validatingadmissionpolicy-postmortem
+sources:
+  - title: "Social engineering (phishing and deceptive sites)"
+    url: https://developers.google.com/search/docs/monitor-debug/security/social-engineering
+    publisher: Google Search Central
+  - title: "Security issues report"
+    url: https://support.google.com/webmasters/answer/9044101
+    publisher: Search Console Help
+  - title: "Safe Browsing repeat offenders"
+    url: https://developers.google.com/search/docs/advanced/security/safe-browsing-repeat-offenders
+    publisher: Google Search Central
+  - title: "Google Safe Browsing"
+    url: https://safebrowsing.google.com/
+    publisher: Google
+  - title: "Safe Browsing site status"
+    url: https://transparencyreport.google.com/safe-browsing/search
+    publisher: Google Transparency Report
+  - title: "Add a self-hosted public application"
+    url: https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/
+    publisher: Cloudflare
+  - title: "One-time PIN login"
+    url: https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/
+    publisher: Cloudflare
+  - title: "Session management"
+    url: https://developers.cloudflare.com/cloudflare-one/identity/users/session-management
+    publisher: Cloudflare
+  - title: "RequestAuthentication"
+    url: https://istio.io/latest/docs/reference/config/security/request_authentication/
+    publisher: Istio
+  - title: "Postmortem Culture: Learning from Failure"
+    url: https://sre.google/sre-book/postmortem-culture/
+    publisher: Google SRE
+---
+
+<Todo>Drafted 2026-12-02 from what I checked that day: Search Console, my inbox, Google's Safe Browsing lookup, curl from outside, the edge chart's git history and the cluster. The raw files are in docs/knowledge-sharing/deceptive-pages/evidence. Before publishing: (1) Request the review in Search Console and fill in when, what I wrote, and Google's answer. (2) Set CLOUDFLARE_ACCESS_TEAM_DOMAIN and CLOUDFLARE_ACCESS_AUDIENCES in the contabo-k3s environment, run Create Contabo k3s (plan, then apply, infrastructure only), check that a request straight to the server gets 403, then update "Where things stand", the follow-ups table and FIXES (f2) in build_diagrams.py. (3) Make the litellm-models workflow send the jithendar-ci service token. (4) Check Search Console, Settings, Users and permissions for owners I don't know, and say so in "Was I hacked?". (5) Add what jithendar.com served in September 2023 and before 12 February 2026, if I can find it, and what the www record is now (CNAME or A). (6) Then set status to published with a publishedAt time.</Todo>
+
+On the morning of 2 December 2026 I opened Google Search Console for jithendar.com and saw a red banner: **1 issue detected**. Under Security issues, Google listed **Deceptive pages**: "These pages attempt to trick users into doing something dangerous, such as installing unwanted software or revealing personal information." Until I fixed it, the banner said, browsers such as Chrome would warn people visiting the site. Where Google normally lists sample URLs, it said N/A.
+
+Nobody had hacked the blog. The deceptive pages were mine: the sign-in pages of the tools I run for myself on the same domain, such as Argo CD at `/argocd`, LiteLLM at `/llm` and Open WebUI at `/chat`. To Google, a well-known product's login form on a domain that doesn't belong to that product looks exactly like phishing. This is how I worked that out, why Google sees it that way, how I put the tools behind Cloudflare Access within the hour, and the broken `www` I found on the way.
+
+## Summary
+
+| | |
+|---|---|
+| **What Google said** | Search Console, Security issues: "Deceptive pages", sample URLs N/A. Google's public Safe Browsing lookup: jithendar.com has "some pages unsafe", for social engineering only; www.jithendar.com is clean. No email this time. |
+| **What that means** | Chrome can show "Deceptive site ahead" before a listed page opens, and Google Search can show the pages with a warning label or rank them lower. |
+| **What was wrong** | Six sign-in pages answered anyone: Argo CD, Kiali, Open WebUI, LiteLLM, Qdrant's Web UI and my own Docling Playground, all on paths of jithendar.com. |
+| **Root cause** | Inferred, because Google never named a page: a known product's sign-in form on a domain that isn't the product's matches Google's definition of social engineering almost word for word. Cloudflare Access, which I had built for exactly these paths on 12 November, had never been switched on. |
+| **Fix** | A Cloudflare Access application in front of 13 admin paths. Cloudflare's own login page answers first, sends a one-time code by email, and only my address gets one. Live at 04:30 UTC, 62 minutes after I saw the issue. |
+| **What kept working** | The blog: articles, news, the site's own sign-in, the public RAG API and the sitemap. Readers never see the email code. |
+| **Found on the way** | www.jithendar.com answered 522. Its DNS record still pointed at the Hetzner server I had moved away from. Fixed at 12:27 UTC. |
+| **Had happened before** | Yes. Google flagged "social engineering content" on this domain's home page on 1 September 2023 and cleared it on 9 September, and another security review passed on 12 February 2026. |
+| **Still open** | The gateway check that refuses requests going around Cloudflare, and the review in Search Console. |
+
+![Why Google called jithendar.com deceptive, and what changed on 2 December 2026, in three rows. Before, until 04:30 UTC: anyone, a reader, a bot or Google's Safe Browsing, goes through the Cloudflare proxy, which only does TLS and caching and lets every request through, to the Istio gateway, which routes each path to its tool with no sign-in of its own, to six sign-in pages, marked as the failure point: Argo CD, Kiali, Open WebUI, LiteLLM, Qdrant and the Docling Playground, answering 200 to anyone. A note says a well-known product's sign-in page on a domain that is not the product's is what phishing looks like to Safe Browsing, so it listed the site as deceptive. After: anyone goes through Cloudflare Access, which asks for an emailed code that only my address gets, then the Istio gateway, which will refuse requests with no Access token as the next step, then the same tools, whose own login now comes second. The 13 covered paths are listed: /argocd, /kiali, /chat, /llm, /qdrant, /rag/playground, /docling, /prometheus, /loki, /postgres, /redis, /ui and /v1, where Cloudflare's own login page answers first. Everything else is unchanged: readers and Googlebot go through the Cloudflare proxy with no email code to jithendar.com's articles, news, the site's own sign-in, the RAG API docs and the sitemap.](/images/deceptive-pages/deceptive-pages-before-after.svg)
+
+## What Google told me, and what it didn't
+
+The Security issues page had one entry, **Deceptive pages**, and Google's standard text for it. The **Sample URLs** field said N/A. Google's help page says that happens: "Occasionally you might have a security issue with no example URLs; this does not mean that no pages are affected, only that we could not generate samples for some reason." So I had to find the pages myself.
+
+There was no email either. Search Console writes to me about clicks and indexing, but nothing had come about a security issue. If I hadn't opened Search Console that morning, I wouldn't have known.
+
+Google's Transparency Report has a public site-status lookup, and the JSON behind it answers from a terminal:
+
+```bash
+curl -s 'https://transparencyreport.google.com/transparencyreport/api/v3/safebrowsing/status?site=jithendar.com'
+# [["sb.ssr",3,false,false,true,false,false,1793328713225,"jithendar.com",false]]
+```
+
+The second field is the status: `3` is what the public page shows as "Some pages on this site are unsafe", and the `true` in fifth place is the social-engineering flag. Every path I asked about got the same answer, because the lookup reports the site, not single pages. `www.jithendar.com` came back `1`, no unsafe content. That told me the listing was on the bare domain, where all my tools live.
+
+## Was I hacked? What I ruled out first
+
+"Deceptive pages" on a blog usually means someone got in and planted something: a fake login, a redirect, a script that pushes downloads. So before blaming myself, I checked the usual places from outside, with curl and no cookies:
+
+- **Scripts from other hosts.** The home page loads exactly two: Google AdSense and Google News (for Reader Revenue Manager). Nothing else.
+- **Pages I didn't write.** The sitemap has 101 URLs: 77 articles, the category, project and news pages, the policies and one author page. No user-made pages, no strange paths.
+- **Redirects someone could abuse** to send people elsewhere: `/login?next=`, Argo CD's `return_url`, LiteLLM's SSO path, and the common `/go`, `/out` and `/redirect`. None sent a visitor off the site.
+- **The site's own sign-in page**, `/login`. It asks for a jithendar.com account (email and password, or Google) and nothing else.
+
+Then I asked the paths of my tools, and six of them answered `200` with a sign-in page:
+
+| Path | What anyone got | Public since |
+|---|---|---|
+| `/argocd/` | Argo CD's username and password form | 8 November |
+| `/kiali/` | Kiali, asking for a token | 8 November |
+| `/chat/auth` | Open WebUI's email and password form | 26 November |
+| `/qdrant/dashboard` | Qdrant's Web UI, asking for an API key | 26 November |
+| `/llm/ui/login` | "LiteLLM Dashboard", username and password | 28 November |
+| `/rag/playground/` | my Docling Playground's sign-in | 29 November |
+
+The rest were already closed: `/grafana` sits behind Cloudflare's "verify you are human" check since 24 November, `/prometheus`, `/loki` and `/docling` ask for a gateway password in the browser's own prompt (no page at all), and `/postgres` and `/redis` only answer my own address.
+
+## Why Google called it deceptive
+
+Google's definition of social engineering says a page is deceptive when it "Pretend[s] to act, or look and feel, like a trusted entity", or tries "to trick you into doing something you'd only do for a trusted entity, like sharing a password". For phishing in particular: "The site tricks users into revealing their personal information (for example, passwords ...). In this case, the content pretends to act, or looks and feels, like a trusted entity."
+
+Put my LiteLLM page next to that. It shows LiteLLM's name and logo and asks for a username and password, on a domain that LiteLLM doesn't own. That is the definition, and the page being genuine doesn't change it. From outside, my real LiteLLM login and a copy built to steal passwords look the same. Google can't know which one it's looking at, and Safe Browsing is built to warn first.
+
+![How a self-hosted sign-in page looks to Google Safe Browsing. A page on my domain, jithendar.com/llm/ui/login, LiteLLM's Admin UI and the real thing, leads to what anyone sees: the LiteLLM name and logo, a username and password, on a domain LiteLLM does not own. That leads to Google's definition, pages that look and feel like a trusted entity and ask for sharing a password, and then to the Safe Browsing list, marked as the failure point: jithendar.com has some pages unsafe for social engineering, while www.jithendar.com is clean. The listing leads to what it does: Chrome shows Deceptive site ahead before the page opens, Search shows a warning label or ranks the pages lower, Search Console shows Deceptive pages with sample URLs N/A, and this time there was no email. That leads to what I can do: find what it matched, hide or remove it, then request a review in Search Console, which Google says takes from a few days to a few weeks, the same review a real phishing kit gets. A dashed arrow, hide the page, goes back to the first box. A note says the page is genuine and that does not help: from outside, my own LiteLLM login and a copy built to steal passwords look the same, and Google gave no sample URLs, which it says does not mean that no pages are affected.](/images/deceptive-pages/deceptive-pages-why.svg)
+
+Google never told me which page it matched, so this is an inference. But it's the only thing on the domain that fits: nothing was injected, nothing redirected, and these six pages are the only forms on jithendar.com that ask for a password for something other than the site itself.
+
+### Why it went this far
+
+The word I kept using that morning was "escalated". Looking back, four things turned self-hosted tools into a site-wide listing:
+
+1. **The pages multiplied fast.** Until 26 November only two tools showed a sign-in page, Argo CD and Kiali (Grafana's had gone behind the human check two days earlier). By 29 November there were six: Open WebUI, Qdrant's Web UI, LiteLLM and my Playground arrived in four days, each with its own login form.
+2. **The protection existed, switched off.** On 12 November I had added Cloudflare Access to my edge chart, with all of these paths in its list, and "off by default" in the commit message. I never created the Cloudflare side, so for 20 days it did nothing.
+3. **This domain has history.** On 1 September 2023, Google flagged "social engineering content" on jithendar.com, with the home page as its sample URL, and wrote that "affected pages have been demoted in Google's search results and browsers such as Google Chrome now display a warning". The review cleared it eight days later. On 12 February 2026 another security review passed. Whether that history made Safe Browsing quicker to list the domain again, Google doesn't say, and I won't guess.
+4. **Nothing told me.** No email, no sample URL. The only signal was a page I happen to open now and then.
+
+Google also has a rule for sites that keep coming back: "Sites that repeatedly switch between compliant and noncompliant behavior within a short window of time will be classified as Repeat Offenders", and then "the website owner will be unable to request additional reviews via Search Console" for 30 days. My three listings are months and years apart, so that isn't me. But the Security issues help is clear about how to get there: "Submitting a reconsideration request when the issue hasn't been fixed can cause longer turnaround time for the next request, or even get you marked as a repeat offender." So the order was fixed for me: hide every sign-in page first, check it from outside, and only then ask for a review, once.
+
+## Timeline
+
+![Public sign-in pages on jithendar.com from 8 November to 2 December 2026, as bars on a date axis. Argo CD and Kiali: public from 8 November until 2 December. Grafana's login: public from 8 November, then behind Cloudflare's human check from 24 November. Open WebUI: from 26 November. Qdrant's UI: from 26 November. LiteLLM: from 28 November. Docling Playground: from 29 November. Cloudflare Access: built on 12 November and switched off, so nothing was in front, until it went on on 2 December. A red line marks 2 December 03:28, when I saw Deceptive pages in Search Console. Below, nine numbered events on 2 December in UTC, the same as the timeline table in the article, and a note that this is not the first time: on 1 September 2023 Google flagged social engineering content on this domain with the home page as the sample URL and cleared it on 9 September, and on 12 February 2026 another security review passed.](/images/deceptive-pages/deceptive-pages-timeline.svg)
+
+All times are UTC, 2 December 2026, unless a date is given.
+
+| Time | What happened |
+|---|---|
+| 8 Nov 13:37 | The edge's routing table gets `/argocd`, `/kiali` and `/grafana`. Argo CD's and Kiali's sign-in pages are public from here. |
+| 12 Nov 02:41 | I add Cloudflare Access to the edge chart: the token check and the list of admin paths, off by default. |
+| 24 Nov 10:37 | Grafana goes public read-only behind Cloudflare's human check, which bots can't pass. |
+| 26 Nov | `/chat` (Open WebUI) at 08:33 and `/qdrant` at 14:59. |
+| 28 Nov 10:57 | `/llm`, LiteLLM's Admin UI. |
+| 29 Nov 04:07 | The Docling Playground goes live at `/rag/playground`. |
+| 03:28 | I see "Deceptive pages" in Search Console. Sample URLs N/A, no email. |
+| 03:29 | Six sign-in pages answer 200 to anyone. Safe Browsing: jithendar.com "some pages unsafe", social engineering; www clean. |
+| 03:31 | Nothing injected, no strange pages, no open redirect. I find my Access switch still off, with `/chat` and `/rag/playground` missing from its list. |
+| 03:42 | k8s-deployments #88 adds the two paths and a test. Merged at 03:48. |
+| 03:50 | #88 is on the Contabo cluster. Nothing changes for visitors yet, because Access is still off. |
+| 04:10 | Zero Trust: One-time PIN is the only login method. Then a service token for CI. |
+| 04:30 | The Access application is saved. Every admin path now redirects to Cloudflare's login; the blog is unchanged. |
+| 12:21 | Re-checking the public pages, I find `www.jithendar.com` answering 522. |
+| 12:27 | I replace the www record at Cloudflare. `www` redirects to `jithendar.com` again. |
+
+## How I fixed it
+
+### The switch I had built and never turned on
+
+Every request to jithendar.com goes through Cloudflare and then my cluster's Istio gateway, which routes by path: `/argocd` to Argo CD, `/llm` to LiteLLM, everything else to the site. On 12 November I had added two Istio objects to that gateway's chart, for the day I'd put Cloudflare Access in front:
+
+```yaml
+# RequestAuthentication: trust tokens signed by my Cloudflare Access team
+jwtRules:
+  - issuer: https://<team>.cloudflareaccess.com
+    jwksUri: https://<team>.cloudflareaccess.com/cdn-cgi/access/certs
+    audiences: [<the Access application's AUD tag>]
+    fromHeaders:
+      - name: cf-access-jwt-assertion
+# AuthorizationPolicy (DENY): on the admin paths, refuse any request without a valid token
+```
+
+Cloudflare Access adds a signed token in the `Cf-Access-Jwt-Assertion` header to every request it lets through. With these two objects, the gateway refuses the admin paths unless that token is there, so nobody can skip Cloudflare by connecting to the server's address directly. Terraform switches them on when it knows the team domain and the application's AUD tag. Both come from the Cloudflare side, which I had never set up. So the switch stayed off, and the paths stayed public.
+
+The list of paths had also fallen behind. `/chat` and `/rag/playground` had arrived after it was written. [k8s-deployments #88](https://github.com/mrjithendar/k8s-deployments/pull/88) adds them, and a test so the next tool can't slip past the same way:
+
+```yaml
+cloudflare:
+  access:
+    enabled: false        # Terraform turns it on
+    prefixes:
+      - /argocd
+      - /kiali
+      # ... /grafana, /prometheus, /loki, /postgres, /redis, /qdrant, /docling
+      - /chat             # Open WebUI: its sign-in page, its API and WebSocket
+      - /rag/playground   # the Playground's sign-in and its API; the rest of /rag stays public
+      - /llm
+      - /ui
+      - /v1
+```
+
+```python
+# tests/test_istio_edge.py: every route on jithendar.com is behind Access, or public for a stated reason
+NOT_BEHIND_ACCESS = {
+    '/rag': 'the public RAG API and /rag/docs; its sign-in page, /rag/playground, is behind Access',
+    '/moks': "MOKS SRE, the owner's own product and sign-in (not installed on the cluster today)",
+    '/roboshop': 'the Roboshop demo shop (not installed on the cluster today)',
+}
+
+def test_every_sign_in_page_is_behind_cloudflare_access():
+    prefixes = VALUES['cloudflare']['access']['prefixes']
+    for delegate in VALUES['root']['delegates']:
+        assert delegate['prefix'] in prefixes or delegate['prefix'] in NOT_BEHIND_ACCESS
+```
+
+I checked the test fails when `/chat` is taken out of the list. #88 merged at 03:48 and reached the cluster at 03:50, and nothing changed for visitors, as expected. The part that actually hides the pages is on Cloudflare.
+
+### The Cloudflare side
+
+In Cloudflare's dashboard, under Zero Trust:
+
+1. **Integrations, Identity providers.** The list had two: One-time PIN and "Cloudflare" (sign in with a Cloudflare account). I removed the second, so there's exactly one way in: Cloudflare emails a code, valid for 10 minutes, to an address the policy allows.
+2. **Access controls, Service credentials.** A service token, `jithendar-ci`, for the one GitHub workflow that calls LiteLLM's API from outside.
+3. **Access controls, Applications, Self-hosted.** One application with 13 destinations on jithendar.com: `argocd`, `kiali`, `prometheus`, `loki`, `postgres`, `redis`, `qdrant`, `docling`, `chat`, `rag/playground`, `llm`, `ui` and `v1`. Two policies: **Owner**, Allow, for my email address only, and **CI**, Service Auth, for that token only. I left `/grafana` out on purpose: it's public read-only, and the human check already keeps bots off it.
+
+The moment I saved the application, Cloudflare started answering those paths itself. The gateway objects from the previous section aren't needed for that. They're the second lock, for requests that go around Cloudflare.
+
+### Checking it from outside
+
+```bash
+for p in /argocd/ /kiali/ /chat/auth /llm/ui/login /qdrant/dashboard /rag/playground/ /docling/ \
+         /prometheus/ /loki/ /postgres/ /redis/ /ui/ /v1/ /grafana/ / /rag/docs /blog; do
+  printf '%-20s ' "$p"; curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' "https://jithendar.com$p"
+done
+```
+
+At 04:30 every admin path answered `302` to my team's login page on `cloudflareaccess.com`. That held without the trailing slash and for the APIs underneath them, such as `/argocd/api/v1/settings`, `/chat/api/config`, `/llm/v1/models` and `/rag/playground/api/repos`. `/grafana/` still answered the human check, and `/`, `/blog`, `/rag/docs`, `/sitemap.xml` and `/robots.txt` answered `200` as before. I also checked the site paths that start like an admin path: `/llms.txt` is not `/llm`, and `/login` is not `/loki`. Both still answered `200`.
+
+### What it costs me
+
+- **An email code per browser, per session.** Cloudflare's default session is 24 hours. A tool already open in a tab when the session ends keeps making background requests, which now get Cloudflare's login instead of data. It looks broken until I reload the page and sign in again.
+- **Automation needs the token.** The workflow that registers my LiteLLM models calls `https://jithendar.com/llm` from GitHub Actions. Until it sends `CF-Access-Client-Id` and `CF-Access-Client-Secret`, it gets Cloudflare's login page instead of LiteLLM.
+- **One more thing to remember.** A new tool on a path of jithendar.com now needs a line in the Access application too. The test catches the chart side, not the Cloudflare side.
+
+### Why not move the tools to a subdomain?
+
+I asked myself whether a separate host, something like `prod.jithendar.com`, would have been simpler. It would give the tools their own browser origin, which fixes other problems I've had from sharing one with the blog: Open WebUI's theme setting breaking Argo CD, and LiteLLM's admin session cookie being readable by the site's scripts. But a public LiteLLM login on `prod.jithendar.com` is the same thing to Safe Browsing, and it would show up in the same Search Console property, which covers the whole domain. Hiding the sign-in pages is the fix wherever they live. I may still move the tools later, with Access covering the whole host.
+
+## The www surprise
+
+With Access done, I re-checked the public site one page at a time, and `https://www.jithendar.com/` didn't answer. curl gave up after 15 seconds. A second try got Cloudflare's **522**, "connection timed out", after 20 seconds each time.
+
+`www` is proxied by Cloudflare, so Cloudflare was trying to reach a server behind it and getting nothing. I had just moved the site from Hetzner to a k3s cluster at Contabo. The Terraform that points DNS at the new cluster manages one name, `jithendar.com`. The `www` record was never part of the move, so it still pointed at the old Hetzner server, which no longer answers.
+
+The new cluster was already ready for `www`: its certificate covers `*.jithendar.com`, and the gateway redirects `www` to `jithendar.com`, keeping the path and the query. Only the DNS record was wrong. I replaced it at Cloudflare at 12:27, and `https://www.jithendar.com/blog?x=1` answered `308` to `https://jithendar.com/blog?x=1` in half a second.
+
+Safe Browsing had `www` as clean the whole time. It just didn't work, for anyone who typed it, or followed an old link that used it.
+
+## Impact
+
+- **Visitors.** Google says Chrome "may display a 'Deceptive site ahead' warning" for pages it lists. The lookup only says "some pages", so I don't know which pages showed the warning, or for how long before I noticed.
+- **Search.** "Pages or sites affected by a security issue can appear with a warning label in search results or an interstitial warning page in the browser." In 2023, Google wrote that the affected pages had been demoted. I'll watch Search Console's clicks until the issue clears.
+- **Security.** Each tool still had its own login. Being public meant being open to password guessing from anywhere, not open to anyone. I found no content I didn't put there, but I haven't yet gone through the tools' own login logs for failed attempts.
+- **Data.** Nothing lost.
+
+## Where things stand
+
+As I write this:
+
+1. **Cloudflare Access is live** on all 13 paths, since 04:30 UTC on 2 December. Google, readers and bots get Cloudflare's login page on those paths, and the blog itself is unchanged.
+2. **The gateway check is not on yet.** It needs the team domain and the AUD tag as two variables of the Contabo environment, then one plan and apply. Until then, someone who connects to the server's address directly can still reach the tools' own logins. Google doesn't do that: it reaches the site through DNS, which means through Cloudflare.
+3. **The review isn't requested yet.** I'll ask once, with what changed, after one more check from outside.
+4. **www is fixed.**
+
+## Follow-ups
+
+![What let it happen, and what I changed, as five causes each with its follow-up. Sign-in pages on the site's host, Argo CD, Kiali, Open WebUI, LiteLLM, Qdrant and my Playground all under jithendar.com: Cloudflare Access in front, 13 paths, an emailed code, only my address, live 2 December at 04:30 UTC. Access built, never switched on, in the edge chart since 12 November, waiting for a Cloudflare application I never made: the gateway checks the token, so requests that go around Cloudflare get 403, with two variables and one apply still open. New tools came without a check, four new sign-in pages in four days with two missing from the Access list: a test for every route, k8s-deployments 88, behind Access or listed as public with a reason, done. Nothing told me, no email this time and the issue sat in Search Console until I looked: check the status myself, Search Console's issues plus the Safe Browsing lookup in a scheduled job, not built. www left behind in the move, its record still pointing at the old server, 522 for anyone who typed www: www fixed at Cloudflare, 308 to jithendar.com again, done 2 December at 12:27 UTC.](/images/deceptive-pages/deceptive-pages-followups.svg)
+
+| Follow-up | Status |
+|---|---|
+| Cloudflare Access application in front of the 13 admin paths, One-time PIN, my address only | Done, 2 December 04:30 UTC |
+| `/chat` and `/rag/playground` in the gateway's Access list, and a test that every route is covered or listed as public | k8s-deployments #88, merged |
+| Gateway refuses admin paths without a valid Access token (two variables, then apply) | Open |
+| Request the review in Search Console, once | Open, after the gateway check |
+| The LiteLLM models workflow sends the `jithendar-ci` service token | Open |
+| A scheduled check of the Safe Browsing status, so I hear about the next one from my own alert | Not built |
+| `www.jithendar.com` back on the current cluster | Done, 2 December 12:27 UTC |
+
+## What I learned
+
+- **A sign-in page is content, and Google judges it like any other page.** A real Argo CD login on my blog's domain looks like a fake one. If a tool is only for me, nobody else should ever see its login form, Google included.
+- **"Built, off by default" is the same as not built.** My Access switch sat in the chart for 20 days, protecting nothing, while four new tools went live next to it.
+- **Hide everything before asking for a review.** Google's help warns that a review requested before the fix can slow the next one down, or get the site marked as a repeat offender for 30 days.
+- **Don't wait for an email.** This time Google didn't send one. Search Console's Security issues page, or the public status lookup, is the only way to know.
+- **A migration moves names, not just servers.** I moved `jithendar.com` and forgot `www`, and nothing complained until I looked.

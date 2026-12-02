@@ -1,0 +1,19 @@
+# www.jithendar.com, found while re-checking the public pages. Times UTC, 2 December 2026.
+
+12:20:42  curl https://www.jithendar.com/                 000 (no answer within 15 s)
+12:21:28  curl https://www.jithendar.com/  (three times)  522 after 19.9 s each
+          522 is Cloudflare's "connection timed out": the proxy could not reach the origin for www.
+          dig: www resolves to Cloudflare's addresses, so the record is proxied; the origin behind it is not shown.
+
+12:23     contabo-k3s/terraform/cloudflare.tf manages proxied A records for one name only, var.cloudflare.hostname =
+          "jithendar.com" (one per worker). www was never part of the move from Hetzner, so its record still pointed at
+          the old server, which no longer answers.
+12:23:54  The gateway's certificate on contabo-k3s: jithendar-com  Ready  [jithendar.com *.jithendar.com]
+          The edge already redirects www (root.aliases: [www.jithendar.com], 308, path and query kept).
+
+12:27     I replaced the www record at Cloudflare.
+12:27:27  https://www.jithendar.com/             308 -> https://jithendar.com/          0.52 s
+          https://www.jithendar.com/blog?x=1     308 -> https://jithendar.com/blog?x=1  0.52 s
+          http://www.jithendar.com/              301 -> https://www.jithendar.com/      0.28 s
+          https://www.jithendar.com/argocd/      308 -> https://jithendar.com/argocd/   (then the Access login)
+          followed to the end:                   200 https://jithendar.com/ (1 redirect)

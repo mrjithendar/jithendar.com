@@ -1,0 +1,33 @@
+# What Google told me, and when. Times UTC.
+#
+# 1. Search Console → Security & Manual Actions → Security issues, property sc-domain:jithendar.com,
+#    seen 2026-12-02 03:28 (copied from the page):
+
+  1 issue detected
+  Google has detected harmful content on some of your site's pages. We recommend that you remove it as soon as
+  possible. Until then, browsers such as Google Chrome will display a warning when users visit or download certain
+  files from your site.                                                       [Finished fixing?  REQUEST REVIEW]
+
+  Detected Issues
+  Deceptive pages
+    Description  These pages attempt to trick users into doing something dangerous, such as installing unwanted
+                 software or revealing personal information.
+    Sample URLs  N/A
+
+# 2. Search Console messages for jithendar.com in my inbox (sender sc-noreply@google.com), searched 2026-12-02.
+#    Subjects and dates only; the recipient address is left out.
+
+2023-09-01 13:22:49  [WNC-806900]  Social engineering content detected on https://jithendar[.]com/
+                     "Google's Safe Browsing systems have detected that some pages on your site might be hacked or
+                     might include third-party resources, such as ads that are designed to trick users into
+                     installing malicious software or giving up sensitive information. To protect your site's
+                     visitors, affected pages have been demoted in Google's search results and browsers such as
+                     Google Chrome now display a warning when users visit your site."
+                     Sample of URLs: http://jithendar[.]com/
+2023-09-09 17:23:00  [WNC-608000]  Review successful for https://jithendar.com/
+                     "Google has received and processed your security review request. ... The warnings visible to
+                     users are being removed from your site. This may take a few hours."
+2026-02-12 13:18:44  [WNC-608000]  Review successful for https://jithendar.com/   (same text)
+                     No detection message for this one is in the inbox, so I don't know what was flagged.
+2026-12-02           Nothing. No message about the current issue had arrived when I saw it in Search Console
+                     (searched 03:29 for the last 14 and 30 days).

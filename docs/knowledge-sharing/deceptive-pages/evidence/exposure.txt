@@ -1,0 +1,27 @@
+# When each sign-in page became public on jithendar.com, and when Cloudflare Access was built.
+# git log -S on deploy/minikube/istio/edge in mrjithendar/k8s-deployments (the edge's routing table), commit
+# times converted from IST to UTC. The same table served mk4 (Hetzner) and, from 30 November, contabo-k3s.
+
+2026-11-08 13:37  59d5f95  /argocd, /kiali, /grafana, /prometheus routes ("minikube setup")
+                           Argo CD and Kiali sign-in pages public from here. Grafana's login too, until 24 Nov.
+2026-11-09 03:24  4df70be  /postgres   (an IP allowlist: 403 for everyone else)
+2026-11-09 06:03  1061aa0  /redis      (an IP allowlist)
+2026-11-12 02:41  c71fb97  "Cloudflare proxy and Access on the edge (off by default)": the RequestAuthentication and
+                           AuthorizationPolicy templates and the access.prefixes list. Never switched on.
+2026-11-24 10:37  2f93564  #30: Grafana public, read-only, behind Cloudflare's human check (a 403 for bots)
+2026-11-26 08:33  01d6177  #35: /rag and /chat (Open WebUI)
+2026-11-26 14:59  262473c  #39: /qdrant (Qdrant's Web UI)
+2026-11-26 15:54  9b227ab  #40: /docling, behind a gateway basic auth
+2026-11-28 10:57  13e2e2e  #42: /llm (LiteLLM's Admin UI)
+2026-11-29 04:07           Docling Playground live at /rag/playground (moks-rag #23; served by rag-api under /rag)
+
+# Public sign-in pages of known products on 2 December: Argo CD, Kiali, Open WebUI, LiteLLM, Qdrant, plus my own
+# Docling Playground. access.prefixes had all of them except /chat and /rag/playground.
+
+## The fix in the repository
+2026-12-02 03:42:03  k8s-deployments #88 opened: /chat and /rag/playground into cloudflare.access.prefixes,
+                     a test that every route is behind Access or listed as public with a reason, the runbook
+2026-12-02 03:48:23  #88 merged (pytest and terraform checks green)
+2026-12-02 03:48:50  Create Contabo k3s (workflow_dispatch) started; success 03:52:35
+2026-12-02 03:50:40  helm release istio-edge revision 8 on contabo-k3s: /chat and /rag/playground in the list,
+                     cloudflare.access.enabled false (the switch is the environment's two variables)

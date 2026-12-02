@@ -1,0 +1,30 @@
+# Things I checked before blaming my own sign-in pages, 2026-12-02 03:30-03:31 UTC. Same curl as paths-before.txt.
+
+## Third-party scripts and iframes on the home page
+   (curl -sL ... | grep -oiE '<(script|iframe)[^>]+src="https?://[^/"]+')
+     1 https://news.google.com                    Reader Revenue Manager
+     1 https://pagead2.googlesyndication.com      AdSense
+   Nothing else is loaded from another host.
+
+## The sitemap: 101 URLs, all the site's own pages
+    77 /blog       5 /category    4 /projects    4 /news
+     1 each: /  /about  /authors  /contact  /cookies  /privacy-policy  /terms  /hire-me
+             /editorial-policy  /corrections-policy  /ai-use-policy
+   Author pages: /authors/jithendar-dharmapuri only. No user-made pages.
+
+## robots.txt
+   User-agent: *   Allow: /   Disallow: /api/   (and the same for the AI crawlers it names)
+
+## Redirects anyone could abuse to send people elsewhere (target https://example.org/x)
+/login?next=<target>                          200   (no redirect before signing in)
+/argocd/auth/login?return_url=<target>        200
+/llm/sso/key/generate?redirect=<target>       303 -> https://jithendar.com/llm/ui/login
+/chat/oauth/google/login?redirect=<target>    404
+/api/auth/callback?next=<target>              404
+/go?url=  /out?url=  /redirect?url=           404
+//example.org/                                308 -> https://jithendar.com/example.org/
+   None sends a visitor to another site.
+
+## The site's own sign-in page, /login
+   "Sign in to Jithendar.com. One account for readers, authors and editors. Continue with Google or use email."
+   One form: email + password, protected by Cloudflare Turnstile. It asks only for a jithendar.com account.

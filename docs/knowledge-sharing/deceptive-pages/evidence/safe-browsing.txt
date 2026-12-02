@@ -1,0 +1,34 @@
+# Google Safe Browsing site status, from the JSON endpoint behind the public Transparency Report page
+# (https://transparencyreport.google.com/safe-browsing/search). The endpoint is not documented. Reading of the
+# fields, from the public page's wording and the domains below:
+#   [1] status   1 = no unsafe content found, 3 = some pages on this site are unsafe,
+#                4 = what very large sites get (the page asks for a specific URL)
+#   [4] true     the social engineering (deceptive) flag; [2], [3], [5], [6] stay false here
+#   [7]          a timestamp in ms, per domain; its meaning is not documented
+#
+#   curl -s "https://transparencyreport.google.com/transparencyreport/api/v3/safebrowsing/status?site=<site>"
+
+## 2026-12-02 03:29:53 UTC
+jithendar.com                  [["sb.ssr",3,false,false,true,false,false,1793328713225,"jithendar.com",false]]
+https://jithendar.com/         [["sb.ssr",3,false,false,true,false,false,1793328713225,"https://jithendar.com/",false]]
+https://jithendar.com/llm/ui/  [["sb.ssr",3,false,false,true,false,false,1793328713225,"https://jithendar.com/llm/ui/",false]]
+https://jithendar.com/argocd/  [["sb.ssr",3,false,false,true,false,false,1793328713225,"https://jithendar.com/argocd/",false]]
+https://jithendar.com/chat/    [["sb.ssr",3,false,false,true,false,false,1793328713225,"https://jithendar.com/chat/",false]]
+https://jithendar.com/login    [["sb.ssr",3,false,false,true,false,false,1793328713225,"https://jithendar.com/login",false]]
+www.jithendar.com              [["sb.ssr",1,false,false,false,false,false,1793328713225,"www.jithendar.com",false]]
+
+# Every path gets the site's answer: the endpoint does not say which pages are listed.
+
+## 2026-12-02 03:53:26 UTC (after k8s-deployments #88 merged, before Access was on): unchanged
+jithendar.com                  [["sb.ssr",3,false,false,true,false,false,1793328713225,"jithendar.com",false]]
+
+## 2026-12-02 12:33:50 UTC, other domains, to see whether [7] is one global value: it is not
+example.com                    [["sb.ssr",1,false,false,false,false,false,1796212947296,"example.com",false]]
+google.com                     [["sb.ssr",4,false,false,false,false,false,1791190456485,"google.com",false]]
+github.com                     [["sb.ssr",4,false,false,false,false,false,1685383460015,"github.com",false]]
+jithendar.com                  [["sb.ssr",3,false,false,true,false,false,1793328713225,"jithendar.com",false]]
+www.jithendar.com              [["sb.ssr",1,false,false,false,false,false,1793328713225,"www.jithendar.com",false]]
+
+# 1793328713225 ms = 2026-10-30 02:51:53 UTC. example.com's value is the same day as the check, github.com's is
+# from 2023, so [7] is per domain (jithendar.com and www share one). Whether it marks when the flag started, I
+# can't tell.
