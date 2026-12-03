@@ -39,7 +39,7 @@ Amazon EC2's X family is built for that. On day 2 of re:Invent 2026, AWS made th
 
 ## Where Graviton5 fits
 
-Graviton is AWS's own Arm-based processor line. Graviton5 was first shown in December 2025 with the general-purpose M9g instances, which became generally available in June 2026. The X9g launch brings the same chip to memory-optimised shapes. In total AWS added six Graviton5 instance types this week, covering memory, storage and network-heavy work.
+Graviton is AWS's own Arm-based processor line. Graviton5 was first shown in December 2025 with the general-purpose M9g instances, which became generally available in June 2026. Memory-optimised R9g and R9gd instances followed in August 2026, and the X9g launch now brings the chip to the X family's larger 1:16 memory ratio. In total AWS added six Graviton5 instance types this week, covering memory, storage and network-heavy work.
 
 ## What X9g and X9gd offer
 
@@ -52,7 +52,7 @@ Compared with the Graviton4-based X8g, AWS states:
 
 Every size has a 1:16 ratio of vCPU to memory, so each vCPU comes with 16 GiB.
 
-![The Graviton5 memory-optimised family. At the top, AWS Graviton5 with Arm Neoverse V3 cores: up to 25 percent more compute than Graviton4 X8g, a 5 times larger L3 cache, DDR5 at 8800 MT/s, always-on memory encryption and the Nitro Isolation Engine with formally verified isolation. Below it, three instance types. X9g, generally available, has EBS-only storage, 1 to 192 vCPUs at a 1 to 16 ratio, 16 GiB to 3 TiB of memory, up to 100 Gbps network and up to 72 Gbps EBS. X9gd, generally available, has the same sizes plus local NVMe SSD from 59 GB up to three 3,800 GB drives, 11.4 TB, on the largest sizes and metal. X9gdz, in preview, uses a high-frequency Graviton5 with up to 96 vCPUs, 1.5 TiB of memory and 11.4 TB of local NVMe for single-thread speed in EDA, databases and simulation. Typical workloads: in-memory databases such as Redis or Valkey and SAP HANA, vector databases with big indexes kept in RAM for RAG retrieval, relational databases with large buffer pools and real-time analytics, and EDA and simulation.](/images/reinvent-2026-day2/ec2-x9g-graviton5-family.svg)
+![The Graviton5 memory-optimised family. At the top, AWS Graviton5 with Arm Neoverse V3 cores: up to 25 percent more compute than Graviton4 X8g, a 5 times larger L3 cache, DDR5 at 8800 MT/s, always-on memory encryption and the Nitro Isolation Engine with formally verified isolation. Below it, three instance types. X9g, generally available, has EBS-only storage, 1 to 192 vCPUs at a 1 to 16 ratio, 16 GiB to 3 TiB of memory, up to 100 Gbps network and up to 72 Gbps EBS. X9gd, generally available, has the same sizes plus local NVMe SSD from 59 GB up to three 3,800 GB drives, 11.4 TB, on the largest sizes and metal. X9gdz, in preview, uses a high-frequency Graviton5 with up to 96 vCPUs, 1.5 TiB of memory and 11.4 TB of local NVMe for single-thread speed in EDA, databases and simulation. Typical workloads: in-memory databases such as Redis or Valkey, vector databases with big indexes kept in RAM for RAG retrieval, relational databases with large buffer pools and real-time analytics, and EDA and simulation.](/images/reinvent-2026-day2/ec2-x9g-graviton5-family.svg)
 
 ### Sizes
 
@@ -89,7 +89,7 @@ A database lookup or a vector search touches memory in an unpredictable pattern.
 
 ## Workloads that fit
 
-- **In-memory databases and caches**: Redis or Valkey, Memcached, SAP HANA.
+- **In-memory databases and caches**: Redis or Valkey, Memcached. For SAP HANA, check SAP's certified hardware list first; AWS has not announced SAP certification for X9g.
 - **Vector databases**: large indexes for retrieval-augmented generation are memory-hungry, and recall and latency both suffer when the index does not fit in RAM.
 - **Relational databases** with large buffer pools.
 - **Real-time analytics.**
@@ -106,7 +106,7 @@ If you are on x86 today, the instance is the easy part. The software is the work
 
 ## Availability
 
-X9g and X9gd are generally available in US East (N. Virginia) and US West (Oregon), according to early write-ups, with Savings Plans, On-Demand and Spot purchasing. X9gdz is a preview with a sign-up on the product page. The product page itself does not list Regions, so confirm in the console before you plan a migration.
+X9g and X9gd are generally available in US East (N. Virginia) and US West (Oregon), according to AWS's launch announcement, with Savings Plans, On-Demand and Spot purchasing. X9gdz is a preview with a sign-up on the product page. The product page itself does not list Regions, so confirm in the console before you plan a migration.
 
 ## The takeaway
 
