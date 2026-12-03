@@ -39,11 +39,15 @@ sources:
 ---
 <Todo>Drafted 2026-11-19 from moks-tech/kubernetes d9b6c49, mrjithendar/moks-sre 982dd05 and read-only checks on mk4 the same day. Before publishing: (1) run Knowledge → Rebuild index and the OpenSearch clean-up, then rewrite "Where this stands" and fill in the two TODO numbers below; (2) confirm the reasons given for PostgreSQL over LanceDB are the ones you want to state; (3) then set status to published with a publishedAt time.</Todo>
 
-MOKS, my SRE investigation portal, searches its own knowledge base (runbooks, design docs, skills) for almost every question it answers. On mk4, my three-node k3s cluster on Hetzner, that search ran on a bundled OpenSearch pod. On 19 November 2026 I replaced it with PostgreSQL and pgvector, embedded by **BAAI bge-m3** running on **Ollama** inside the cluster.
+MOKS, my SRE investigation portal, searches its own knowledge base (runbooks, design docs, skills) for almost every question it answers. On mk4, my k3s cluster on Hetzner, that search ran on a bundled OpenSearch pod. On 19 November 2026 I replaced it with PostgreSQL and pgvector, embedded by **BAAI bge-m3** running on **Ollama** inside the cluster.
 
 The same bge-m3 pod also serves seo-agent, the service behind this site's Ask the Blog and news desk. Changing the model there turned out to be its own project, so it has [its own article](/blog/switch-embedding-model-bge-m3-seo-agent-jithendar-com). This one covers the shared model service and the MOKS side.
 
-:::callout{type="info" title="Where this stands (19 November 2026)"}
+:::callout{type="info" title="Update, 3 December 2026"}
+On 26 November bge-m3 moved into the `rag` namespace, where the [shared RAG platform](/blog/shared-hybrid-rag-platform-qdrant-bge-m3-k3s-hetzner) serves it to every caller, and the `embeddings` namespace below is gone. On 29 November I took MOKS itself off mk4. What follows is the move as I made it on 19 November.
+:::
+
+:::callout{type="info" title="Where this stood (19 November 2026)"}
 **Merged and running:** the bge-m3 service, MOKS's embedding config, pgvector in the MOKS database, and `rag.backend: postgres`. **Not done yet:** the index rebuild that adds vectors (until then search is keyword-only, and says so) and deleting the old OpenSearch objects, which are still running.
 :::
 
@@ -51,7 +55,7 @@ The same bge-m3 pod also serves seo-agent, the service behind this site's Ask th
 
 ## The problem: a 2.5 GiB search engine doing keyword search
 
-mk4 runs on three Hetzner cax21 servers: 4 arm64 vCPUs and 8 GiB of memory each. Before this change, memory requests on the three nodes stood at 82%, 89% and 65%. MOKS's search stack accounted for a good share of that:
+mk4's three workers are Hetzner cax21 servers: 4 arm64 vCPUs and 8 GiB of memory each. Before this change, memory requests on the three nodes stood at 82%, 89% and 65%. MOKS's search stack accounted for a good share of that:
 
 - the `moks-opensearch` StatefulSet, requesting **2 GiB**, with a 20 Gi local-path volume (reclaim policy `Retain`) on worker2;
 - **OpenSearch Dashboards**, requesting another **512 Mi**;
