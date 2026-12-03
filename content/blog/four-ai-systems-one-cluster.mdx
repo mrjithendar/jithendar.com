@@ -31,10 +31,14 @@ I run four AI systems on one k3s cluster. They do different jobs: one investigat
 **The model proposes, code decides.** The language model receives evidence that has been redacted and wrapped in tags marking it as untrusted. It returns *requests* (tool calls, a plan, a list of SKUs) or *text*. It never holds credentials. Code decides what is in scope, who may do what, how much may be spent, and whether anything changes in the world.
 
 :::callout{type="info" title="Two systems called Moks"}
-**MOKS** (capitals) is my SRE investigation portal at [jithendar.com/moks](https://jithendar.com/moks). **Moks** is the RoboShop shopping widget at `/roboshop/moks`. They share a name and nothing else: different repositories, different code, no calls between them.
+**MOKS** (capitals) is my SRE investigation portal. **Moks** is the RoboShop shopping widget at `/roboshop/moks`. They share a name and nothing else: different repositories, different code, no calls between them.
 :::
 
 ::toc
+
+:::callout{type="info" title="Update, 3 December 2026"}
+Two things changed after I wrote this. On 29 November I took MOKS, the SRE agent, off the cluster; its code and database are kept. And I'm moving everything from mk4 to a new k3s cluster at Contabo. The rule this post is about, and the code that enforces it, haven't changed.
+:::
 
 ## The platform
 
