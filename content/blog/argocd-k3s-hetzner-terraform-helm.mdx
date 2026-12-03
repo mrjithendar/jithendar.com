@@ -1,8 +1,8 @@
 ---
-title: "How We Deployed Argo CD on k3s at Hetzner: Terraform, the Helm Chart and Every Value Explained"
+title: "How I Installed Argo CD on k3s with Terraform and Helm: Every Value Explained"
 slug: argocd-k3s-hetzner-terraform-helm
-description: "How Argo CD runs at jithendar.com/argocd on a k3s cluster on Hetzner: Terraform's helm_release, the argo-cd chart, every value, Valkey and Cloudflare."
-seoTitle: "Argo CD on k3s (Hetzner) with Terraform and Helm: A Walkthrough"
+description: "How I installed Argo CD on my k3s cluster with Terraform's helm_release: the argo-cd Helm chart, every value, Valkey as its cache, Istio and Cloudflare."
+seoTitle: "Install Argo CD on k3s with Terraform and the Helm Chart"
 seoDescription: "Install Argo CD with the argo-cd Helm chart from Terraform on k3s at Hetzner: values explained, external Valkey, Istio sub-path routing, Cloudflare caching."
 author: jithendar-dharmapuri
 category: kubernetes
@@ -57,9 +57,13 @@ sources:
 
 Argo CD runs on mk4, my k3s cluster on Hetzner Cloud, and answers at [jithendar.com/argocd](https://jithendar.com/argocd). It keeps 26 Applications in sync with Git: the MOKS SRE portal and the RoboShop demo shop. This article covers the part those Applications take for granted: **how Argo CD itself got onto the cluster**.
 
-That means the cluster underneath, the Terraform that installs Argo CD, the **argo-cd Helm chart and every value we give it**, its cache on a shared Valkey, and how a request for `/argocd` gets from a browser through Cloudflare, a Hetzner load balancer and Istio to the right pod. It ends with the four caching bugs Cloudflare found for us on 19 November and the commits that fixed them. How the applications are then deployed *through* Argo CD (AppProjects, the app of apps, the sync policy, the `:latest` trap) is the companion article, [How We Deploy to Kubernetes with Argo CD](/blog/argocd-gitops-deploy-k3s-app-of-apps).
+That means the cluster underneath, the Terraform that installs Argo CD, the **argo-cd Helm chart and every value I give it**, its cache on a shared Valkey, and how a request for `/argocd` gets from a browser through Cloudflare, a Hetzner load balancer and Istio to the right pod. It ends with the four caching bugs Cloudflare caused on 19 November and the commits that fixed them. How the applications are then deployed *through* Argo CD (AppProjects, the app of apps, the sync policy, the `:latest` trap) is the companion article, [Argo CD App of Apps on k3s](/blog/argocd-gitops-deploy-k3s-app-of-apps).
 
 Everything below is taken from Git and from the running cluster. Each code block names its file, and the [references](#git-references) at the end link every commit.
+
+:::callout{type="info" title="Update, 3 December 2026"}
+Three things changed after I wrote this. On 29 November I took MOKS off mk4, so its nine Applications (`moks-root` and the eight it wrote) are gone; the 17 RoboShop Applications are still there. On 2 December `/argocd` went behind Cloudflare Access, the first item under [What's next](#whats-next) ([why it couldn't wait](/blog/deceptive-pages-safe-browsing-postmortem-jithendar-com)). And I'm moving everything off mk4 to a new k3s cluster at Contabo. The install below is mk4's as it was on 20 November.
+:::
 
 :::callout{type="info" title="At a glance (20 November 2026)"}
 **Cluster:** mk4, k3s v1.37.2+k3s1, one cax11 control plane and three cax21 workers (arm64) in Falkenstein. **Installed by:** Terraform, `helm_release.argocd` in `minikube-infrastructure/argocd.tf`. **Chart:** `argo-cd` 10.10.5 from argoproj/argo-helm, which ships **Argo CD v3.5.5**. **Values:** `deploy/minikube/argocd/values.yaml` plus one block from Terraform. **Cache:** the shared Valkey, ACL user `argocd`, database 7. **Helm revision:** 6.
@@ -328,14 +332,14 @@ Version 10.10.5 can render these components:
 | `argocd-server` | Deployment | Yes: UI, REST and gRPC API, login |
 | `argocd-repo-server` | Deployment | Yes: clones Git, runs `helm template` or `kustomize build` |
 | `argocd-application-controller` | StatefulSet | Yes: compares Git with the cluster and syncs |
-| `argocd-applicationset-controller` | Deployment | Yes (see Step 5: we tried to turn it off) |
-| `argocd-redis` / `redis-ha` | Deployment / StatefulSet | No: we use Valkey |
+| `argocd-applicationset-controller` | Deployment | Yes (see Step 5: I tried to turn it off) |
+| `argocd-redis` / `redis-ha` | Deployment / StatefulSet | No: I use Valkey |
 | `argocd-dex-server` | Deployment | No: no SSO |
 | `argocd-notifications-controller` | Deployment | No |
 | `argocd-commit-server` | Deployment | No (off by default) |
 | CRDs `Application`, `AppProject`, `ApplicationSet` | CustomResourceDefinition | Yes, with `helm.sh/resource-policy: keep` |
 
-The chart is big. Its default `values.yaml` is **4,951 lines**, and rendering it with our values produces **33,555 lines** of YAML, **30,890 of which are the three CRDs**. Our values file is about 150 lines, comments included. Before changing anything, look at what the chart offers and what it will render:
+The chart is big. Its default `values.yaml` is **4,951 lines**, and rendering it with my values produces **33,555 lines** of YAML, **30,890 of which are the three CRDs**. My values file is about 150 lines, comments included. Before changing anything, look at what the chart offers and what it will render:
 
 ```bash
 # Every default, with comments
@@ -349,7 +353,7 @@ grep '^kind:' rendered.yaml | sort | uniq -c
 
 Helm merges values in order: the chart's defaults first, then each document in `values = [...]`, each overriding the one before. On mk4 that's the chart defaults, then `values.yaml`, then Terraform's `yamlencode()` block. Maps merge key by key, and lists are replaced whole.
 
-![deploy/minikube/argocd/values.yaml and what each block makes the argo-cd chart 10.10.5 (Argo CD v3.5.5) render. configs.cm (url https://jithendar.com/argocd, admin.enabled true, users.anonymous.enabled false) renders ConfigMap argocd-cm: the external URL, the local admin user on, anonymous off. configs.params (server.insecure true, server.rootpath and server.basehref /argocd, redis.db 7) renders ConfigMap argocd-cmd-params-cm, read by every component as environment variables, to which the chart adds redis.server. configs.rbac (policy.default empty) renders ConfigMap argocd-rbac-cm: a user without a role gets nothing, admin is role:admin built in. server, controller and repoServer (one replica each, Service ClusterIP, no Ingress, requests 50m/128Mi, 100m/256Mi and 100m/256Mi) render the argocd-server and argocd-repo-server Deployments and the argocd-application-controller StatefulSet with limits 500m/512Mi, 1/1Gi and 1/1Gi. redis and redis-ha disabled with externalRedis valkey-master and existingSecret argocd-redis-valkey render no Redis pod; REDIS_USERNAME and REDIS_PASSWORD come from the Secret Terraform writes. dex and notifications disabled are not rendered. applicationSet enabled false is ignored, because this chart has no such switch: the applicationset controller is rendered anyway and running, with no ApplicationSet. extraObjects render VirtualService argocd (the /argocd delegate with two routes) and NetworkPolicy istio-sidecars. Terraform's global.podAnnotations checksum/redis makes every pod roll when the Valkey password changes. Chart defaults we keep: crds.install and crds.keep true, global.networkPolicy.create true, giving 3 CRDs kept on uninstall and ingress NetworkPolicies for server, repo-server and controller. Merge order: the chart's 4,951-line values.yaml, then our file, then Terraform's block; rendered, 33,555 lines, 30,890 of them the three CRDs.](/images/argocd-k3s-hetzner/argocd-helm-values.svg)
+![deploy/minikube/argocd/values.yaml and what each block makes the argo-cd chart 10.10.5 (Argo CD v3.5.5) render. configs.cm (url https://jithendar.com/argocd, admin.enabled true, users.anonymous.enabled false) renders ConfigMap argocd-cm: the external URL, the local admin user on, anonymous off. configs.params (server.insecure true, server.rootpath and server.basehref /argocd, redis.db 7) renders ConfigMap argocd-cmd-params-cm, read by every component as environment variables, to which the chart adds redis.server. configs.rbac (policy.default empty) renders ConfigMap argocd-rbac-cm: a user without a role gets nothing, admin is role:admin built in. server, controller and repoServer (one replica each, Service ClusterIP, no Ingress, requests 50m/128Mi, 100m/256Mi and 100m/256Mi) render the argocd-server and argocd-repo-server Deployments and the argocd-application-controller StatefulSet with limits 500m/512Mi, 1/1Gi and 1/1Gi. redis and redis-ha disabled with externalRedis valkey-master and existingSecret argocd-redis-valkey render no Redis pod; REDIS_USERNAME and REDIS_PASSWORD come from the Secret Terraform writes. dex and notifications disabled are not rendered. applicationSet enabled false is ignored, because this chart has no such switch: the applicationset controller is rendered anyway and running, with no ApplicationSet. extraObjects render VirtualService argocd (the /argocd delegate with two routes) and NetworkPolicy istio-sidecars. Terraform's global.podAnnotations checksum/redis makes every pod roll when the Valkey password changes. Chart defaults I keep: crds.install and crds.keep true, global.networkPolicy.create true, giving 3 CRDs kept on uninstall and ingress NetworkPolicies for server, repo-server and controller. Merge order: the chart's 4,951-line values.yaml, then my file, then Terraform's block; rendered, 33,555 lines, 30,890 of them the three CRDs.](/images/argocd-k3s-hetzner/argocd-helm-values.svg)
 
 ## Step 5: values.yaml, block by block
 
@@ -430,7 +434,7 @@ externalRedis:
   existingSecret: argocd-redis-valkey
 ```
 
-Argo CD uses Redis only as a cache: rendered manifests, application trees, session state. It's safe to lose. The chart's default is its own Redis Deployment. We turned that off and pointed Argo CD at the cluster's **shared, highly available Valkey**, which every application on mk4 uses (its own article: [One Redis for Every App](/blog/valkey-redis-sentinel-minikube-terraform)).
+Argo CD uses Redis only as a cache: rendered manifests, application trees, session state. It's safe to lose. The chart's default is its own Redis Deployment. I turned that off and pointed Argo CD at the cluster's **shared, highly available Valkey**, which every application on mk4 uses (its own article: [One Redis for Every App](/blog/valkey-redis-sentinel-minikube-terraform)).
 
 Isolation comes from Valkey's ACLs. `redis.tf` gives each tenant a user that can open only its own database numbers and can't run admin commands:
 
@@ -462,7 +466,7 @@ applicationSet:
 
 ### Objects the release carries: extraObjects
 
-`extraObjects` is a list of arbitrary manifests that the chart renders as they are, so they're installed, upgraded and removed together with Argo CD. We use it for two objects that belong to Argo CD but that the chart doesn't know about.
+`extraObjects` is a list of arbitrary manifests that the chart renders as they are, so they're installed, upgraded and removed together with Argo CD. I use it for two objects that belong to Argo CD but that the chart doesn't know about.
 
 The first is the **NetworkPolicy for the Istio sidecars**. With `global.networkPolicy.create: true` (the chart's default), the chart gives the server, repo-server and controller ingress NetworkPolicies that admit only Argo CD's own ports. Prometheus also needs to scrape each sidecar's own ports:
 
@@ -503,7 +507,7 @@ argocd-server-7bfcddc746-x6sqc                      2/2     Running   w1
 
 `2/2` is Argo CD plus its Istio sidecar. The sidecars run as Kubernetes native sidecars, so they start before the application container and stop after it.
 
-![Inside namespace argocd, where istio-injection is enabled and every pod is 2 of 2. You reach argocd-server (UI, REST and gRPC API, login, RBAC, sessions, about 102 Mi in use) from a browser at /argocd or the argocd CLI over gRPC-web. argocd-server asks argocd-repo-server for manifests; the repo-server runs git fetch against GitHub (moks-sre and roboshop-ai, public HTTPS, no repository credentials) and then helm template or kustomize build, using about 56 Mi. The application-controller, a StatefulSet with one replica using about 298 Mi, asks the repo-server to render, compares desired state from Git with live state from the Kubernetes API, and syncs the workloads in namespaces moks-sre (8 apps) and roboshop-ai (17). The controller caches in Valkey (valkey-master.redis, ACL user argocd, database 7 only, STRICT mTLS). The applicationset-controller is running but no ApplicationSet exists; it uses about 44 Mi. NetworkPolicies: the chart's for server, repo-server and controller, and ours letting monitoring reach the sidecar ports 15020 and 15090. Server, repo-server and controller all cache in Valkey; every key has a TTL, so Valkey may evict it and Argo CD recomputes it. In use on 20 November 2026: about 500 Mi for Argo CD plus about 166 Mi for four sidecars.](/images/argocd-k3s-hetzner/argocd-components.svg)
+![Inside namespace argocd, where istio-injection is enabled and every pod is 2 of 2. You reach argocd-server (UI, REST and gRPC API, login, RBAC, sessions, about 102 Mi in use) from a browser at /argocd or the argocd CLI over gRPC-web. argocd-server asks argocd-repo-server for manifests; the repo-server runs git fetch against GitHub (moks-sre and roboshop-ai, public HTTPS, no repository credentials) and then helm template or kustomize build, using about 56 Mi. The application-controller, a StatefulSet with one replica using about 298 Mi, asks the repo-server to render, compares desired state from Git with live state from the Kubernetes API, and syncs the workloads in namespaces moks-sre (8 apps) and roboshop-ai (17). The controller caches in Valkey (valkey-master.redis, ACL user argocd, database 7 only, STRICT mTLS). The applicationset-controller is running but no ApplicationSet exists; it uses about 44 Mi. NetworkPolicies: the chart's for server, repo-server and controller, and mine letting monitoring reach the sidecar ports 15020 and 15090. Server, repo-server and controller all cache in Valkey; every key has a TTL, so Valkey may evict it and Argo CD recomputes it. In use on 20 November 2026: about 500 Mi for Argo CD plus about 166 Mi for four sidecars.](/images/argocd-k3s-hetzner/argocd-components.svg)
 
 Two details in the picture are worth calling out:
 
@@ -662,7 +666,7 @@ None of them affects what's running, which is exactly why they went unnoticed.
 
 ## What's next
 
-- **Cloudflare Access in front of `/argocd`.** The edge chart already has the check: with it on, the gateway refuses `/argocd`, `/grafana`, `/kiali` and the other admin paths unless the request carries a valid Access token. It's off until the Zero Trust application exists. Until then, Argo CD's own login is the only gate.
+- **Cloudflare Access in front of `/argocd`.** Done on 2 December 2026; the gateway's own token check, below, is still to come. The edge chart already has the check: with it on, the gateway refuses `/argocd`, `/grafana`, `/kiali` and the other admin paths unless the request carries a valid Access token. It's off until the Zero Trust application exists. Until then, Argo CD's own login is the only gate.
 - **SSO instead of the shared `admin` user**, once more than one person needs in. That would turn Dex back on, and `configs.cm.url` already has the right value for the callback.
 - **Chart upgrades through pull requests.** The next argo-cd release is a one-line change of `version` in `argocd.tf`. Diff `helm template` output for the old and new versions before applying, because that diff is how the ignored `applicationSet` key turned up.
 
