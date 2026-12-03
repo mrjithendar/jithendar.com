@@ -26,6 +26,10 @@ So before I switch it on, I wanted a way to *measure* retrieval instead of tryin
 
 One thing up front: in the cluster manifests Ask the Blog is still off (`ASK_BLOG_ENABLED: "false"`). The evaluation is part of how I decide when it's ready.
 
+:::callout{type="info" title="Update, 3 December 2026"}
+Ask the Blog is on now (`ASK_BLOG_ENABLED: "true"`). Two other things changed since I wrote this. On 26 November the site switched its embeddings from bge-small to bge-m3, so the numbers below are bge-small's and the bge-m3 run is still to come ([the switch](/blog/switch-embedding-model-bge-m3-seo-agent-jithendar-com)). And on 1 December the per-flow CronJobs, `seo-flow-ml` included, became one dispatcher CronJob that starts each flow from a schedule kept in the site's database. The question set itself is described field by field in [Inside rag_eval.yaml](/blog/rag-eval-yaml-question-set-ask-the-blog).
+:::
+
 ## What Ask the Blog does with a question
 
 The answer path is a plain async pipeline in the `seo-agent` service. It is deliberately not a CrewAI crew, because a multi-agent run per visitor question would be too slow and too expensive.
@@ -120,7 +124,7 @@ The reports go into the job summary. The ones worth keeping I commit by hand und
 
 ### 3. Every Sunday: watch the live index
 
-The third place is the weekly ML CronJob, `seo-flow-ml`, which runs at 04:47 UTC on Sundays. Its last step runs the same question set against the **live** retriever, with the production index and whatever `RAG_MODE` is set:
+The third place is the weekly ML flow, which ran as the CronJob `seo-flow-ml` at 04:47 UTC on Sundays when I wrote this (it is now a schedule run by the dispatcher). Its last step runs the same question set against the **live** retriever, with the production index and whatever `RAG_MODE` is set:
 
 ```python
 # services/seo-agent/app/seo_ml/train.py (excerpt)
