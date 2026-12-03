@@ -127,7 +127,7 @@ No `--flannel-backend` any more: flannel uses its default VXLAN over the private
 
 There's no hosts file: Terraform writes `ansible_host` resources into its state, and the `cloud.terraform.terraform_provider` inventory plugin reads them. k3s comes from [k3s-ansible](https://github.com/k3s-io/k3s-ansible), pinned in `ansible/requirements.yml` to commit `f6b040a` (main, 17 November), because the workflow runs it with the SSH key and the join secret. `manage_firewall: false` is set because its own rules would open the API, kubelet and flannel ports to everyone. `ansible/prepare.yml` owns the firewall: SSH with keys only, ufw denying by default, 6443 open only to the `ADMIN_CIDRS` secret, everything between the nodes, 80/443 on the workers.
 
-What's open today: SSH from anywhere, because GitHub's runners change addresses (keys only), and 80/443 on the workers, where the Istio gateway itself only lets Cloudflare's addresses through. Turning on Contabo's firewall is next. [ASK JITHENDAR: what will Contabo's firewall allow: 80/443 from Cloudflare's ranges only, and 22 from where, given GitHub's runners change addresses?]
+What's open today: SSH from anywhere, because GitHub's runners change addresses (keys only), and 80/443 on the workers, where the Istio gateway itself only lets Cloudflare's addresses through. Turning on Contabo's firewall is next.
 
 Every Ansible task is an SSH round trip from the runner, so `ansible/ansible.cfg` cuts them down:
 
