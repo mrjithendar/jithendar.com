@@ -99,14 +99,14 @@ Nine at launch: US East (N. Virginia and Ohio), US West (Oregon), Europe (Irelan
 **Think twice:**
 
 - You already run a platform. This site, for example, is a Next.js app on a Kubernetes cluster with its own PostgreSQL, deploy workflow and monitoring. Moving it would trade control I use for convenience I do not need.
-- You need specific PostgreSQL extensions, versions or tuning. The announcement does not list what is supported.
-- You worry about lock-in. The database is standard PostgreSQL, which helps. The generated Data API and the auth integration are Amplify-specific, so plan how you would leave.
+- You need specific PostgreSQL extensions or tuning. The documentation says the database runs PostgreSQL 17, but I could not find a list of supported extensions.
+- You worry about lock-in. AWS says the stack is built on open standards: the database is PostgreSQL 17, the generated Data API is PostgREST-compatible, and sign-in runs on managed Better Auth, an open-source framework. That helps, but the deploy commands, plans and preview environments are Amplify's own, so plan how you would leave.
 
 ## Open questions
 
-- Which PostgreSQL version and extensions are available, and how backups and point-in-time recovery work.
-- The hard limits of each plan.
-- Whether this third version gets long-term commitment. The New Stack's headline, that AWS is once again trying to make Amplify "a thing", reflects a fair doubt after two earlier generations.
+- Which PostgreSQL extensions are available (the version is PostgreSQL 17), and how restores work in practice. The pricing page lists point-in-time recovery as none on Basic, 7 days on Pro and 14 days on Pro Plus.
+- How the published allowances (compute hours, backend capacity units, database storage) translate into real traffic for your app, given that a resource pauses when it reaches its allowance.
+- Whether this third version gets long-term commitment, a fair doubt after two earlier generations.
 
 ## How to try it safely
 
