@@ -1,8 +1,8 @@
 ---
-title: "One Redis for Every App: A Highly Available Valkey Cluster on k3s with Terraform"
+title: "Highly Available Valkey (Redis) on k3s with Sentinel and Terraform"
 slug: valkey-redis-sentinel-minikube-terraform
-description: "How we replaced four Redis pods with one shared, highly available Valkey on k3s: Sentinel, HAProxy, per-app ACLs, Istio mTLS, Terraform and an FAQ."
-seoTitle: "Highly Available Redis (Valkey) on k3s with Terraform"
+description: "How I replaced four Redis pods with one shared, highly available Valkey on k3s: Sentinel failover, HAProxy, per-app ACLs, Istio mTLS, Terraform and an FAQ."
+seoTitle: "Highly Available Valkey (Redis) on k3s with Sentinel"
 seoDescription: "A shared Valkey 9 on k3s (Hetzner Cloud): Sentinel failover, an HAProxy master proxy, per-app ACL users and databases, Istio STRICT mTLS, troubleshooting."
 author: jithendar-dharmapuri
 category: kubernetes
@@ -51,15 +51,19 @@ sources:
 
 <Todo>Updated on 2026-11-14 for k3s on Hetzner Cloud from the kubernetes repository and read-only kubectl. On k3s the release runs two pods, not three, and automatic failover on the loss of the primary's node is gone ("What two pods cost"). The figures and the failover measurement are from the three-pod setup on Minikube and say so. A leftover claim data-valkey-2 is Pending in namespace redis.</Todo>
 
-Until November 2026, four applications on `mk4` (the cluster that runs this website, Harbor and RoboShop AI) each ran their own Redis: one single pod each, no replica, no failover, four passwords typed into four Secrets. This article explains how we replaced them with **one shared, highly available Valkey** (the open source, Redis-compatible fork): a primary and a replica on two nodes, Sentinel failover, a proxy that hides the failover from applications, and one ACL user and database range per application. Everything is installed from Terraform as Helm releases, next to the [shared PostgreSQL cluster](/blog/cloudnativepg-postgres-cluster-minikube-terraform) we built the same week.
+Until November 2026, four applications on `mk4` (the cluster that runs this website, Harbor and RoboShop AI) each ran their own Redis: one single pod each, no replica, no failover, four passwords typed into four Secrets. This article explains how I replaced them with **one shared, highly available Valkey** (the open source, Redis-compatible fork): a primary and a replica on two nodes, Sentinel failover, a proxy that hides the failover from applications, and one ACL user and database range per application. Everything is installed from Terraform as Helm releases, next to the [shared PostgreSQL cluster](/blog/cloudnativepg-postgres-cluster-minikube-terraform) I built the same week.
 
 It is written for DevOps and SRE engineers who know Kubernetes basics (Pods, Services, StatefulSets, PersistentVolumeClaims) and have used Redis as a cache or a queue, but have not run it highly available.
 
-We built it on 9 November 2026 on Minikube, with three pods. A day later mk4 moved to **k3s on Hetzner Cloud** (one control-plane node and three `cax21` Arm workers), where it runs two. Everything below describes the k3s cluster, read from the repositories and from `kubectl` on 14 November 2026; measurements from the Minikube days are marked. Versions are what `mk4` runs, not recommendations: Valkey 9.1.0 (Redis protocol 7.2.4), chart `cloudpirates/valkey` 0.25.16, HAProxy 3.4, `redis_exporter` 1.95.0, RedisInsight 3.8.0, k3s v1.37.2+k3s1, Istio 1.30.7.
+I built it on 9 November 2026 on Minikube, with three pods. A day later mk4 moved to **k3s on Hetzner Cloud** (one control-plane node and three `cax21` Arm workers), where it runs two. Everything below describes the k3s cluster, read from the repositories and from `kubectl` on 14 November 2026; measurements from the Minikube days are marked. Versions are what `mk4` runs, not recommendations: Valkey 9.1.0 (Redis protocol 7.2.4), chart `cloudpirates/valkey` 0.25.16, HAProxy 3.4, `redis_exporter` 1.95.0, RedisInsight 3.8.0, k3s v1.37.2+k3s1, Istio 1.30.7.
+
+:::callout{type="info" title="Update, 3 December 2026"}
+The same Terraform also installs this Valkey on the k3s cluster at Contabo, where the site now runs. Everything below is mk4 as it was on 14 November.
+:::
 
 ## 1. Why one shared Redis
 
-### What we had
+### What I had
 
 | Application | Old Redis | What it stores |
 |---|---|---|
@@ -70,7 +74,7 @@ We built it on 9 November 2026 on Minikube, with three pods. A day later mk4 mov
 
 Four pods, four volumes on Minikube's default `standard` StorageClass (mk4 was Minikube then), and four places to upgrade and monitor. Losing any node took one of them down, and because `standard` volumes have no node affinity, a rescheduled Redis pod could come up on **another node's empty folder**. For a cache that only logs users out. For Harbor's jobservice queue and the practice executor queue it loses jobs.
 
-### What we wanted
+### What I wanted
 
 - **Survive a node failure** with no human involved, and survive a rolling update without dropping writes.
 - **One address per application** that keeps working across a failover, without teaching every client library about Sentinel.
@@ -85,7 +89,7 @@ Argo CD keeps its own `argocd-redis`. The GitOps controller must not depend on s
 
 The word *cluster* means two different things here, and the choice between them is the first decision to make.
 
-| | Replication + Sentinel (what we built) | Redis Cluster mode |
+| | Replication + Sentinel (what I built) | Redis Cluster mode |
 |---|---|---|
 | Data | every pod holds **all** keys | keys are **sharded** over primaries (16,384 hash slots) |
 | Pods for HA | 3 (1 primary, 2 replicas) | 6 (3 primaries, each with a replica) |
@@ -93,15 +97,15 @@ The word *cluster* means two different things here, and the choice between them 
 | Multi-key commands | work on any keys | keys must hash to the same slot |
 | Solves | availability | availability **and** data size / write throughput beyond one node |
 
-Our whole dataset is **7.6 MB** against a 512 MB limit. Sharding would solve a problem we do not have, double the pods and force every application (Harbor, RoboShop, the practice executor) onto cluster-aware clients. So "the Redis cluster" in this article is three Valkey pods in a replication group, supervised by Sentinel. If one application ever outgrows a single node, it gets its own sharded cluster; the shared one stays simple.
+My whole dataset is **7.6 MB** against a 512 MB limit. Sharding would solve a problem I do not have, double the pods and force every application (Harbor, RoboShop, the practice executor) onto cluster-aware clients. So "the Redis cluster" in this article is three Valkey pods in a replication group, supervised by Sentinel. If one application ever outgrows a single node, it gets its own sharded cluster; the shared one stays simple.
 
 ### Why Valkey instead of Redis
 
-In 2024 Redis moved away from its BSD licence, and the Linux Foundation started [Valkey](https://www.linuxfoundation.org/press/linux-foundation-launches-open-source-valkey-community) from the last BSD-licensed Redis. It speaks the same protocol (our server reports `redis_version:7.2.4`), so `redis-cli`, `redis_exporter`, RedisInsight and every client library work unchanged. Valkey 9 also added the ACL feature this whole design leans on: **`db=`**, which limits a user to specific database numbers.
+In 2024 Redis moved away from its BSD licence, and the Linux Foundation started [Valkey](https://www.linuxfoundation.org/press/linux-foundation-launches-open-source-valkey-community) from the last BSD-licensed Redis. It speaks the same protocol (my server reports `redis_version:7.2.4`), so `redis-cli`, `redis_exporter`, RedisInsight and every client library work unchanged. Valkey 9 also added the ACL feature this whole design leans on: **`db=`**, which limits a user to specific database numbers.
 
 ### Why the cloudpirates chart
 
-We needed one chart that runs Valkey, Sentinel **and** a master proxy in the same pod, uses the official `valkey/valkey` image (multi-arch; `mk4` is arm64) and supports `existingSecret` for the admin password. `cloudpirates/valkey` does all three and is published as an OCI chart on Docker Hub.
+I needed one chart that runs Valkey, Sentinel **and** a master proxy in the same pod, uses the official `valkey/valkey` image (multi-arch; `mk4` is arm64) and supports `existingSecret` for the admin password. `cloudpirates/valkey` does all three and is published as an OCI chart on Docker Hub.
 
 ## 3. Architecture
 
@@ -147,7 +151,7 @@ resource "kubernetes_namespace_v1" "redis" {
 }
 ```
 
-Unlike `postgres-db`, this namespace **is** in the mesh. Redis has no TLS of its own here, so Istio's mTLS is what encrypts replication, Sentinel gossip and every client connection. It also gives us workload identities to write authorization rules against (section 4.6).
+Unlike `postgres-db`, this namespace **is** in the mesh. Redis has no TLS of its own here, so Istio's mTLS is what encrypts replication, Sentinel gossip and every client connection. It also gives me workload identities to write authorization rules against (section 4.6).
 
 ### 4.2 Topology, persistence and failover
 
@@ -578,7 +582,7 @@ The keyspace shows the tenancy working: database 1 is the practice queue, 2–4 
 
 ### 5.4 The failover test
 
-With a client writing in a loop through `valkey-master`, we deleted the primary pod. Measured on 9 November 2026, on Minikube with three pods: **2 failed writes over about 4 seconds**, then writes resumed on the new primary through the same address, with no change on the client side. Because the volumes are pinned, the deleted pod is recreated on its own node with its own data, and rejoins as a replica.
+With a client writing in a loop through `valkey-master`, I deleted the primary pod. Measured on 9 November 2026, on Minikube with three pods: **2 failed writes over about 4 seconds**, then writes resumed on the new primary through the same address, with no change on the client side. Because the volumes are pinned, the deleted pod is recreated on its own node with its own data, and rejoins as a replica.
 
 ## 6. Moving the applications
 
@@ -658,7 +662,7 @@ NOAUTH Authentication required.
 
 Only for reads. `valkey` selects any pod, replicas included, and writes to a replica fail with `READONLY`. Applications should always use the `uri` from their Secret, which points at `valkey-master`. Sentinel-aware clients can use `valkey-sentinel.redis.svc:26379` with master name `mk4`.
 
-## 8. Best practices we followed, and what is next
+## 8. Best practices I followed, and what is next
 
 - **Pick the simplest HA shape that fits the data.** Replication plus Sentinel, not a sharded cluster, for 7.6 MB.
 - **Hide failover from applications.** One address through the master proxy, so no client needed Sentinel support.
