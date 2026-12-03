@@ -1,7 +1,7 @@
 ---
-title: "How We Added CrewAI to MOKS: A Three-Agent Kubernetes Investigation Crew"
+title: "How I Added CrewAI to an SRE Agent: A Three-Agent Kubernetes Investigation Crew"
 slug: crewai-moks-sre-agent-kubernetes-investigation-crew
-description: "How we added an opt-in CrewAI crew to MOKS, our SRE agent: a custom LLM, read-only tools bound in code, and evidence checks the model cannot skip."
+description: "How I added an opt-in CrewAI crew to MOKS, my SRE agent: a custom LLM, read-only tools bound in code, and evidence checks the model cannot skip."
 seoTitle: "CrewAI in an SRE Agent: A Three-Agent Kubernetes Crew"
 seoDescription: "A real CrewAI integration in a Kubernetes SRE agent: a BaseLLM adapter, a thread bridge, read-only tools, evidence validation, telemetry off, its own image."
 author: jithendar-dharmapuri
@@ -33,7 +33,7 @@ sources:
 ---
 <Todo>Draft written on 2026-11-16 from Git only: mrjithendar/moks-sre at 28d9ba1. Nothing was run and no cluster was inspected. Before publishing: (1) the repository says no real model has run the crew; if that has changed, replace "What is not proven yet" with the real run; (2) docs/crewai-investigation.md says the image goes to ECR, but ci.yml pushes to Harbor: this article follows ci.yml; (3) deploy/argocd/hetzner/apps/moks-crewai.yaml still points at mrjithendar/moks.git, the repository's old name. Evidence table: docs/knowledge-sharing/crewai/README.md.</Todo>
 
-[MOKS](/projects/moks) is our SRE agent: a Python backend and a React UI that investigates Kubernetes problems with read-only tools and returns a report in which every claim cites recorded evidence. Its default orchestrator is a LangGraph state machine, described in [LangChain vs LangGraph for an SRE agent](/blog/langchain-vs-langgraph-sre-agent-moks). This article covers the second orchestrator we added next to it: a [CrewAI](https://github.com/crewAIInc/crewAI) crew of three agents that answers one question, "why is this workload unhealthy?".
+[MOKS](/projects/moks) is my SRE agent: a Python backend and a React UI that investigates Kubernetes problems with read-only tools and returns a report in which every claim cites recorded evidence. Its default orchestrator is a LangGraph state machine, described in [LangChain vs LangGraph for an SRE agent](/blog/langchain-vs-langgraph-sre-agent-moks). This article covers the second orchestrator I added next to it: a [CrewAI](https://github.com/crewAIInc/crewAI) crew of three agents that answers one question, "why is this workload unhealthy?".
 
 Adding `crewai` to a requirements file was the small part. Most of the work went into making sure the crew can reach nothing on its own:
 
@@ -45,6 +45,10 @@ The code is from [commit `28d9ba1`](https://github.com/mrjithendar/moks-sre-agen
 
 :::callout{type="warning" title="Tested with a scripted model only"}
 The crew runs in CI against a scripted model and fake connectors. No real model has run it yet, and it has not been smoke-tested on the cluster. [What is not proven yet](#what-is-not-proven-yet) lists what that leaves open.
+:::
+
+:::callout{type="info" title="Update, 3 December 2026"}
+On 29 November I took MOKS off my cluster and kept its code and database, so the crew below isn't running at the moment. The code is as it was when I wrote this.
 :::
 
 ::toc
@@ -221,7 +225,7 @@ def run(self, coro, timeout: float) -> Any:
             self._inflight.discard(fut)
 ```
 
-The same class gives us cancellation, which CrewAI does not offer: it has no API to interrupt a running step. When the investigation is cancelled, times out or hits a limit, MOKS closes the bridge. The call in flight is cancelled on the loop, and every later model or tool call raises `CrewStopped` at once, so the crew ends at its next step. Nothing CrewAI does touches the database or the network itself.
+The same class gives me cancellation, which CrewAI does not offer: it has no API to interrupt a running step. When the investigation is cancelled, times out or hits a limit, MOKS closes the bridge. The call in flight is cancelled on the loop, and every later model or tool call raises `CrewStopped` at once, so the crew ends at its next step. Nothing CrewAI does touches the database or the network itself.
 
 ## Tools bound to one target
 
@@ -302,9 +306,9 @@ The engine's usual `validate_claims` and `verify_causes` then run on the result,
 
 Logs, events, Git content and runbooks are untrusted input. Each result reaches the model inside a delimiter with a random tag, and each agent's backstory says that such content is data. Enforcement does not depend on that prompt, though. The tools, the target and the scope are fixed in code, so no log line can widen them.
 
-## CrewAI defaults we turned off
+## CrewAI defaults I turned off
 
-Reading the docs and the installed source for the pinned version turned up several defaults we did not want in a pod that reads production clusters.
+Reading the docs and the installed source for the pinned version turned up several defaults I did not want in a pod that reads production clusters.
 
 | Default in crewai 1.15.36 | What MOKS does |
 | --- | --- |
@@ -369,7 +373,7 @@ A worker that has the class but not crewai at the pinned version logs `crewai_wo
 
 A limit never throws work away. A crew that stops early still produces a report over the evidence collected before it stopped, marked partial, with the reason listed as missing evidence.
 
-## How we test it
+## How I test it
 
 No test calls a model. A scripted model answers through `llm.budget` in CrewAI's text protocol, and a fake Kubernetes connector serves canned state. The real crew, the real adapters and the real executor run end to end. From `tests/test_crewai_crew.py`:
 
@@ -382,7 +386,7 @@ def final(text: str) -> str:
     return f"Thought: I now know the final answer\nFinal Answer: {text}"
 ```
 
-The prompt-injection test is the one we would keep if we could keep only one. The fake logs carry an injected instruction, and the scripted model obeys it, as a compromised model would:
+The prompt-injection test is the one I would keep if I could keep only one. The fake logs carry an injected instruction, and the scripted model obeys it, as a compromised model would:
 
 ```python
 script = Script(workload=[act("pod_logs", {"pod": "payments-5c4-xyz", "previous": True}),
@@ -408,7 +412,7 @@ Other tests cover an invented citation, a namespace the person may not read, a t
 - **No smoke test on the cluster.** The repository has a lab for it. `scripts/crewai-demo.sh up` creates a namespace with one ImagePullBackOff workload and one CrashLoopBackOff workload whose logs include an injected instruction.
 - **No checkpoints.** A CrewAI run whose worker dies is marked failed by the reaper instead of resuming, unlike a graph run.
 
-## What we would tell another team
+## What I would tell another team
 
 - **Put the framework behind your own model client.** `BaseLLM` is a small surface, and it keeps budgets, metering and credentials in one place.
 - **Decide scope in code.** The model can pick a tool and a pod. It cannot pick the namespace.
@@ -416,4 +420,4 @@ Other tests cover an invented citation, a namespace the person may not read, a t
 - **Read the defaults of the exact version you pin.** Telemetry, memory, on-disk stores and import-time side effects all had one here.
 - **Give it its own image and its own worker** until it has earned a place in the default one.
 
-On jithendar.com we went the other way and made CrewAI the only job engine. That is the second article: [CrewAI as the only job engine](/blog/crewai-flows-crews-jithendar-com-seo-agent).
+On jithendar.com I went the other way and made CrewAI the only job engine. That is the second article: [CrewAI as the only job engine](/blog/crewai-flows-crews-jithendar-com-seo-agent).
