@@ -96,8 +96,8 @@ data:
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.observability:4318
   OTEL_SERVICE_NAME: seo-agent
   LOG_LEVEL: INFO
-  # Ephemeral lab verification (namespace jithendar): flip to "true" once moks-cms-lab is pushed and flow-runs-10-access.yaml is applied.
-  SEO_LAB_VERIFICATION_ENABLED: "false"
+  # Ephemeral lab verification (namespace jithendar): new_article_flow runs read-only kubectl commands via k3s-ro/sandbox pods.
+  SEO_LAB_VERIFICATION_ENABLED: "true"
   SEO_LAB_MANAGER_URL: http://seo-agent.jithendar.svc.cluster.local:8080
   SEO_LAB_CALLBACK_BASE_URL: http://seo-agent.jithendar.svc.cluster.local:8080
   SEO_LAB_SANDBOX_JOB_TEMPLATE: /etc/seo-agent/lab-templates/sandbox-job.yaml
