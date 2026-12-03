@@ -14,6 +14,12 @@ related:
   - news/cloudwatch-omni-agent-experiments-slos
   - news/aws-continuum-software-supply-chain-agents
 sources:
+  - title: "AWS Greenlight (preview)"
+    url: https://aws.amazon.com/about-aws/whats-new/2026/12/aws-greenlight-preview/
+    publisher: Amazon Web Services
+  - title: "What is AWS Greenlight?"
+    url: https://docs.aws.amazon.com/greenlight/latest/userguide/what-is-greenlight.html
+    publisher: Amazon Web Services
   - title: "AWS builds for more ambitious agents"
     url: https://aws.amazon.com/blogs/aws/aws-builds-for-more-ambitious-agents/
     publisher: Amazon Web Services
@@ -28,11 +34,11 @@ sources:
     publisher: tbreak
 ---
 
-*AWS announced Greenlight in preview on 1 December 2026. This article was written on 2 December 2026 from AWS's announcement and early coverage. I have not used the preview, and AWS has not yet published pricing, Regions or a date for general availability.*
+*AWS announced Greenlight in preview on 1 December 2026. This article was written on 2 December 2026 from AWS's announcement and early coverage. I have not used the preview. It is available in US East (N. Virginia), US East (Ohio), US West (Oregon), Europe (Frankfurt), Europe (Ireland), Europe (Stockholm) and Asia Pacific (Sydney), and AWS has not yet published pricing or a date for general availability.*
 
 Most teams control an AI agent with a prompt. The system prompt says "never refund more than 500 dollars" and everyone hopes the model listens. That works until a long conversation, a strange input or a confident wrong step leads the model past the line. A prompt is a request. It is not a control.
 
-AWS Greenlight, announced on day 2 of re:Invent 2026, moves the rule out of the prompt and into a separate service that checks every action.
+AWS Greenlight, announced on day 2 of re:Invent 2026, moves the rule out of the prompt and into a verified policy that is enforced outside the agent on every action.
 
 ## What Greenlight is
 
@@ -58,7 +64,7 @@ Nothing is enforced until a person approves. That step is important. A translati
 
 ### Stage 2: enforce
 
-At run time the agent proposes an action, for example "refund 320 dollars to order 8841". Greenlight evaluates the action against the approved rules and returns a verdict. The same input always gives the same verdict, which is what "deterministic" means here.
+At run time the agent proposes an action, for example "refund 320 dollars to order 8841". The policy engine of an Amazon Bedrock AgentCore Gateway, or a Strands Box, checks the action against the approved rules and allows or denies it. Greenlight wrote and verified those rules but is not in the request path, so the agent keeps working even if the Greenlight service is unavailable. The same input always gives the same verdict, which is what "deterministic" means here.
 
 AWS's own example is a customer-service agent that may issue refunds only up to an approved limit and only after the required checks. If the model skips a check, the refund does not go through.
 
@@ -76,20 +82,20 @@ These are easy to mix up, so here is how I separate them.
 | Content guardrails | Is this text acceptable to send or receive? | Block personal data in a reply |
 | Greenlight | Is this specific action allowed by business policy right now? | Refund only up to the limit, only after an identity check |
 
-IAM alone cannot express "up to 500 dollars after two checks". A content filter looks at words, not at business state. Greenlight sits between the agent and the action and reasons about the action itself. AWS says it works with the new IAM for agents, which gives each agent its own identity, so a rule can apply to one agent and not to another.
+IAM alone cannot express "up to 500 dollars after two checks". A content filter looks at words, not at business state. Greenlight's policies sit between the agent and the action, enforced by the gateway or the box, and reason about the action itself. AWS announced it alongside the new IAM for agents, which gives each agent its own identity. AWS has not yet described how Greenlight rules use that identity; today a Greenlight policy set applies to one AgentCore Gateway or one Strands Box.
 
 ## Why this matters for agent autonomy
 
 Today many teams put a human approval in front of every risky action. That does not scale: an agent that takes hundreds of steps cannot wait for a person at each one. AWS's argument is that hard rules let you remove some of those approvals safely. The agent acts alone inside the boundary, and a person is needed only when the boundary itself has to change.
 
-Early named users show the kind of work this targets. Delta Air Lines is checking that travel agents follow airline policy, and LoanLogics is checking mortgage actions against policy with a record an auditor can read.
+The customers AWS named show the kind of work this targets. Delta Air Lines plans to use it to keep its travel agents within airline policy, and LoanLogics plans to use it to check loan actions against policy with a record an auditor can read.
 
 ## Limits and open questions
 
-- **It is a preview.** AWS has not announced pricing, Regions or a general availability date.
+- **It is a preview.** It runs in seven Regions, and AWS has not announced pricing or a general availability date.
 - **Rules are only as good as the policy.** If the written procedure is vague, the formal rule will be wrong or incomplete. Greenlight can find conflicts, but it cannot know what you meant.
 - **Not everything is a rule.** "Be polite" or "give good advice" cannot be proved. Greenlight covers actions with clear conditions. Quality still needs evaluation and monitoring.
-- **Integration surface.** The announcement does not say exactly where the check sits for agents that run outside Amazon Bedrock AgentCore. Find that out before you design around it.
+- **Integration surface.** Greenlight deploys policies to an Amazon Bedrock AgentCore Gateway or to a Strands Box, an open-source agent sandbox, and can export them for later. An agent that reaches its tools through neither has no enforcement point yet, so check this before you design around it.
 - **Multi-agent systems.** Support is listed as planned, along with deeper integration with AWS Context.
 
 ## What to do now

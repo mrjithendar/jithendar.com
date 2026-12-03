@@ -165,7 +165,7 @@ moks-rag builds with `docker/build-push-action` instead of plain `docker build`,
           cache-to: type=gha,mode=max,scope=rag-api-${{ matrix.arch }}
 ```
 
-The scope carries the architecture: with one shared scope, the two builds would keep overwriting each other's cache. moks-cms still builds without a cache. [ASK JITHENDAR: Is that deliberate, or should moks-cms get the same per-architecture cache?]
+The scope carries the architecture: with one shared scope, the two builds would keep overwriting each other's cache. moks-cms still builds without a cache.
 
 ## What it cost in build time
 
@@ -176,7 +176,7 @@ The scope carries the architecture: with one shared scope, the two builds would 
 | practice-programming (run 46429770667) | 40s | 37s | 33s |
 | moks-rag (run 46564803199) | 1m05s | 1m27s | 9s |
 
-The wait for a release barely changed, because the two builds run side by side. What doubled is runner time: every image is now built twice. That lasts as long as both clusters run. [ASK JITHENDAR: Once mk4 is deleted, do you keep building arm64 images, or drop the arm64 jobs and go back to one build?]
+The wait for a release barely changed, because the two builds run side by side. What doubled is runner time: every image is now built twice.
 
 One file only looks arm64-only: the SEO agent's reranker, `ARG RERANKER_FILE=onnx/model_qint8_arm64.onnx` in the moks-cms `Dockerfile`. "arm64" names the export's quantization recipe, and ONNX Runtime runs it on both CPUs. It's off by default, and I only measured its latency on arm64, so it stays off on amd64 until I do.
 

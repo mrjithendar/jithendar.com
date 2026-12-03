@@ -1,9 +1,9 @@
 ---
-title: "One Hybrid RAG Platform for Three Services: Qdrant, bge-m3 and Claude on CPU-Only k3s"
+title: "Hybrid RAG on CPU-Only Kubernetes: Qdrant, bge-m3 and Claude Behind One API"
 slug: shared-hybrid-rag-platform-qdrant-bge-m3-k3s-hetzner
-description: "How we run Qdrant hybrid search, bge-m3, docling-serve, LiteLLM and Open WebUI in one rag namespace on CPU-only Hetzner k3s, deployed by Argo CD."
-seoTitle: "Self-Hosted Hybrid RAG on k3s: Qdrant, bge-m3, LiteLLM and Argo CD"
-seoDescription: "A shared hybrid RAG platform on CPU-only Hetzner k3s: Qdrant dense + sparse RRF, bge-m3, LiteLLM to Claude, Open WebUI, Argo CD and Istio. What we learned."
+description: "How I run Qdrant hybrid search, bge-m3, docling-serve, LiteLLM and Open WebUI as one RAG platform on CPU-only k3s, deployed by Argo CD."
+seoTitle: "Hybrid RAG on k3s with Qdrant, bge-m3 and LiteLLM"
+seoDescription: "A shared hybrid RAG platform on CPU-only k3s: Qdrant dense + sparse with RRF, bge-m3, LiteLLM to Claude, Open WebUI, Argo CD and Istio. What I learned."
 author: jithendar-dharmapuri
 category: kubernetes
 tags: [RAG, Hybrid Search, Qdrant, bge-m3, LiteLLM, Claude, Open WebUI, Kubernetes, k3s, Hetzner, Argo CD, Istio, GitOps]
@@ -57,17 +57,21 @@ sources:
 
 <Todo>Drafted 2026-11-26 from mrjithendar/moks-rag at dc91b07 and read-only checks on mk4 and the public site (evidence in docs/knowledge-sharing/moks-rag/evidence/checks.txt). Before publishing: (1) Fix, or at least decide on, the three gaps the article describes, because publishing them unfixed points readers at a live cluster: the CI token plus the unrestricted default AppProject, Cloudflare caching /rag and /chat, and /rag/docs being public. (2) moks-sre-agent (values-hetzner.yaml) and seo-agent (ConfigMap and NetworkPolicy in jithendar.com) still point at http://bge-m3.embeddings:11434, which no longer exists. Update "Moving bge-m3" once they point at rag. (3) None of the three services calls rag-api yet and every collection is empty. If you connect one before publishing, update the collections table, "When rag-api is down" and the figures (build_diagrams.py). (4) There are no latency or retrieval-quality numbers yet. Add them after the first real ingest. (5) Decide whether to say this was written with an AI assistant (see the AI use policy). (6) Then set status to published with a publishedAt time.</Todo>
 
-We had three services that each wanted retrieval-augmented generation, and we were on our way to building it three times. `moks-sre-agent` keeps runbooks and post-mortems in its own Postgres with pgvector, plus its own embedder and reranker pods. `moks-seo-agent` keeps jithendar.com's articles in a second pgvector store, with its own embedding settings and calibration. `moks-cms` needed its published articles searchable too, and kept in step with publish and unpublish. That's three chunkers, three embedding paths, three indexes to keep fresh and three sets of quirks to debug.
+I had three services that each wanted retrieval-augmented generation, and I was on my way to building it three times. `moks-sre-agent` keeps runbooks and post-mortems in its own Postgres with pgvector, plus its own embedder and reranker pods. `moks-seo-agent` keeps jithendar.com's articles in a second pgvector store, with its own embedding settings and calibration. `moks-cms` needed its published articles searchable too, and kept in step with publish and unpublish. That's three chunkers, three embedding paths, three indexes to keep fresh and three sets of quirks to debug.
 
-So we built one platform instead: a `rag` namespace on our Hetzner k3s cluster with one vector store (Qdrant), one embedding model (bge-m3), one document parser (docling-serve), one model gateway (LiteLLM, in front of Anthropic's Claude), one API (`rag-api`) and one chat UI (Open WebUI). Each service gets its own collection.
+So I built one platform instead: a `rag` namespace on my Hetzner k3s cluster with one vector store (Qdrant), one embedding model (bge-m3), one document parser (docling-serve), one model gateway (LiteLLM, in front of Anthropic's Claude), one API (`rag-api`) and one chat UI (Open WebUI). Each service gets its own collection.
 
-This post is how it's built and deployed, with the trade-offs. It also says plainly where we are: on 26 November 2026 the platform is live and healthy, but **no service is connected to it yet** and every collection is empty. Some of what follows is design, and I say which parts.
+This post is how it's built and deployed, with the trade-offs. It also says plainly where I am: on 26 November 2026 the platform is live and healthy, but **no service is connected to it yet** and every collection is empty. Some of what follows is design, and I say which parts.
+
+:::callout{type="info" title="Update, 3 December 2026"}
+The platform now runs on my k3s cluster at Contabo, deployed by Argo CD as one Application per component. MOKS, one of the three services it was built for, is no longer on the cluster. The rest of this post is the platform on mk4 as it was on 26 November.
+:::
 
 ## The constraint: CPUs only
 
 The cluster is called mk4. It's k3s on four Hetzner ARM64 machines: a `cax11` control plane (2 vCPU, 4 GB) and three `cax21` workers (4 vCPU, 8 GB each). There's no GPU, and the workers already carry the site, MOKS, monitoring and a database.
 
-That decides the shape. We call it **Path A**:
+That decides the shape. I call it **Path A**:
 
 - **Retrieval runs in the cluster.** Parsing, chunking, embedding and vector search all work on CPUs. bge-m3 at 567M parameters is the heaviest piece, and it fits.
 - **Generation leaves the cluster.** Answers come from Claude (`claude-sonnet-5-5`, with `claude-haiku-5-5` for cheap calls) through LiteLLM.
@@ -81,7 +85,7 @@ Six workloads, all in namespace `rag`, all `ClusterIP`:
 
 | Component | Runs | Address inside the cluster | Job |
 |---|---|---|---|
-| `rag-api` | our FastAPI image, tagged by commit | `rag-api.rag.svc.cluster.local:8000` | Auth, chunking, sparse vectors, hybrid search, prompts, OpenAI-style `/v1` |
+| `rag-api` | my FastAPI image, tagged by commit | `rag-api.rag.svc.cluster.local:8000` | Auth, chunking, sparse vectors, hybrid search, prompts, OpenAI-style `/v1` |
 | `bge-m3` | `ollama/ollama:0.40.16` (pinned digest), model `bge-m3:567m` | `bge-m3.rag.svc.cluster.local:8001` and `:11434` | Dense 1024-dimension embeddings |
 | `qdrant` | Helm chart `qdrant/qdrant`, image `v1.20.2` | `qdrant.rag.svc.cluster.local:6333` | Vectors, three collections, RRF fusion |
 | `docling-serve` | `docling-serve-cpu` | `docling-serve.rag.svc.cluster.local:5001` | PDF, DOCX and HTML to Markdown |
@@ -94,7 +98,7 @@ Six workloads, all in namespace `rag`, all `ClusterIP`:
 
 ### Why everything lives in `rag`
 
-bge-m3 used to run in its own `embeddings` namespace, deployed by Terraform from the cluster repository. We moved it into `rag` for three reasons:
+bge-m3 used to run in its own `embeddings` namespace, deployed by Terraform from the cluster repository. I moved it into `rag` for three reasons:
 
 1. **One boundary to reason about.** One `PeerAuthentication` (STRICT), one default-deny `AuthorizationPolicy`, one Argo CD `AppProject` whose only destination is `rag`. A service in another namespace needs an explicit rule to get in.
 2. **One release unit.** bge-m3's model, its vector size (1024) and Qdrant's collection schema have to agree. Now they ship from the same repository.
@@ -104,7 +108,7 @@ The bge-m3 manifest came across almost unchanged: an init container downloads `b
 
 ### Moving bge-m3: do the callers first
 
-The move isn't finished, and the order we did it in is the lesson. The old `embeddings` release was switched off in the cluster repository (its Terraform files renamed to `.tfbk`) the same morning the new copy came up in `rag`. But two callers still had the old address:
+The move isn't finished, and the order I did it in is the lesson. The old `embeddings` release was switched off in the cluster repository (its Terraform files renamed to `.tfbk`) the same morning the new copy came up in `rag`. But two callers still had the old address:
 
 - `moks-sre-agent`'s Hetzner values seed its embedding model as `http://bge-m3.embeddings:11434`.
 - seo-agent's ConfigMap says `OLLAMA_URL=http://bge-m3.embeddings:11434`, and its NetworkPolicy only allows egress to namespace `embeddings`.
@@ -120,13 +124,13 @@ Readers haven't lost anything they had: Ask the Blog was already on its fallback
 
 ### Where the sparse vectors come from
 
-bge-m3 can produce three kinds of output: dense vectors, sparse lexical weights and multi-vector (ColBERT) representations. **Ollama only serves the dense one.** So the "sparse" side of our hybrid search doesn't come from bge-m3. `rag-api` builds it:
+bge-m3 can produce three kinds of output: dense vectors, sparse lexical weights and multi-vector (ColBERT) representations. **Ollama only serves the dense one.** So the "sparse" side of my hybrid search doesn't come from bge-m3. `rag-api` builds it:
 
 - It lowercases the text, drops a short stopword list and hashes each remaining token to a 32-bit index with BLAKE2b.
 - Each index gets a BM25-style saturated term-frequency weight.
 - Qdrant's sparse index applies `Modifier.IDF`, so inverse document frequency is computed by Qdrant at query time, per collection.
 
-That's plain BM25 keyword matching. It's not learned sparse retrieval, but it's what we wanted for exact tokens like `CrashLoopBackOff`, `OOMKilled` or an HTTP status code, which dense vectors tend to blur. There's a switch (`SPARSE_MODE=bge_m3`) for a server that does return bge-m3's lexical weights. Nothing on mk4 serves that today.
+That's plain BM25 keyword matching. It's not learned sparse retrieval, but it's what I wanted for exact tokens like `CrashLoopBackOff`, `OOMKilled` or an HTTP status code, which dense vectors tend to blur. There's a switch (`SPARSE_MODE=bge_m3`) for a server that does return bge-m3's lexical weights. Nothing on mk4 serves that today.
 
 ### The hybrid query
 
@@ -185,7 +189,7 @@ Collections keep the data apart. They don't yet stop anyone reaching another ser
 
 - **There's one shared Bearer token.** Any caller holding it can read or write any of the three collections.
 - **`X-Service-Name` is a claim, not an identity.** `rag-api` logs whatever the caller sends, so "which service did this" is only as honest as the callers.
-- **The SRE collection gets no special weighting.** "High sparse weight for `sre_knowledge`" was in our design, but today every collection uses the same plain RRF. Changing that is cheap. Knowing whether it helps needs an evaluation set, and we don't have one for this corpus yet.
+- **The SRE collection gets no special weighting.** "High sparse weight for `sre_knowledge`" was in my design, but today every collection uses the same plain RRF. Changing that is cheap. Knowing whether it helps needs an evaluation set, and I don't have one for this corpus yet.
 
 The fix for the first two is the same: one token per service, mapped in `rag-api` to the collections that service may read or write. That's the next change to `rag-api`, and it should land before the first service connects.
 
@@ -218,7 +222,7 @@ There are two workflows, one per kind of change.
 Argo CD owns two Applications:
 
 - **`moks-rag-stack`** renders `deploy/k8s` with Kustomize: `prune: true`, `selfHeal: true`, `ServerSideApply=true`.
-- **`moks-rag-qdrant`** installs Qdrant's official Helm chart, with the values file taken from our repository. That's a multi-source Application:
+- **`moks-rag-qdrant`** installs Qdrant's official Helm chart, with the values file taken from my repository. That's a multi-source Application:
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
@@ -247,9 +251,9 @@ spec:
     syncOptions: [CreateNamespace=true, PruneLast=true]
 ```
 
-The `moks-rag` AppProject lists exactly two sources (this repository and Qdrant's chart repository), one destination (`rag`), and the resource kinds the stack uses. **It deliberately leaves out `Secret`.** `rag-secrets` (the Anthropic key, Qdrant's API key, LiteLLM's master key, `rag-api`'s Bearer token and Open WebUI's session key) is created once with `kubectl create secret`. Argo CD never stores it, never shows it as drift and can never prune it. The repository has SealedSecrets and External Secrets templates for when we want that in Git too.
+The `moks-rag` AppProject lists exactly two sources (this repository and Qdrant's chart repository), one destination (`rag`), and the resource kinds the stack uses. **It deliberately leaves out `Secret`.** `rag-secrets` (the Anthropic key, Qdrant's API key, LiteLLM's master key, `rag-api`'s Bearer token and Open WebUI's session key) is created once with `kubectl create secret`. Argo CD never stores it, never shows it as drift and can never prune it. The repository has SealedSecrets and External Secrets templates for when I want that in Git too.
 
-**A gap we found while writing this:** the CI token can create *any* Application in `argocd`, and an Application chooses its own `project`. On mk4 the `default` project allows every repository, every namespace and every cluster-scoped kind. So a leaked GitHub secret could create an Application in `default` that deploys anything anywhere. The token is effectively cluster-admin with an extra step. The fix belongs on the Argo CD side: restrict the `default` project (Argo CD lets you edit it, though not delete it) so it allows nothing, and the Role becomes as narrow as it looks.
+**A gap I found while writing this:** the CI token can create *any* Application in `argocd`, and an Application chooses its own `project`. On mk4 the `default` project allows every repository, every namespace and every cluster-scoped kind. So a leaked GitHub secret could create an Application in `default` that deploys anything anywhere. The token is effectively cluster-admin with an extra step. The fix belongs on the Argo CD side: restrict the `default` project (Argo CD lets you edit it, though not delete it) so it allows nothing, and the Role becomes as narrow as it looks.
 
 ### Istio at the edge
 
@@ -286,7 +290,7 @@ spec:
 
 The gateway strips `/rag`, and FastAPI runs with `root_path="/rag"`, so its generated links still point to the right place.
 
-**Authentication happens in `rag-api`, not at the gateway.** Every endpoint except `/health` and `/ready` requires `Authorization: Bearer <token>`, compared in constant time. FastAPI's `/docs`, `/redoc` and `/openapi.json` are also open, so anyone can read the API's schema at `https://jithendar.com/rag/docs` (they still can't call anything). It's harmless, but it isn't what we meant. Production should set `docs_url=None` or put the docs behind the token.
+**Authentication happens in `rag-api`, not at the gateway.** Every endpoint except `/health` and `/ready` requires `Authorization: Bearer <token>`, compared in constant time. FastAPI's `/docs`, `/redoc` and `/openapi.json` are also open, so anyone can read the API's schema at `https://jithendar.com/rag/docs` (they still can't call anything). It's harmless, but it isn't what I meant. Production should set `docs_url=None` or put the docs behind the token.
 
 **Everything else stays internal.** bge-m3, Qdrant, docling-serve and LiteLLM have no VirtualService. Inside the mesh, a default-deny policy plus a few ALLOW rules decide who talks to whom (plus one that lets Prometheus scrape the sidecars):
 
@@ -297,13 +301,13 @@ The gateway strips `/rag`, and FastAPI runs with `root_path="/rag"`, so its gene
 
 ### Open WebUI: a subpath today, a subdomain next
 
-Open WebUI runs at `https://jithendar.com/chat/` today. Getting it there took more than a rewrite. The upstream image's SvelteKit frontend is built for `/`: its assets, API calls and Socket.IO path are all root-absolute. Our deployment mounts a small Python script that patches the built `index.html` and the JavaScript bundles at start-up. It prefixes those paths with `/chat`, and it wraps `fetch`, `XMLHttpRequest`, `WebSocket` and `EventSource` so that requests built at run time get the prefix too. It works. It's also the most fragile thing in the stack: it pattern-matches minified code in an image we pull as `:main`.
+Open WebUI runs at `https://jithendar.com/chat/` today. Getting it there took more than a rewrite. The upstream image's SvelteKit frontend is built for `/`: its assets, API calls and Socket.IO path are all root-absolute. My deployment mounts a small Python script that patches the built `index.html` and the JavaScript bundles at start-up. It prefixes those paths with `/chat`, and it wraps `fetch`, `XMLHttpRequest`, `WebSocket` and `EventSource` so that requests built at run time get the prefix too. It works. It's also the most fragile thing in the stack: it pattern-matches minified code in an image I pull as `:main`.
 
 The plan is `chat.jithendar.com`. The patch is only one of three reasons:
 
 1. **No patching.** Open WebUI gets the root of its own host, which is what it's built for.
 2. **Its own origin.** Today Open WebUI shares an origin with the site and every admin tool on jithendar.com. That means they share cookies and `localStorage`, and Open WebUI keeps its session token in `localStorage`.
-3. **Its own cache policy.** The site's Cloudflare cache rule applies to `/rag` and `/chat` too, so a successful response without a `Cache-Control` header is cached for an hour. On 26 November, Cloudflare served `/rag/health`, `/rag/openapi.json` and Open WebUI's `/chat/api/config` from cache. The cached config was 32 minutes old and still said `onboarding: true`, although the admin account already existed. The endpoints we checked that need a login weren't cached (they answer `no-store` or 401). But relying on every endpoint of an app we don't write to send the right header isn't a plan.
+3. **Its own cache policy.** The site's Cloudflare cache rule applies to `/rag` and `/chat` too, so a successful response without a `Cache-Control` header is cached for an hour. On 26 November, Cloudflare served `/rag/health`, `/rag/openapi.json` and Open WebUI's `/chat/api/config` from cache. The cached config was 32 minutes old and still said `onboarding: true`, although the admin account already existed. The endpoints I checked that need a login weren't cached (they answer `no-store` or 401). But relying on every endpoint of an app I don't write to send the right header isn't a plan.
 
 The cluster already uses this pattern: `/harbor` is a redirect to `registry.jithendar.com`, because Harbor can't live under a prefix either. `/chat` will go the same way. Until then, a Cloudflare cache rule that bypasses `/rag*` and `/chat*` closes the caching issue.
 
@@ -330,7 +334,7 @@ Lessons from that table:
 
 - **Secrets stay out of Git and out of Argo CD.** As above, `rag-secrets` is created by hand, and the AppProject can't manage Secrets.
 - **The mesh is STRICT mTLS and denies by default.** bge-m3 is the strictest: three named service-account principals, port 11434, GET and POST only. It also has a NetworkPolicy, so it stays closed even if someone deletes the mesh policy.
-- **Every request is logged with `X-Service-Name`.** `rag-api` writes one JSON line per request (request ID, service, method, path, status, duration), plus events for ingests, queries and chats. Those lines are what per-service usage and **per-service token budgets** will be built on. That part isn't built: LiteLLM runs with one master key, `disable_spend_logs: true` and no database, and LiteLLM's per-key budgets need its database and one virtual key per caller. Since the header is self-declared (see "What isolation doesn't cover yet"), per-service tokens come first and budgets second. The budget numbers will be ours to set, not defaults in a manifest.
+- **Every request is logged with `X-Service-Name`.** `rag-api` writes one JSON line per request (request ID, service, method, path, status, duration), plus events for ingests, queries and chats. Those lines are what per-service usage and **per-service token budgets** will be built on. That part isn't built: LiteLLM runs with one master key, `disable_spend_logs: true` and no database, and LiteLLM's per-key budgets need its database and one virtual key per caller. Since the header is self-declared (see "What isolation doesn't cover yet"), per-service tokens come first and budgets second. The budget numbers will be mine to set, not defaults in a manifest.
 - **Open WebUI signup is off.** `ENABLE_SIGNUP=false` and `WEBUI_AUTH=true`, and the live config confirms signup is disabled. Two details matter here:
   - Open WebUI always lets the *first* account sign up, as admin, whatever `ENABLE_SIGNUP` says. So create the admin account before the route goes public. Ours exists: one user, role admin.
   - Signup is one of the settings Open WebUI keeps in its own database after the first start. Changing the environment variable later does nothing; change it in the admin panel.
@@ -356,7 +360,7 @@ What each caller will do once connected (none of this is built yet):
 ## Lessons learned
 
 1. **Move the callers, then delete the old service.** Deleting the old `embeddings` release first left seo-agent unable to reindex and MOKS pointing at nothing.
-2. **Pin what you run.** LiteLLM `main-latest`, `docling-serve-cpu:latest` and `open-webui:main` all use `imagePullPolicy: IfNotPresent`, and the Qdrant chart tracks `1.*`. Which build runs depends on when each node first pulled it, and neither Argo CD nor a restart changes that. Our own image is deployed by SHA, and so is bge-m3. Do the same for the rest (a digest, or an exact version).
+2. **Pin what you run.** LiteLLM `main-latest`, `docling-serve-cpu:latest` and `open-webui:main` all use `imagePullPolicy: IfNotPresent`, and the Qdrant chart tracks `1.*`. Which build runs depends on when each node first pulled it, and neither Argo CD nor a restart changes that. My own image is deployed by SHA, and so is bge-m3. Do the same for the rest (a digest, or an exact version).
 3. **Independent Applications start in any order.** If one service needs another at start-up, make it retry, not assume.
 4. **Measure memory before you set limits.** LiteLLM needed more than 768 Mi just to start.
 5. **A subpath is a tax on apps built for `/`.** If an app doesn't support a base path, give it a host.
@@ -369,6 +373,6 @@ What each caller will do once connected (none of this is built yet):
 - **Finish the bge-m3 move** for MOKS and seo-agent, then run seo-agent's reindex.
 - **Close the gaps in this post:** restrict Argo CD's `default` project, bypass Cloudflare's cache for `/rag` and `/chat`, hide `/docs`, pin image versions.
 - **Move chat to `chat.jithendar.com`** and drop the start-up patch.
-- **Measure, then tune.** We'll add an evaluation set per collection (seo-agent already has `rag_eval.yaml` for the blog) before we try per-collection fusion weights.
-- **Add a reranker.** MOKS already runs one, and seo-agent has an int8 cross-encoder that's switched off. A reranker over the fused top 24 is the cheapest quality gain on CPUs, at a latency cost we'd measure first.
+- **Measure, then tune.** I'll add an evaluation set per collection (seo-agent already has `rag_eval.yaml` for the blog) before I try per-collection fusion weights.
+- **Add a reranker.** MOKS already runs one, and seo-agent has an int8 cross-encoder that's switched off. A reranker over the fused top 24 is the cheapest quality gain on CPUs, at a latency cost I'd measure first.
 - **Path B: a GPU node.** A Hetzner GPU server joined to the cluster, running vLLM with an open model, added to LiteLLM's `model_list` next to Claude. The same node could serve bge-m3 with sparse output and a larger reranker. `rag-api` wouldn't change, which is the point of putting LiteLLM in the middle.

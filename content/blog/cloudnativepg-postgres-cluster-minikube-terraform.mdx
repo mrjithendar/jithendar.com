@@ -1,9 +1,9 @@
 ---
-title: "One PostgreSQL Cluster for Every App: CloudNativePG on k3s with Terraform"
+title: "CloudNativePG on k3s with Terraform: One PostgreSQL Cluster for Every App"
 slug: cloudnativepg-postgres-cluster-minikube-terraform
-description: "How we built one highly available PostgreSQL 18 cluster for every app on k3s: CloudNativePG, Helm releases in Terraform, PgBouncer, Istio access, FAQ."
+description: "How I built one highly available PostgreSQL 18 cluster for every app on k3s: the CloudNativePG operator, Helm releases in Terraform, PgBouncer, Istio, FAQ."
 seoTitle: "CloudNativePG on k3s with Terraform and Helm"
-seoDescription: "A shared PostgreSQL 18 cluster on k3s (Hetzner Cloud): CloudNativePG operator, local-path storage, PgBouncer, per-app roles, Istio access, troubleshooting FAQ."
+seoDescription: "Run a shared PostgreSQL 18 cluster on k3s with the CloudNativePG operator and Terraform: storage, PgBouncer, per-app roles, Istio access, troubleshooting."
 author: jithendar-dharmapuri
 category: kubernetes
 tags: [PostgreSQL, CloudNativePG, Kubernetes, k3s, Hetzner, Terraform, Helm, PgBouncer, Istio, DevOps, SRE]
@@ -53,15 +53,19 @@ sources:
 ---
 <Todo>Updated on 2026-11-14 for k3s on Hetzner Cloud from the kubernetes repository and read-only kubectl: two instances instead of three, pgAdmin instead of Adminer, live output from k3s. Check: (1) why the database stays on local-path although k3s's default class is hcloud-volumes (the repositories do not say; add your reason in "Why local-path"); (2) which applications use the cluster today (the site and the SEO agent read postgres-db-credentials, Harbor's README says its database is here; MOKS and RoboShop shipping are not confirmed); (3) the comments in the kubernetes repository still describe minikube ("minikube nodes have no zone label", "mk4's 8 nodes").</Todo>
 
-Until November 2026, every application on `mk4` (the cluster that runs this website, the MOKS SRE portal, Harbor and RoboShop AI) brought its own PostgreSQL: one single-replica pod each, four in total, four sets of credentials, four volumes and no failover. This article explains how we replaced that with **one shared, highly available PostgreSQL 18 cluster**, managed by the CloudNativePG operator and installed as Helm releases from Terraform. It covers why we made each choice, the exact files, how it was deployed, and a troubleshooting FAQ built from the errors we actually hit.
+Until November 2026, every application on `mk4` (the cluster that runs this website, the MOKS SRE portal, Harbor and RoboShop AI) brought its own PostgreSQL: one single-replica pod each, four in total, four sets of credentials, four volumes and no failover. This article explains how I replaced that with **one shared, highly available PostgreSQL 18 cluster**, managed by the CloudNativePG operator and installed as Helm releases from Terraform. It covers why I made each choice, the exact files, how it was deployed, and a troubleshooting FAQ built from the errors I actually hit.
 
 It is written for DevOps and SRE engineers who know Kubernetes basics (Pods, Services, PersistentVolumeClaims) and have used Terraform, but have not yet run a PostgreSQL operator.
 
-We built it on 9 November 2026, when `mk4` was still an 8-node Minikube cluster on one server. A day later mk4 moved to **k3s on Hetzner Cloud** (one control-plane node and three `cax21` Arm workers in Falkenstein), and Terraform installed the same releases there. Everything below describes the k3s cluster, read from the repositories and from `kubectl` on 14 November 2026; the Minikube story is kept where it explains a decision. Versions are what `mk4` runs, not recommendations: CloudNativePG 1.30.1 (chart `cloudnative-pg` 0.29.1), chart `cluster` 0.9.0, PostgreSQL 18, local-path-provisioner v0.0.37, k3s v1.37.2+k3s1, Istio 1.30.7.
+I built it on 9 November 2026, when `mk4` was still an 8-node Minikube cluster on one server. A day later mk4 moved to **k3s on Hetzner Cloud** (one control-plane node and three `cax21` Arm workers in Falkenstein), and Terraform installed the same releases there. Everything below describes the k3s cluster, read from the repositories and from `kubectl` on 14 November 2026; the Minikube story is kept where it explains a decision. Versions are what `mk4` runs, not recommendations: CloudNativePG 1.30.1 (chart `cloudnative-pg` 0.29.1), chart `cluster` 0.9.0, PostgreSQL 18, local-path-provisioner v0.0.37, k3s v1.37.2+k3s1, Istio 1.30.7.
+
+:::callout{type="info" title="Update, 3 December 2026"}
+The site has since moved to a k3s cluster at Contabo, which runs CloudNativePG too. The databases went over with `pg_dump` and `pg_restore`: [how I moved them](/blog/k3s-cluster-migration-postgres-cutover). Everything below is the cluster on mk4 as it was on 14 November.
+:::
 
 ## 1. Why one shared cluster
 
-### What we had
+### What I had
 
 | Application | Pod | PostgreSQL | Data on 9 Nov 2026 |
 |---|---|---|---|
@@ -78,7 +82,7 @@ The bigger problem was storage. Minikube's default StorageClass, `standard`, use
 
 That is exactly what happened on 8 November 2026: after a rollout restart, RoboShop's `shipping-db` came up on another node with no tables, although its import job had succeeded 30 minutes earlier. The data was not gone, just stranded on the old node. Every other database on the cluster had the same exposure.
 
-### What we wanted
+### What I wanted
 
 - **Survive a node failure** without anyone touching it: a primary plus replicas on different nodes, with automatic failover.
 - **Volumes that follow their data**: a pod must come back to the node that holds its files, or not start at all.
@@ -133,7 +137,7 @@ You can run PostgreSQL as a plain StatefulSet, which is what all four applicatio
 
 ### Why CloudNativePG
 
-[CloudNativePG](https://cloudnative-pg.io/docs/current) (a CNCF project) talks to the Kubernetes API directly instead of using an external consensus store like etcd or Consul, and it manages Pods and PVCs itself rather than through a StatefulSet. For us three things mattered most:
+[CloudNativePG](https://cloudnative-pg.io/docs/current) (a CNCF project) talks to the Kubernetes API directly instead of using an external consensus store like etcd or Consul, and it manages Pods and PVCs itself rather than through a StatefulSet. For me three things mattered most:
 
 1. **Declarative roles and databases.** `Cluster.spec.managed.roles` and the `Database` custom resource let Terraform own every application's role and database. Nothing is created by hand in `psql`.
 2. **A built-in PgBouncer.** The `Pooler` resource runs PgBouncer and keeps its authentication in sync with the cluster.
@@ -156,11 +160,11 @@ postgres-cluster-1   jithendar-pool-workers-worker2   Retain
 postgres-cluster-2   jithendar-pool-workers-worker3   Retain
 ```
 
-The upstream project ships its Helm chart only inside its Git repository, not in a Helm repository, so we vendored it (copied it unchanged from tag `v0.0.37`) into `deploy/minikube/storage/local-path-provisioner`.
+The upstream project ships its Helm chart only inside its Git repository, not in a Helm repository, so I vendored it (copied it unchanged from tag `v0.0.37`) into `deploy/minikube/storage/local-path-provisioner`.
 
 ### Why session-mode PgBouncer
 
-PgBouncer has three pool modes. **Transaction** mode gives the biggest connection savings, but it breaks anything that relies on session state: named prepared statements, `SET`, advisory locks, `LISTEN`/`NOTIFY`. We are moving four applications we did not all write with poolers in mind, so we chose **session** mode. It still caps and reuses server connections, and it gives applications one stable address that survives a failover.
+PgBouncer has three pool modes. **Transaction** mode gives the biggest connection savings, but it breaks anything that relies on session state: named prepared statements, `SET`, advisory locks, `LISTEN`/`NOTIFY`. I am moving four applications I did not all write with poolers in mind, so I chose **session** mode. It still caps and reuses server connections, and it gives applications one stable address that survives a failover.
 
 ### Why no Istio sidecars in `postgres-db`
 
@@ -203,7 +207,7 @@ nodePathMap:
 
 Two details are easy to get wrong:
 
-- **The path.** The chart's default is `/opt/local-path-provisioner`. We chose `/var/...` on Minikube, where each node was a Docker container and only `/var` survived the container being recreated. On k3s the nodes are virtual machines and both paths are on the node's own disk; the setting stayed.
+- **The path.** The chart's default is `/opt/local-path-provisioner`. I chose `/var/...` on Minikube, where each node was a Docker container and only `/var` survived the container being recreated. On k3s the nodes are virtual machines and both paths are on the node's own disk; the setting stayed.
 - **`Retain`.** CloudNativePG PVCs are owned by the `Cluster` object. Delete the `Cluster` and Kubernetes deletes the PVCs with it. `Retain` keeps the PersistentVolume and its folder, so a mistake is recoverable.
 
 ### 4.2 The operator
@@ -292,7 +296,7 @@ Things worth explaining:
 - **`podAntiAffinityType: required`.** With `preferred`, the scheduler may still put two instances on one node when it is busy. Then one node failure takes out both copies.
 - **`idle_in_transaction_session_timeout` (10 minutes).** On a shared server, one application holding a transaction open (and its locks) must not block the others.
 - **`pg_stat_statements.track`.** Setting any `pg_stat_statements.*` parameter makes CloudNativePG preload the library. Running `CREATE EXTENSION pg_stat_statements` in a database then shows which application's queries cost the most.
-- **The `app` database.** CloudNativePG always bootstraps one database. We keep it as a scratch database that no application uses.
+- **The `app` database.** CloudNativePG always bootstraps one database. I keep it as a scratch database that no application uses.
 
 The release itself:
 
@@ -400,7 +404,7 @@ validation {
 
 Those names belong to CloudNativePG itself (the bootstrap owner, the superuser, the replication user, PgBouncer's login). Reusing one would hand an application the operator's own credentials.
 
-Each database is owned by its own role, and PostgreSQL's default `CONNECT` privilege on a new database goes to `PUBLIC`. To fully stop one application's role from even connecting to another application's database, run `REVOKE CONNECT ON DATABASE <name> FROM PUBLIC` once per database. That is on our list for the migration (section 6).
+Each database is owned by its own role, and PostgreSQL's default `CONNECT` privilege on a new database goes to `PUBLIC`. To fully stop one application's role from even connecting to another application's database, run `REVOKE CONNECT ON DATABASE <name> FROM PUBLIC` once per database. That is on my list for the migration (section 6).
 
 ### 4.5 The namespace
 
@@ -637,7 +641,7 @@ The operator's CRDs are not installed yet, and the Helm provider's dry run canno
 
 ### `Provider produced inconsistent result after apply` on the operator release
 
-We saw this in CI on the targeted bootstrap apply:
+I saw this in CI on the targeted bootstrap apply:
 
 ```text
 Error: Provider produced inconsistent result after apply
@@ -646,11 +650,11 @@ produced an unexpected new value:
 .resources["customresourcedefinition.apiextensions.k8s.io/v1//clusters.postgresql.cnpg.io"]: was ...
 ```
 
-The cause is the Helm provider's `experiments = { manifest = true }` setting, which we turned on so that `plan` diffs the rendered manifests rather than just chart versions (otherwise a template change in a local chart can plan as "No changes"). For resources whose namespace does not yet exist at plan time, the provider's planned manifest and the one it reads back after apply differ, and Terraform rejects the result.
+The cause is the Helm provider's `experiments = { manifest = true }` setting, which I turned on so that `plan` diffs the rendered manifests rather than just chart versions (otherwise a template change in a local chart can plan as "No changes"). For resources whose namespace does not yet exist at plan time, the provider's planned manifest and the one it reads back after apply differ, and Terraform rejects the result.
 
 What to do:
 
-1. Check whether Helm actually succeeded: `helm list -A | grep cnpg`. In our case both releases were `deployed` and the operator pod was `Running`.
+1. Check whether Helm actually succeeded: `helm list -A | grep cnpg`. In my case both releases were `deployed` and the operator pod was `Running`.
 2. Terraform marks those resources as *tainted*, so the next apply would reinstall them. If the release is healthy, clear that: `terraform untaint helm_release.cnpg_operator` (and `helm_release.local_path_provisioner`). The next plan was clean.
 3. Prevent it: create namespaces as their own Terraform resource (`kubernetes_namespace_v1`) and include them in the bootstrap `-target`, instead of relying on `create_namespace = true` in the same apply as the release. Any **new** release that creates its namespace can hit this.
 
@@ -734,7 +738,7 @@ It is not a quota: `local-path` volumes are plain folders and the size is not en
 
 It is a Helm **test hook** (`helm.sh/hook: test`) from the `cluster` chart. It is not installed by `terraform apply`; it only runs with `helm test`.
 
-## 8. Best practices we followed, and what is next
+## 8. Best practices I followed, and what is next
 
 - **Pin every chart version** (`0.29.1`, `0.9.0`) and upgrade them on purpose, in a pull request. Dependabot does not see chart versions inside `helm_release` blocks, so this is a manual check. The images use the floating major tag `18` with `imagePullPolicy: Always`, which follows PostgreSQL minor releases.
 - **Node-pinned storage for anything stateful.** Never a provisioner without node affinity (Minikube's `standard`) on a multi-node cluster.
@@ -753,4 +757,4 @@ Open items, in order:
 
 ### Conclusion
 
-One CloudNativePG cluster replaced four unmanaged PostgreSQL pods with a primary and a replica on separate nodes, automatic failover, a connection pooler and one place to monitor. Terraform owns every database, role and credential. The two lessons that cost the most time had nothing to do with PostgreSQL. The first was storage: on a multi-node cluster, use a provisioner that pins volumes to nodes (it bit us on Minikube). The second was Terraform: an operator's CRDs must exist before anything can plan against them.
+One CloudNativePG cluster replaced four unmanaged PostgreSQL pods with a primary and a replica on separate nodes, automatic failover, a connection pooler and one place to monitor. Terraform owns every database, role and credential. The two lessons that cost the most time had nothing to do with PostgreSQL. The first was storage: on a multi-node cluster, use a provisioner that pins volumes to nodes (it bit me on Minikube). The second was Terraform: an operator's CRDs must exist before anything can plan against them.

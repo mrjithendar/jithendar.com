@@ -1,10 +1,13 @@
 ---
-title: "MOKS CI/CD Explained: 12 GitHub Actions Jobs, Five Images, and What Really Gates a Release"
+title: "GitHub Actions CI/CD Explained: 12 Jobs, 5 Images and What Really Gates a Release"
 slug: moks-sre-github-actions-ci-cd-pipeline
 description: "How the GitHub Actions workflow behind MOKS, my AI SRE portal, tests, builds and releases five arm64 images, measured over 22 runs on master."
-seoTitle: "MOKS GitHub Actions CI/CD: needs Graph, Real Run Times, Failures"
-seoDescription: "A walk through the MOKS ci.yml: 12 jobs, the needs graph, a matrix on amd64 and arm64, Harbor releases, an Argo CD deploy job, and what 22 real runs showed."
+seoTitle: "GitHub Actions CI/CD Explained: needs Graph and Real Run Times"
+seoDescription: "A real GitHub Actions ci.yml, job by job: the needs graph, an amd64 and arm64 matrix, image releases, an Argo CD deploy job, and what 22 runs showed."
 author: jithendar-dharmapuri
+corrections:
+  - date: "2026-12-03T12:00:00+05:30"
+    note: "mk4 has one control-plane node (cax11) and three cax21 workers; the post said three nodes, all cax21."
 category: devops-sre
 tags: [GitHub Actions, CI/CD, MOKS, Argo CD, Harbor, Docker, Trivy, kind, CrewAI, Supply Chain Security]
 contentType: analysis
@@ -46,9 +49,13 @@ sources:
     url: https://github.com/aquasecurity/trivy-action
     publisher: GitHub
 ---
-MOKS is the SRE investigation portal I build and run on mk4, my three-node k3s cluster on Hetzner. Its code lives in one public repository, [mrjithendar/moks-sre](https://github.com/mrjithendar/moks-sre-agent), and one GitHub Actions workflow, [`.github/workflows/ci.yml`](https://github.com/mrjithendar/moks-sre-agent/blob/cd2f58fd004ca0b37016a136b320db4ef14971b2/.github/workflows/ci.yml), tests every change and ships five container images.
+MOKS is the SRE investigation portal I build. When I wrote this, it ran on mk4, my k3s cluster on Hetzner (one control-plane node and three workers). Its code lives in one public repository, [mrjithendar/moks-sre](https://github.com/mrjithendar/moks-sre-agent), and one GitHub Actions workflow, [`.github/workflows/ci.yml`](https://github.com/mrjithendar/moks-sre-agent/blob/cd2f58fd004ca0b37016a136b320db4ef14971b2/.github/workflows/ci.yml), tests every change and ships five container images.
 
 I first wrote about this pipeline from a screenshot of the Actions page. That version guessed at what each job did and how they depended on each other. This one is written from the workflow file and from the GitHub Actions API: every job, every `needs`, and the timings and failures of real runs. Some of what I found surprised me, including two gaps that let untested code reach the registry.
+
+:::callout{type="info" title="Update, 3 December 2026"}
+Three things changed after this was written. On 21 November every job in the workflow moved to GitHub-hosted `ubuntu-24.04-arm` runners ([eef5997](https://github.com/mrjithendar/moks-sre-agent/commit/eef5997)), so the runner column below is the 20 November state. Images now go to GitHub's registry (`ghcr.io/mrjithendar`), not Harbor. And on 29 November I took MOKS off mk4: its Argo CD Applications and workloads are gone, while its Git repository, namespace and database stay. The job graph, the gaps it found and the timings are as measured on 16 to 20 November.
+:::
 
 :::callout{type="info" title="Where the numbers come from"}
 The workflow as it is on `master` at [`cd2f58f`](https://github.com/mrjithendar/moks-sre-agent/tree/cd2f58fd004ca0b37016a136b320db4ef14971b2) (the file last changed in [#91](https://github.com/mrjithendar/moks-sre-agent/pull/91)). Timings: the **22 completed runs on `master` between 16 and 20 November 2026**, 14 green and 8 red, read job by job from the Actions API. Medians come from the 14 green runs.
@@ -58,7 +65,7 @@ The workflow as it is on `master` at [`cd2f58f`](https://github.com/mrjithendar/
 
 ## What the pipeline ships
 
-MOKS is not one image. The workflow builds five, all for arm64 because every mk4 node is a Hetzner cax21 (4 arm64 vCPUs, 8 GiB):
+MOKS is not one image. The workflow builds five, all for arm64 because every mk4 worker is a Hetzner cax21 (4 arm64 vCPUs, 8 GiB):
 
 | Image | Built by | What it is |
 |---|---|---|

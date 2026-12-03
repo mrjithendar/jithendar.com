@@ -38,6 +38,10 @@ sources:
 
 This site is built by GitHub Actions and runs on **mk4**, a k3s cluster on Hetzner Cloud that I manage myself: one control-plane node and three workers. GitHub's runners are throwaway machines somewhere on the internet, so every release has to answer one question: how does a throwaway virtual machine at GitHub prove to my cluster that it is allowed to touch the site?
 
+:::callout{type="warning" title="Update, 3 December 2026: this is no longer how my CI gets in"}
+The site has moved to a new k3s cluster at Contabo, and its Kubernetes API no longer answers the internet: only my own addresses. GitHub Actions now reaches it through a forward-only SSH tunnel, with one ServiceAccount per repository. That setup is in [How GitHub Actions Deploys to My k3s Cluster Through an SSH Tunnel](/blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac). This post stays as a record of the first design and its weak spots.
+:::
+
 This article walks through the exact answer used today, file by file, and then through its weak spots. All of it was checked against the live cluster on 3 November 2026, and updated on 14 November 2026: releases moved to their own image tags, the repository was renamed to `moks-cms`, and mk4 moved from minikube on one server to k3s on Hetzner Cloud (10 November 2026).
 
 ## 1. The short version

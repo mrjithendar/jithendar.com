@@ -1,8 +1,8 @@
 ---
-title: "Kiali for Istio: How We Implemented Service Mesh Observability (and What to Check)"
+title: "Kiali for Istio: How I Added Service Mesh Observability, and What I Check"
 slug: kiali-minikube-service-mesh-observability
-description: "Adding Istio 1.30 and Kiali 2.34 to our cluster, now k3s on Hetzner Cloud: what the traffic graph showed, the outage it caused, and our Kiali checklist."
-seoTitle: "Kiali for Istio: Mesh Observability Checklist"
+description: "How I added Istio 1.30 and Kiali 2.34 to my Kubernetes cluster: Helm values, Prometheus scrape jobs, token sign-in, the outage it caused and my Kiali checklist."
+seoTitle: "Kiali for Istio: Setup and a Mesh Observability Checklist"
 seoDescription: "Istio 1.30 and Kiali 2.34 on k3s (Hetzner Cloud): Helm values, Prometheus scrape jobs, token auth, sidecar pitfalls and a daily Kiali checklist."
 author: jithendar-dharmapuri
 category: kubernetes
@@ -10,17 +10,22 @@ tags: [Kiali, Istio, Service Mesh, Kubernetes, k3s, Prometheus, mTLS, Observabil
 contentType: tutorial
 status: review
 related:
+  - blog/istio-service-mesh-minikube-features-setup-troubleshooting
   - blog/traefik-minikube-architecture-implementation
   - blog/logging-tracing-observability-jithendar-com
 ---
 
-## Why we added a mesh, and why Kiali
+## Why I added a mesh, and why Kiali
 
-Our cluster, mk4, runs this site, MOKS (our Python and React SRE agent), RoboShop AI, Argo CD, Harbor and the monitoring stack. We added the mesh on 8 November 2026, when mk4 was a Minikube cluster on one server; since 10 November it runs on k3s on Hetzner Cloud, with Istio and Kiali reinstalled from the same Terraform. We had metrics per application and logs in Loki, but no single picture of **who calls whom**. When a page was slow, we could see that the web pod was slow, but not whether the time went to Postgres, Redis or another service.
+:::callout{type="info" title="Update, 3 December 2026"}
+This post describes the setup as I built it in November. Four things have changed since: Traefik is gone and the Istio gateway is the only edge ([how the edge works now](/blog/istio-service-mesh-minikube-features-setup-troubleshooting)); `/kiali` is no longer public and sits behind Cloudflare Access ([why](/blog/deceptive-pages-safe-browsing-postmortem-jithendar-com)); MOKS and Harbor no longer run on the cluster; and the site has moved from Hetzner to a k3s cluster at Contabo ([the move](/blog/hetzner-to-contabo-k3s-migration-plan)). The Kiali values, the Prometheus scrape jobs, the outage and the checklist below are unchanged.
+:::
 
-A service mesh fixes that. Every pod gets an Envoy sidecar that reports every request it sees, and Kiali turns those reports into a live graph. We also wanted mutual TLS (mTLS) between pods without changing application code.
+My cluster, mk4, runs this site, MOKS (my Python and React SRE agent), RoboShop AI, Argo CD, Harbor and the monitoring stack. I added the mesh on 8 November 2026, when mk4 was a Minikube cluster on one server; since 10 November it runs on k3s on Hetzner Cloud, with Istio and Kiali reinstalled from the same Terraform. I had metrics per application and logs in Loki, but no single picture of **who calls whom**. When a page was slow, I could see that the web pod was slow, but not whether the time went to Postgres, Redis or another service.
 
-This post covers what we built, what Kiali showed on day one (less than we hoped), the outage the rollout caused, and the checks we now run. All facts below were checked against our Git repositories and the running cluster on 8 November 2026.
+A service mesh fixes that. Every pod gets an Envoy sidecar that reports every request it sees, and Kiali turns those reports into a live graph. I also wanted mutual TLS (mTLS) between pods without changing application code.
+
+This post covers what I built, what Kiali showed on day one (less than I hoped), the outage the rollout caused, and the checks I now run. All facts below were checked against my Git repositories and the running cluster on 8 November 2026.
 
 ## What Kiali is
 
@@ -48,26 +53,26 @@ flowchart LR
   G["Grafana"] -.->|"not wired"| K
 ```
 
-If Prometheus has no data, Kiali has no graph. That one sentence explains most of our troubleshooting.
+If Prometheus has no data, Kiali has no graph. That one sentence explains most of my troubleshooting.
 
-## Our environment
+## My environment
 
 | Item | Value |
 | --- | --- |
-| Cluster | Today: k3s v1.37.2+k3s1 on Hetzner Cloud, created with hetzner-k3s. When we added the mesh: Minikube profile `mk4`, Docker driver, 8 nodes on one server |
+| Cluster | Today: k3s v1.37.2+k3s1 on Hetzner Cloud, created with hetzner-k3s. When I added the mesh: Minikube profile `mk4`, Docker driver, 8 nodes on one server |
 | Node size | Today: one control-plane node (cax11, 2 vCPU, 4 GB, runs no workloads) and three workers (cax21, 4 vCPU, 8 GB each). On Minikube all 8 nodes shared one 16-CPU host |
-| Edge | Today: the Istio ingress gateway behind a Hetzner load balancer. When we added the mesh: Traefik v3.7.14 (chart 42.0.0), retired on 8 November |
+| Edge | Today: the Istio ingress gateway behind a Hetzner load balancer. When I added the mesh: Traefik v3.7.14 (chart 42.0.0), retired on 8 November |
 | Istio | 1.30.7, Helm charts `base`, `cni`, `istiod`, sidecar mode, no ingress gateway |
 | Kiali | `kiali-server` Helm chart 2.34.0 in `istio-system`, token auth, view-only |
-| Metrics | Our own Prometheus chart, `scrape_interval: 30s` |
+| Metrics | My own Prometheus chart, `scrape_interval: 30s` |
 | Tracing | Jaeger 2.x (in-memory), **not connected to Kiali** |
-| Install | Terraform `helm_release` resources in our `kubernetes` repository (formerly `miniKube`) |
+| Install | Terraform `helm_release` resources in my `kubernetes` repository (formerly `miniKube`) |
 
-Two corrections to how we first described this setup. First, Kong does not front Kiali today; Traefik does. Second, these add-ons are **not** Argo CD Applications. They were, until 8 November, when we moved all thirteen cluster add-ons into Terraform so one plan shows the whole platform. Argo CD still deploys the applications, and Argo CD's own pods are in the mesh.
+Two corrections to how I first described this setup. First, Kong does not front Kiali today; Traefik does. Second, these add-ons are **not** Argo CD Applications. They were, until 8 November, when I moved all thirteen cluster add-ons into Terraform so one plan shows the whole platform. Argo CD still deploys the applications, and Argo CD's own pods are in the mesh.
 
-Meshed namespaces (label `istio-injection=enabled`): `jithendar`, `moks`, `roboshop-ai`, `argocd`, `harbor`, `monitoring`, `observability`, `cert-manager` and `traefik`. Every pod in those namespaces has a sidecar except one cert-manager webhook pod, which we exclude on purpose.
+Meshed namespaces (label `istio-injection=enabled`): `jithendar`, `moks`, `roboshop-ai`, `argocd`, `harbor`, `monitoring`, `observability`, `cert-manager` and `traefik`. Every pod in those namespaces has a sidecar except one cert-manager webhook pod, which I exclude on purpose.
 
-## How we implemented it
+## How I implemented it
 
 ### 1. Istio: CRDs, CNI agent and istiod
 
@@ -133,7 +138,7 @@ kubectl get ns -L istio-injection
 
 ### 3. Prometheus, so Kiali has data
 
-We do not run kube-prometheus-stack. Our Prometheus chart gained two scrape jobs, copied from Istio's sample add-on configuration:
+I do not run kube-prometheus-stack. My Prometheus chart gained two scrape jobs, copied from Istio's sample add-on configuration:
 
 ```yaml
 - job_name: istiod
@@ -183,13 +188,13 @@ server:
 
 Notes on each choice:
 
-- **Prometheus URL** includes `/prometheus` because our Prometheus serves under that path prefix.
-- **Grafana and tracing are off.** Our Grafana needs a login, and when we set this up we concluded Kiali's Jaeger client did not fit our Jaeger 2.x deployment. [TODO: confirm against the Kiali 2.34 tracing docs; Kiali documents Jaeger and Tempo support, so this may only need the right URL.]
+- **Prometheus URL** includes `/prometheus` because my Prometheus serves under that path prefix.
+- **Grafana and tracing are off.** My Grafana needs a login, and when I set this up I concluded Kiali's Jaeger client did not fit my Jaeger 2.x deployment.
 - **The signing key** lives in a Secret that Terraform generates once and keeps in state. Left empty, the chart generated a new key on every upgrade and signed everyone out.
 
 ### 5. Auth and exposure
 
-Kiali is public at `https://jithendar.com/kiali/` through a Traefik Ingress, set in the same values file with `deployment.ingress.override_yaml`. Because the path is public, we chose `token` auth and `view_only_mode`. Sign-in uses a short-lived ServiceAccount token:
+When I set this up, Kiali was public at `https://jithendar.com/kiali/` through a Traefik Ingress, set in the same values file with `deployment.ingress.override_yaml`. Because the path was public, I chose `token` auth and `view_only_mode`. Sign-in uses a short-lived ServiceAccount token:
 
 ```bash
 kubectl -n istio-system create token kiali --duration=8h
@@ -199,29 +204,29 @@ View-only mode means nobody can change the mesh from the UI, even with a valid t
 
 ### 6. GitOps
 
-The Kiali, Istio and Prometheus releases are Terraform resources in Git, checked by a pull-request workflow and applied by a workflow on push to `master`. That workflow exists but has not run on GitHub yet; so far we apply from a workstation. [TODO: confirm once the first CI apply succeeds.] We do not have an Argo CD Application for Kiali to show, because we deleted it in the move.
+The Kiali, Istio and Prometheus releases are Terraform resources in Git, checked by a pull-request workflow and applied by a workflow on push to `master`. When I wrote this, that workflow had not run on GitHub yet, so I applied from a workstation. I do not have an Argo CD Application for Kiali to show, because I deleted it in the move.
 
-## Key features and what we use them for
+## Key features and what I use them for
 
 ### Traffic graph
 
-Kiali draws four graph types: **app**, **versioned app**, **service** and **workload**. Display options add edge labels (request rate, response time, throughput, traffic distribution), a security badge (padlock) for mTLS edges, and traffic animation. We mostly use the workload graph, because our pods do not carry `version` labels, so the versioned-app graph adds nothing yet.
+Kiali draws four graph types: **app**, **versioned app**, **service** and **workload**. Display options add edge labels (request rate, response time, throughput, traffic distribution), a security badge (padlock) for mTLS edges, and traffic animation. I mostly use the workload graph, because my pods do not carry `version` labels, so the versioned-app graph adds nothing yet.
 
 ### Health
 
-Each node gets a health colour based on request error rates and pod status. Kiali's thresholds are configurable (`health_config` in the Kiali configuration); we run the defaults. [TODO: confirm the default tolerances for Kiali 2.34 in the health docs before quoting numbers.]
+Each node gets a health colour based on request error rates and pod status. Kiali's thresholds are configurable (`health_config` in the Kiali configuration); I run the defaults.
 
 ### Applications, Workloads and Services pages
 
-Each detail page shows inbound and outbound metrics, pod logs (including the `istio-proxy` container), Envoy details and Istio config that applies to it. The logs tab is the fastest way we know to see an Envoy `503 UF` next to the application's own error.
+Each detail page shows inbound and outbound metrics, pod logs (including the `istio-proxy` container), Envoy details and Istio config that applies to it. The logs tab is the fastest way I know to see an Envoy `503 UF` next to the application's own error.
 
 ### Istio Config validation
 
-Kiali validates VirtualService, DestinationRule, Gateway, PeerAuthentication, AuthorizationPolicy and Sidecar objects, and flags errors and warnings (for example, a DestinationRule whose host matches nothing). We currently have only PeerAuthentications in the `moks` namespace, so this page is quiet.
+Kiali validates VirtualService, DestinationRule, Gateway, PeerAuthentication, AuthorizationPolicy and Sidecar objects, and flags errors and warnings (for example, a DestinationRule whose host matches nothing). I currently have only PeerAuthentications in the `moks` namespace, so this page is quiet.
 
 ### mTLS status
 
-The masthead shows mesh-wide mTLS status, namespaces show their own, and graph edges show a padlock when traffic used mTLS. Our MOKS namespace is STRICT with two ports left PERMISSIVE:
+The masthead shows mesh-wide mTLS status, namespaces show their own, and graph edges show a padlock when traffic used mTLS. My MOKS namespace is STRICT with two ports left PERMISSIVE:
 
 ```yaml
 apiVersion: security.istio.io/v1
@@ -244,15 +249,15 @@ spec:
 
 ### Tracing, wizards, and ambient mode
 
-- **Tracing** on detail pages needs `external_services.tracing`; we have it off.
-- **Wizards** (request routing, fault injection, traffic shifting, request timeouts) write VirtualServices and DestinationRules for you. They are hidden in view-only mode, which is what we want on a public URL. If you use them, review the generated YAML and commit it to Git, or your GitOps tool will revert or fight it.
-- **Ambient mode** changes what Kiali shows (ztunnel and waypoint proxies instead of sidecars). We run sidecars only, so nothing in this post is tested on ambient.
+- **Tracing** on detail pages needs `external_services.tracing`; I have it off.
+- **Wizards** (request routing, fault injection, traffic shifting, request timeouts) write VirtualServices and DestinationRules for you. They are hidden in view-only mode, which is what I want on a public URL. If you use them, review the generated YAML and commit it to Git, or your GitOps tool will revert or fight it.
+- **Ambient mode** changes what Kiali shows (ztunnel and waypoint proxies instead of sidecars). I run sidecars only, so nothing in this post is tested on ambient.
 
-## What Kiali actually showed us
+## What Kiali actually showed me
 
 On day one the graph was mostly Prometheus. In a 30-minute window on 8 November, almost every HTTP edge Prometheus held was Prometheus scraping a pod, with `connection_security_policy="unknown"` (its scrapes skip its sidecar). The one real mTLS edge was `moks-worker → prometheus`.
 
-Traffic from Traefik shows as an `unknown` source or as PassthroughCluster. Traefik sends requests to pod IPs with the public `Host: jithendar.com`, so its sidecar cannot match a mesh service and passes the bytes through as plain TCP. We have not yet explained why the site's inbound requests from Traefik do not appear in `istio_requests_total` for the `jithendar` namespace. [TODO: confirm.]
+Traffic from Traefik shows as an `unknown` source or as PassthroughCluster. Traefik sends requests to pod IPs with the public `Host: jithendar.com`, so its sidecar cannot match a mesh service and passes the bytes through as plain TCP. I have not yet explained why the site's inbound requests from Traefik do not appear in `istio_requests_total` for the `jithendar` namespace.
 
 That is the honest result: a mesh with an edge that is not really part of it.
 
@@ -287,7 +292,7 @@ That is the honest result: a mesh with an edge that is not really part of it.
 3. Read `istio-proxy` logs next to the application logs; the Envoy response flag tells you whether it was the app, a connection failure or no route.
 4. If edges vanished rather than turned red, check Prometheus before the app. No data is not the same as no traffic.
 
-## Troubleshooting: what we hit
+## Troubleshooting: what I hit
 
 **"Missing sidecar" everywhere.** Symptom: Kiali flagged every workload. Cause: no namespace had the injection label. Fix: label namespaces and restart deployments.
 
@@ -311,21 +316,21 @@ egress:
 
 Lesson: with `holdApplicationUntilProxyStarts`, a sidecar that cannot reach istiod blocks the application completely.
 
-**Traefik broke when meshed.** Symptom: edge connections failed after Traefik got a sidecar. Cause: our host HAProxy sends the PROXY protocol header, which Envoy does not expect. Fix: `traffic.sidecar.istio.io/includeInboundPorts: ""` on Traefik pods so inbound traffic bypasses Envoy.
+**Traefik broke when meshed.** Symptom: edge connections failed after Traefik got a sidecar. Cause: my host HAProxy sends the PROXY protocol header, which Envoy does not expect. Fix: `traffic.sidecar.istio.io/includeInboundPorts: ""` on Traefik pods so inbound traffic bypasses Envoy.
 
 **STRICT mTLS would block the site.** Cause: Traefik's outbound traffic is plaintext PassthroughCluster. Fix for now: PERMISSIVE on the ports Traefik and Prometheus use; STRICT PeerAuthentications for `jithendar` and `roboshop-ai` are written but not applied.
 
 **Signed out after every Kiali upgrade.** Cause: an empty `login_token.signing_key` makes the chart generate a new one. Fix: a Terraform-generated Secret.
 
-**Version skew.** Istio 1.30.7 does not list Kubernetes 1.37 as supported. It works for us today, but it is unsupported. We also have not confirmed Kiali 2.34 against Istio 1.30 in Kiali's compatibility table. [TODO: confirm.]
+**Version skew.** Istio 1.30.7 does not list Kubernetes 1.37 as supported. It worked when I wrote this, but it is unsupported. I also have not confirmed Kiali 2.34 against Istio 1.30 in Kiali's compatibility table.
 
 ## Limitations and lessons learned
 
-- **Kiali shows what Prometheus has.** Scrape interval (30s for us), dropped targets and sidecar bypasses all shape the graph.
+- **Kiali shows what Prometheus has.** Scrape interval (30s in my Prometheus), dropped targets and sidecar bypasses all shape the graph.
 - **A mesh with a non-mesh edge is half a mesh.** Until the edge proxy sends traffic to mesh Services (Istio calls this native load balancing in Traefik's case) or is replaced by a mesh-aware gateway, the edge hop is plaintext and anonymous.
-- **Sidecars cost memory on a shared host.** Every pod now requests an extra 64Mi with a 256Mi limit. Across roughly 60 meshed pods, that adds up: on Minikube eight nodes shared one machine, and on k3s the three workers have 8 GB each. [TODO: confirm measured usage with `kubectl top`.]
-- **The mesh interacts with NetworkPolicy.** Our Minikube CNI (kindnet) enforced NetworkPolicy, and the same policies moved to k3s, so every new port (15012, 15020, 15090, DNS) has to be allowed explicitly.
-- **Before EKS**, we would run istiod with two replicas, decide on ambient vs sidecar mode first, and put the edge inside the mesh from day one.
+- **Sidecars cost memory on a shared host.** Every pod now requests an extra 64Mi with a 256Mi limit. Across roughly 60 meshed pods, that adds up: on Minikube eight nodes shared one machine, and on k3s the three workers have 8 GB each.
+- **The mesh interacts with NetworkPolicy.** My Minikube CNI (kindnet) enforced NetworkPolicy, and the same policies moved to k3s, so every new port (15012, 15020, 15090, DNS) has to be allowed explicitly.
+- **Before EKS**, I would run istiod with two replicas, decide on ambient vs sidecar mode first, and put the edge inside the mesh from day one.
 
 ## What's next
 
@@ -338,7 +343,7 @@ Lesson: with `holdApplicationUntilProxyStarts`, a sidecar that cannot reach isti
 
 ## Summary
 
-We installed Istio 1.30.7 and Kiali 2.34.0 with Helm through Terraform, fed Kiali from our own Prometheus, and exposed it read-only with token sign-in. Kiali immediately showed us which pods were not in the mesh and that our edge traffic was not really meshed. The rollout also caused a real outage, from a missing DNS rule. The checklist above is what we now look at daily and during incidents.
+I installed Istio 1.30.7 and Kiali 2.34.0 with Helm through Terraform, fed Kiali from my own Prometheus, and exposed it read-only with token sign-in. Kiali immediately showed me which pods were not in the mesh and that my edge traffic was not really meshed. The rollout also caused a real outage, from a missing DNS rule. The checklist above is what I now look at daily and during incidents.
 
 ## References
 

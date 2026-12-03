@@ -1,5 +1,5 @@
 ---
-title: "Amazon Ergo Explained: AWS's First Open-Weight Model on Bedrock"
+title: "Amazon Ergo Explained: Amazon's First Open-Weight Frontier Model"
 slug: amazon-ergo-open-weight-model-bedrock
 description: "Amazon Ergo is a 1.1-trillion-parameter open-weight model for coding and agents. Price, speed, licence and the three ways to run it, with a diagram."
 seoTitle: "Amazon Ergo: Open-Weight Model on Bedrock Explained"
@@ -31,9 +31,9 @@ sources:
     publisher: Investing.com
 ---
 
-*Amazon announced Ergo on 1 December 2026 at re:Invent. This article was written on 2 December 2026. Every speed, price and benchmark figure below is Amazon's own unless I say otherwise, and no independent group has finished testing the model yet.*
+*Amazon announced Ergo on 1 December 2026 at re:Invent. This article was written on 2 December 2026. Every speed, price and benchmark figure below is Amazon's own unless I say otherwise. Independent testing has only started: Artificial Analysis lists Ergo at 38 on its Intelligence Index, and The Register reports 47 for Kimi K3.1 Pro on the same index.*
 
-For years the question about Amazon and large language models was simple: where is their strong model? Ergo is the answer AWS gave on day 2 of re:Invent 2026. It is a large model for software engineering and agent work, it is served on Amazon Bedrock, and its weights are public. That last part is new for Amazon.
+For years the question about Amazon and large language models was simple: where is their strong model? Ergo is the answer AWS gave on day 2 of re:Invent 2026. It is a large model for software engineering and agent work, it is served on Amazon Bedrock, and its weights are public. That last part is new for an Amazon frontier model: until now Amazon had released open weights only for smaller models, such as its Chronos forecasting models.
 
 This article explains what Ergo is, what it costs, how you can run it, and what I would check before moving a workload to it.
 
@@ -56,7 +56,7 @@ The other headline numbers:
 | Bedrock speed, turbo (limited preview) | Up to 2,200 output tokens per second |
 | Weights | Hugging Face, in MXFP4 (626 GB), MXFP8 and BF16 |
 
-AWS calls the prices introductory, so treat them as a starting point and not a promise.
+These are the Global cross-Region prices. The US cross-Region profile costs 10% more ($1.10 input, $0.033 cached, $3.30 output), and writing to the prompt cache costs $1.25 per million tokens.
 
 ## Three ways to run it
 
@@ -78,7 +78,7 @@ Second, self-hosting is a serious hardware project. The smallest published versi
 
 ## The performance claims
 
-Amazon says Ergo ranks first among the open-weight models it tested on its internal holdback evaluations and is competitive with leading proprietary models. Two comparisons from the keynote stand out: 50% faster than Kimi K3.1 Pro at 10% lower cost, and 3.5 times as fast as Claude Opus 5.5 at one tenth of the cost. Decrypt reports a score of 74.2% on the DeepSWE benchmark.
+Amazon says Ergo ranks first among the open-weight models it tested on its internal holdback evaluations and is competitive with leading proprietary models. Two comparisons from the keynote stand out: 50% faster than Kimi K3.1 Pro at 10% lower cost, and 3.5 times as fast as Claude Opus 5.5 at one tenth of the cost. The model card reports 74.2% on DeepSWE, second among the open-weight models Amazon compared, behind Kimi K3.1 Pro at 77.9%.
 
 I would hold these loosely. They are vendor numbers, partly on private test sets. "Competitive with" is not "equal to". The honest reading is that Ergo is aimed at the price and speed tier, not at beating the strongest proprietary model on the hardest task.
 
@@ -96,7 +96,7 @@ Agents re-read the same system prompt, tool definitions and files on every step,
 1. **Your own evaluation set.** Run the tasks you care about. A coding benchmark does not tell you how the model handles your Terraform modules or your runbooks.
 2. **Tool-calling reliability.** For agents, a model that picks the wrong tool one time in twenty is expensive no matter what the token price is.
 3. **Long-context behaviour.** A 1 million token window is useful only if answers stay accurate when it is nearly full. Test it.
-4. **Regional availability and quotas.** The announcement does not list Regions. Check the Bedrock console for yours.
+4. **Regional availability and quotas.** On Bedrock, Ergo runs only through US Geo and Global cross-Region inference, with no in-Region option, so check that this meets your data-residency rules, then check your quotas.
 5. **Knowledge cutoff.** One write-up notes that the Hugging Face and Bedrock cards give different cutoffs (June and May 2026). Either way, use retrieval for anything recent.
 
 ## The takeaway

@@ -23,12 +23,15 @@ sources:
   - title: "AWS builds for more ambitious agents"
     url: https://aws.amazon.com/blogs/aws/aws-builds-for-more-ambitious-agents/
     publisher: Amazon Web Services
-  - title: "AWS makes Nvidia Vera Rubin systems available to AI customers"
-    url: https://www.aiaffairs.com/corporate/aws-nvidia-vera-rubin-ec2-availability/
-    publisher: AI Affairs
+  - title: "Amazon EC2 P7 instances"
+    url: https://aws.amazon.com/ec2/instance-types/p7/
+    publisher: Amazon Web Services
+  - title: "Amazon EC2 Capacity Blocks for ML pricing"
+    url: https://aws.amazon.com/ec2/capacityblocks/pricing/
+    publisher: Amazon Web Services
 ---
 
-*AWS announced general availability on 1 December 2026. This article was written on 2 December 2026 from the AWS and NVIDIA announcements. Every performance multiplier below is a vendor figure compared with the previous generation. AWS has not published prices, per-GPU memory, CPU counts or cooling details in the announcement, and I have not used these systems.*
+*AWS announced general availability on 1 December 2026. This article was written on 2 December 2026 from the AWS and NVIDIA announcements. Every performance multiplier below is a vendor figure compared with the previous generation. The announcement itself leaves out prices and hardware details, but the P7 product page lists GPU memory, vCPUs and system memory, and the Capacity Blocks pricing page lists hourly rates. AWS has not published cooling details, and I have not used these systems.*
 
 Most engineers will never launch one of these. A P7-VeraRubin UltraServer is a full rack of the newest NVIDIA accelerators sold as one unit of compute, and the customers are companies that train or serve very large models. It is still worth understanding, for two reasons. The design shows where AI infrastructure is going, and the capacity that lands here is what sits behind the model APIs the rest of us call.
 
@@ -56,7 +59,7 @@ AWS says that together they offer the highest GPU performance in Amazon EC2 for 
 
 A normal GPU instance has a fixed number of GPUs inside one server, usually up to eight. Training a very large model needs more than eight GPUs to act together, and that is where networking becomes the limit. GPUs in different servers talk over the data-centre network, which is much slower than the links inside one server.
 
-An UltraServer changes the unit. All 72 Rubin GPUs sit in a single NVLink domain. NVLink is NVIDIA's direct GPU-to-GPU interconnect, so the GPUs can share work and memory traffic far faster than over a normal network. In practice, software sees something much closer to one very large accelerator than to nine separate eight-GPU machines.
+An UltraServer changes the unit. All 72 Rubin GPUs sit in a single NVLink domain. NVLink is NVIDIA's direct GPU-to-GPU interconnect, so the GPUs can share work and memory traffic far faster than over a normal network. AWS still exposes each UltraServer as 18 instances with 4 GPUs each, so you run a multi-node job, but because NVLink joins all 72 GPUs, those nodes exchange data far faster than separate servers on a normal network.
 
 The two multipliers AWS quotes describe different things:
 
@@ -102,14 +105,14 @@ AWS is running two suppliers side by side. Amazon's own Ergo model, announced th
 
 For ordinary inference, fine-tuning of small and medium models, or embedding jobs, this is far more machine than you need. Smaller GPU instances or a managed API will cost much less.
 
-## What is not published
+## What to check before you plan
 
-Be careful with planning until these are known for your account:
+The P7 product page and the Capacity Blocks pricing page answer most sizing questions:
 
-- Price per hour or per block.
-- Memory per GPU and per system.
-- The CPU side: core counts and system memory.
-- Capacity Block availability dates, which will likely be the real constraint.
+- **Price:** Capacity Block rates are $2,082.96 per hour per UltraServer (about $28.93 per GPU) in US East (N. Virginia) and $206.67 per hour per P7-Rubin instance (about $25.83 per GPU) in US West (Oregon). AWS updates these rates regularly, and the next update is scheduled for January 2027.
+- **GPU memory:** up to 288 GB of HBM4 per Rubin GPU and 20.7 TB per UltraServer; 252 GB per GPU and 2,016 GB per P7-Rubin instance.
+- **CPU side:** an UltraServer is 18 instances, each with 2 NVIDIA Vera CPUs (176 cores), 352 vCPUs and 1.4 TiB of memory, so 6,336 vCPUs and 25 TiB in total. A P7-Rubin instance has Intel Xeon 6 processors, 192 vCPUs and 3 TiB.
+- **Still unknown:** cooling details, and when Capacity Blocks will actually be free for your dates, which will likely be the real constraint.
 
 ## The takeaway
 

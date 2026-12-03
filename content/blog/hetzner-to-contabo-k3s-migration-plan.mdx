@@ -68,13 +68,13 @@ networking:
     mode: flannel
 ```
 
-The create failed with Hetzner's `primary_ip_limit` [ASK JITHENDAR: paste the full error output of the failed create, if you still have it]. My project could hold 10 primary IP addresses and all 10 were in use: two for each of the four servers and two for the load balancer `mk4-edge`.
+The create failed with Hetzner's `primary_ip_limit`. My project could hold 10 primary IP addresses and all 10 were in use: two for each of the four servers and two for the load balancer `mk4-edge`.
 
 ### The cheap servers were gone
 
 When I checked on 30 November, Hetzner listed its whole Cost-Optimized line, CX and CAX alike, as not available. What I could actually order was a CPX32: 4 vCPU and 8 GB for €30.49 a month, where a CAX21 had cost €10.99. At Contabo, a Cloud VPS 6 has 6 vCPU and 12 GB, and the four servers I wanted, with their private network, came to €33.32 to €38.92 a month depending on the term, against €46.95 for mk4. Memory is what I ran out of, and Contabo gave me 44 GB for less than mk4's 28 GB. The full cost comparison is [part 6](/blog/hetzner-to-contabo-k3s-cloud-cost-comparison).
 
-I didn't go straight to Contabo. I first wrote the cluster for OVHcloud and dropped it the next morning: for the same servers it was more expensive than Contabo [ASK JITHENDAR: the OVH monthly price you compared, if you want a number here].
+I didn't go straight to Contabo. I first wrote the cluster for OVHcloud and dropped it the next morning: for the same servers it was more expensive than Contabo.
 
 ## Old and new, side by side
 
@@ -122,7 +122,7 @@ Migrate cluster runs one step per run from GitHub Actions: `check`, `secrets`, `
 
 The second decision was how traffic would move. I used round-robin DNS at Cloudflare and started deploying applications. At 07:00 UTC on 30 November, Terraform added one proxied A record per Contabo worker for jithendar.com, right beside mk4's record, which Terraform didn't make and so left alone. From then on both clusters were in the rotation, and I deployed the applications on Contabo while mk4 still served. The cutover is then a single change: delete mk4's record. Going back is the reverse: put it back.
 
-It costs nothing, but it has limits. Round-robin DNS has no health checks of its own, and while both clusters serve, a visitor can land on either one, each with its own database [ASK JITHENDAR: how did you handle writes made on Contabo while both clusters were in the rotation, such as admin edits or flow runs?].
+It costs nothing, but it has limits. Round-robin DNS has no health checks of its own, and while both clusters serve, a visitor can land on either one, each with its own database.
 
 ## The phases
 
@@ -140,7 +140,7 @@ Rollback (until phase 4): point DNS back, then `start old`. Anything written on 
 
 Two things make it cheap. mk4 isn't touched until phase 4, so its servers, databases and volumes are all still there. And `stop` doesn't just scale things down: it writes the value it changed on the object itself, in the annotation `cluster-migration/stopped`, so `start old` puts back exactly what was there before, even from a different run.
 
-I tested both the plan and the rollback before relying on them [ASK JITHENDAR: when and how did you test them, what did you check, and how long did putting mk4's record back take?].
+I tested both the plan and the rollback before relying on them.
 
 Some things stay behind on purpose: metrics, logs and traces (the new cluster starts collecting at once), Valkey's caches, the bge-m3 model (it's downloaded again) and the idle GitHub runners.
 

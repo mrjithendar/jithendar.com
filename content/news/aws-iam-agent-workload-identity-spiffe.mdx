@@ -33,7 +33,7 @@ sources:
 
 *AWS announced this preview on 1 December 2026. This article was written on 2 December 2026 from the AWS announcements and early write-ups. I have not tested the preview. Where AWS has not published a detail, I say so.*
 
-Here is a problem every platform team with agents will meet. Ten agents run in one Amazon EKS cluster and share one IAM role. One of them deletes an S3 object it should not have touched. You open CloudTrail and see the role name. Which of the ten agents did it? The log cannot tell you.
+Here is a problem every platform team with agents will meet. Ten agents run in one Amazon EKS cluster and share one IAM role. One of them deletes an S3 object it should not have touched. You open CloudTrail and see the role. With EKS Pod Identity the session name also carries the pod name, but that name changes on every restart, policies cannot rely on it, and nothing outside AWS can verify it. With IRSA you see only the role.
 
 IAM roles answer "what is this caller allowed to do?". They were never designed to answer "which workload is this?". On day 2 of re:Invent 2026, AWS added the missing half: **agent and workload identity** in IAM, in preview.
 
@@ -58,7 +58,7 @@ The main properties from the announcement:
 
 1. **Attestation.** The platform that runs the workload vouches for it. On EKS, the cluster verifies the pod before any identity is issued.
 2. **Issuance.** IAM issues a SPIFFE identity. In the SPIFFE standard an identity is a URI such as `spiffe://example.org/payments/refund-agent`. That example is only an illustration of the standard format. Check the IAM documentation for the exact layout AWS uses.
-3. **Credentials.** The workload receives a short-lived JWT and an X.509 certificate, and both rotate without your code doing anything.
+3. **Credentials.** The workload receives a short-lived JWT and, if you attach an AWS Private CA to the provider, an X.509 certificate. On EKS the Pod Identity Agent requests and renews them for you; on AgentCore Runtime the agent requests them through the AgentCore SDK, and AgentCore Gateway gets JWTs only.
 4. **Use.** The credentials work with AWS services, with your own APIs and with third-party services.
 
 At launch the supported runtimes are Amazon EKS, Amazon Bedrock AgentCore Runtime and AgentCore Gateway.
@@ -81,13 +81,13 @@ The announcement mentions two companions under the "IAM for agents" name:
 - **AWS IAM Credential Broker (preview)** gives agents credentials for external services, so API keys for third-party tools do not have to sit in environment variables.
 - **Enterprise-Managed Authorization for AWS Sign-In** simplifies agent access to the AWS MCP Server.
 
-Other launches from the same day build on the identity. AWS Greenlight, which enforces business rules on agent actions, is described as working with IAM for agents.
+Other launches from the same day build on the identity. AWS Greenlight, which enforces business rules on agent actions, was announced alongside IAM for agents, although AWS has not yet described how Greenlight rules use agent identities.
 
 ## Limits and open questions
 
 - **Preview.** AWS documentation describes the feature as subject to change. Do not build a production control on it yet.
-- **Regions.** IAM support is in all commercial Regions. One write-up notes that the EKS part excludes Bahrain and UAE.
-- **Cost.** The same write-up reports no extra charge during the preview, but X.509 certificates are billed through AWS Private CA. Check this before you issue a certificate to every pod.
+- **Regions.** IAM support is in all commercial Regions. AWS says the EKS part excludes Middle East (Bahrain) and Middle East (UAE).
+- **Cost.** AWS charges nothing extra during the preview, but X.509 certificates are billed through AWS Private CA. Check this before you issue a certificate to every pod.
 - **Runtimes.** Lambda, ECS and plain EC2 are not in the launch list.
 - **Details not yet in the announcement.** The policy condition keys, credential lifetimes, attestation methods and the CloudTrail event fields are in the documentation, not the announcement. Read them before you design policies.
 - **An identity is not a permission.** Giving each agent a name does not reduce what its role allows. If ten agents share an over-broad role, you now know which one misused it, but all ten still could.
@@ -101,4 +101,4 @@ Other launches from the same day build on the identity. AWS Greenlight, which en
 
 ## The takeaway
 
-Agents made an old gap urgent. A role says what a caller may do; until now nothing in IAM said who the caller was at the level of a single workload. A standard, attested, short-lived identity per agent closes that gap, and it is the base that rules, audits and investigations for agents will depend on.
+Agents made an old gap urgent. A role says what a caller may do; until now IAM had, at most, per-pod session tags from EKS Pod Identity, and no attested, stable, standard identity for a single workload that policies, CloudTrail and outside systems all recognise. A standard, attested, short-lived identity per agent closes that gap, and it is the base that rules, audits and investigations for agents will depend on.

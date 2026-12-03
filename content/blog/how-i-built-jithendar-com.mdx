@@ -1,9 +1,9 @@
 ---
-title: "How I Built jithendar.com: CrewAI Pipelines, Istio Mesh and Gateway, and EKS-Style Patterns on k3s"
+title: "How I Built jithendar.com on Kubernetes: CrewAI, Istio and EKS-Style Patterns"
 slug: how-i-built-jithendar-com
-description: "How I run jithendar.com on k3s on Hetzner Cloud with EKS-style patterns: Istio gateway and STRICT mTLS, CrewAI flows with human review, and PR-tagged releases."
+description: "How I run jithendar.com on k3s with EKS-style patterns: Istio gateway and STRICT mTLS, CrewAI flows with human review, and PR-tagged releases."
 seoTitle: "Building jithendar.com: Istio, CrewAI and EKS Habits on k3s"
-seoDescription: "How I run my blog on k3s on Hetzner Cloud with EKS-style patterns: Istio gateway and STRICT mTLS, CrewAI flows with human review, and PR-tagged releases."
+seoDescription: "How I run my blog on k3s with EKS-style patterns: Istio gateway and STRICT mTLS, CrewAI flows with human review, and PR-tagged releases."
 author: jithendar-dharmapuri
 category: kubernetes
 tags: [Kubernetes, Istio, CrewAI, Platform Engineering, CI/CD]
@@ -23,6 +23,10 @@ related:
 I could have started this blog on WordPress or Ghost in an afternoon. I didn't, because the blog was never the only point. I wanted somewhere to practise the platform work I talk about, on a cluster I own, with real traffic and real failures. A blog is a small, honest workload: it needs a database, a cache, TLS, a deploy pipeline, monitoring and backups. And once an AI content pipeline sits on top of it, it has every problem a bigger platform has, just smaller.
 
 This post walks through what is actually in the repositories: the manifests, the CI workflows, the CrewAI flows, and the admin dashboard that analyses search data. Since 16 November 2026 the code lives in two of them. `moks-cms` holds the CMS and the SEO agent and only tests and pushes their images; `jithendar.com` holds the site itself (articles, images, `site.json`, the Kubernetes manifests and the deploy workflows). Where something is planned but not live, I say so.
+
+:::callout{type="info" title="Update, 3 December 2026"}
+The site now runs on a k3s cluster at Contabo instead of Hetzner ([why I moved, and the plan](/blog/hetzner-to-contabo-k3s-migration-plan)), and since 26 November seo-agent ships inside the moks-cms image instead of its own. The rest of this post describes the setup on Hetzner in mid-November.
+:::
 
 ## The architecture in one picture
 

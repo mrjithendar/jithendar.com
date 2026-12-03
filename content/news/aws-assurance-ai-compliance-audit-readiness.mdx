@@ -54,7 +54,7 @@ The scale AWS quotes: more than 600 AWS resource types scanned natively, more th
 
 ### Continuous assessment
 
-The key design choice is the trigger. An annual audit samples a moment in time. Assurance runs framework assessments continuously, and AWS's security blog says a resource change starts a new assessment automatically. If someone opens a security group that a control says must stay closed, the drift shows up near the time it happens, not eleven months later.
+The key design choice is the trigger. An annual audit samples a moment in time. You can turn on continuous monitoring for each framework, and AWS's security blog says a resource change then starts a new assessment automatically; otherwise assessments run on demand or on a daily schedule. If someone opens a security group that a control says must stay closed, the drift shows up near the time it happens, not eleven months later.
 
 ### Technical and non-technical controls
 
@@ -86,8 +86,8 @@ In practice, an engineer could ask an assistant in the IDE "which of my team's r
 ## Pricing and availability
 
 - **Regions:** US East (N. Virginia), US West (Oregon), Asia Pacific (Sydney), Asia Pacific (Tokyo) and Europe (Ireland).
-- **Trial:** AWS mentions a 60-day free trial.
-- **Price:** the announcement points to the pricing page. One early write-up reports $0.10 per Assurance Processing Unit plus $0.05 per GB-month of stored evidence, and notes that usage grows with the number of controls, how often they are assessed and how many resources you have. Confirm the current numbers on the AWS pricing page before you estimate.
+- **Trial:** AWS offers a 60-day free trial for first-time customers; the pricing page says the trial period ends on 30 January 2027.
+- **Price:** AWS's pricing page lists $0.10 per Assurance Processing Unit (one assessment of one control across 100 resources) plus $0.05 per GB-month of stored evidence, so usage grows with the number of controls, how often they are assessed and how many resources you have. Confirm the current numbers on the AWS pricing page before you estimate.
 
 ## What it does not do
 

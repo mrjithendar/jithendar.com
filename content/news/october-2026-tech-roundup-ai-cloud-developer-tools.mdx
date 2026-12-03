@@ -23,6 +23,9 @@ sources:
   - title: "Google makes Gemini 4 Argon broadly available with limited-time low API pricing"
     url: https://venturebeat.com/technology/google-makes-gemini-4-argon-broadly-available-with-limited-time-low-api-pricing-of-2-10-per-1m-token
     publisher: VentureBeat
+  - title: "Introducing GPT-6.1 Terra"
+    url: https://openai.com/index/introducing-gpt-6-1-terra/
+    publisher: OpenAI
   - title: "OpenAI launches GPT-6.1 Terra with 3x faster AI agents, 50% lower pricing"
     url: https://www.bleepingcomputer.com/news/artificial-intelligence/openai-launches-gpt-61-terra-with-3x-faster-ai-agents-50-percent-lower-pricing/
     publisher: BleepingComputer
@@ -87,7 +90,7 @@ sources:
 October had no single headline, but three threads ran through most of the month's engineering news:
 
 1. **Model vendors competed on price and fit, not only capability.** Anthropic, Google and OpenAI each shipped a model whose launch leaned on cost per task, speed or staged access, and two of them said plainly which bigger model to use for hard work.
-2. **Agents moved into the delivery pipeline.** GitHub made agent-written Actions workflows generally available, and Anthropic gave the Agent Skills format to a vendor-neutral foundation. The question is now "who approved it?"
+2. **Agents moved into the delivery pipeline.** GitHub made Agentic Workflows, Actions workflows written in Markdown and run by a coding agent, generally available, and Anthropic gave the Agent Skills format to a vendor-neutral foundation. The question is now "who approved it?"
 3. **The pipeline itself was the weak point.** The month's most instructive incident was a release-pipeline compromise at LiteLLM, where stolen CI tokens and relaxed approvals published a credential-stealing build. Next.js and Node.js shipped critical or high-severity fixes the same month.
 
 ## October 2026 at a glance
@@ -125,7 +128,7 @@ Until 30 November it costs $2 input and $10 output per million tokens, then $4 a
 
 ### GPT-6.1 Terra (26 October)
 
-OpenAI's [GPT-6.1 Terra](https://www.bleepingcomputer.com/news/artificial-intelligence/openai-launches-gpt-61-terra-with-3x-faster-ai-agents-50-percent-lower-pricing/) is a medium-sized model for computer use and everyday work, at $1 input and $5 output per million tokens (`gpt-6.1-terra`), in ChatGPT Work and Codex for paid plans. OpenAI says it completes tasks more than three times faster than GPT-6 Astra and GPT-6.1 Sol and matches Astra at a tenth of the per-token price, from its own evaluations. It still recommends Sol or Astra for the hardest coding. OpenAI's page refused automated access, so these details come from BleepingComputer's report.
+OpenAI's [GPT-6.1 Terra](https://openai.com/index/introducing-gpt-6-1-terra/) is a fast, lower-cost model for computer use and everyday work that sits below GPT-6.1 Sol and GPT-6 Astra, at $1 input and $5 output per million tokens (`gpt-6.1-terra`), in ChatGPT Work and Codex for Plus, Pro, Enterprise and Edu users. OpenAI says it completes tasks more than three times faster than GPT-6 Astra and GPT-6.1 Sol and matches Astra at a tenth of the per-token price, from its own evaluations. It still recommends Sol or Astra for the hardest coding. These details are from OpenAI's announcement, and [BleepingComputer's report](https://www.bleepingcomputer.com/news/artificial-intelligence/openai-launches-gpt-61-terra-with-3x-faster-ai-agents-50-percent-lower-pricing/) gives the same figures.
 
 ### Open weights: two models, two very different licences (15–16 October)
 
@@ -184,7 +187,7 @@ A third, high-severity fix covers CPU exhaustion via crafted Server Actions; Nex
 
 ### Node.js: ten CVEs, then a new LTS (21 and 28 October)
 
-The [October Node.js security release](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases) fixed ten vulnerabilities in 22.23.4, 24.22.1 and 26.12.1. The headline is CVE-2026-111497, a Brotli decoder out-of-bounds write that "can lead to a crash, disclosure of process memory, or remote code execution". Other high-severity fixes cover DNS name truncation and TLS hostname checks fooled by unusual IP spellings, and trust in a compromised eMudhra intermediate CA was removed.
+The [October Node.js security release](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases) fixed ten vulnerabilities in 22.23.4, 24.22.1 and 26.12.1. The headline is CVE-2026-111497, a Brotli decoder out-of-bounds write that "can lead to a crash, disclosure of process memory, or remote code execution". Other high-severity fixes cover DNS name truncation and TLS hostname checks fooled by unusual IP spellings, and the bundled CA certificates were updated in response to the eMudhra intermediate CA compromise.
 
 On 28 October [Node.js 26.13.0](https://github.com/nodejs/node/releases/tag/v26.13.0) moved 26.x into Long Term Support as "Lithium", with updates through April 2029 and no code changes beyond 26.12.1. The notes warn that official Linux binaries have linked against `libatomic` since Node.js 25, so minimal images may need it installed.
 
@@ -228,8 +231,8 @@ I checked the jithendar.com, MOKS, RoboShop AI and tools repositories and the ru
 **Already in place**
 
 - **The Next.js advisories do not affect jithendar.com.** It runs Next.js 16.4.3 with `sharp` 0.35.5, both at or above the fixed versions.
-- **The live site runs a patched Node.js.** The production pod reports `v26.13.0`, which includes the 21 October fixes. The image builds from a floating `node:26-alpine` base, so each rebuild picks up the latest 26.x.
-- **The Kubernetes 1.34 end of life does not apply.** All five mk4 nodes ran v1.37.0 on Minikube; since 10 November mk4 runs on k3s on Hetzner Cloud, and its four nodes run v1.37.2+k3s1.
+- **The live site runs a patched Node.js.** The production pod reports `v26.13.0`, which includes the 21 October fixes. The image builds from a floating Node.js 26 base (`node:26-alpine` when I checked, `node:26-trixie-slim` since late November), so each rebuild picks up the latest 26.x.
+- **The Kubernetes 1.34 end of life does not apply.** On 6 November all five mk4 nodes ran v1.37.0 on Minikube. (Update: since 10 November mk4 runs on k3s on Hetzner Cloud, with four nodes on v1.37.2+k3s1.)
 - **MOKS already uses `SKILL.md` playbooks**, such as `crashloop-triage` and `alb-target-health` ([How MOKS uses RAG and skills](/blog/moks-rag-and-skills-design)).
 
 **Worth evaluating**
@@ -237,9 +240,10 @@ I checked the jithendar.com, MOKS, RoboShop AI and tools repositories and the ru
 - **MOKS skills against the Agent Skills spec.** MOKS puts its own fields (`triggers`, `steps`, `remediation`, `version`) at the top level, where the spec expects a string-only `metadata` map, so the playbooks would not load unchanged in another agent host.
 - **Claude Haiku 5.5 for narrow MOKS calls.** MOKS's model list covers Fable 5.1, Opus 5.5, Opus 5 and Sonnet 5.5, not Haiku 5.5, which would also need adding to the models that can take over a declined request. Its stricter cyber safeguards need testing against real SRE questions first.
 
+- **LiteLLM:** no project depended on it in early November. Since late November the site's RAG platform runs a LiteLLM gateway, so the incident's advice now applies here too. The CI-token lessons apply to these repositories' GitHub Actions workflows.
+
 **Not currently applicable**
 
-- **LiteLLM:** no project depends on it, though the CI-token lessons apply to these repositories' self-hosted runners.
 - **Lambda Web Functions** (Node.js 24 only), **TorchNeuron** (no Trainium here) and **Python 3.15** (MOKS is on 3.12, most RoboShop AI services 3.14, the practice executor 3.13).
 
 ## What to evaluate next

@@ -19,8 +19,11 @@ related:
   - blog/15-essential-kubernetes-tools-devops-engineers-2026-part-2
 sources:
   - title: "Decreasing Certificate Lifetimes to 45 Days"
-    url: https://isrg.org/post/from-90-to-45/
+    url: https://letsencrypt.org/2025/12/02/from-90-to-45
     publisher: Let's Encrypt
+  - title: "Upcoming Let's Encrypt profile changes on May 13, 20th and 27th"
+    url: https://community.letsencrypt.org/t/upcoming-let-s-encrypt-profile-changes-on-may-13/247049
+    publisher: Let's Encrypt Community
   - title: "Rate Limits"
     url: https://letsencrypt.org/docs/rate-limits/
     publisher: Let's Encrypt
@@ -111,7 +114,7 @@ The default Let's Encrypt certificate drops from 90 days to 64 days in February 
 | 10 February 2027 | `classic` (default) | 64 days | 10 days |
 | 16 February 2028 | `classic` (default) | 45 days | 7 hours |
 
-Staging gets each change about a month earlier. There is also a `shortlived` profile whose certificates last about six days.
+Let's Encrypt plans to bring each change to staging about a month earlier; the May 2026 change reached staging only about a week before production, so don't count on the full month. There is also a `shortlived` profile whose certificates last about six days.
 
 Two consequences matter more than the headline number.
 

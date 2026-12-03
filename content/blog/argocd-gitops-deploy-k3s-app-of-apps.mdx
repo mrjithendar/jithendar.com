@@ -1,8 +1,8 @@
 ---
-title: "How We Deploy to Kubernetes with Argo CD: App of Apps, Guardrails and the :latest Trap"
+title: "Argo CD App of Apps on k3s: How I Deploy to Kubernetes, and the :latest Trap"
 slug: argocd-gitops-deploy-k3s-app-of-apps
-description: "How 26 Argo CD Applications deploy MOKS and RoboShop to our k3s cluster: AppProjects, an app of apps, one Helm chart split in eight, sync policy and lessons."
-seoTitle: "Argo CD App of Apps on k3s: A Complete GitOps Deployment Tutorial"
+description: "How Argo CD deploys my apps to k3s: AppProjects, an app of apps, one Helm chart split into eight Applications, the sync policy and the :latest trap."
+seoTitle: "Argo CD App of Apps on k3s: A GitOps Deployment Tutorial"
 seoDescription: "A fact-checked Argo CD tutorial from a real k3s cluster: AppProjects, app of apps, one Helm chart split into Applications, safe sync options, :latest images."
 author: jithendar-dharmapuri
 category: kubernetes
@@ -62,12 +62,16 @@ sources:
 ---
 <Todo>Drafted 2026-11-20 from moks-tech/kubernetes b74771b, mrjithendar/moks-sre 7e09449, mrjithendar/roboshop-ai 6f3a341 and read-only kubectl/helm on mk4 at about 13:45 UTC. Before publishing: (1) decide whether to keep "What went wrong" as written (it names real incidents and PR numbers); (2) if the two leftover PeerAuthentications have been deleted, or MK4_DEPLOY has been switched on, update "Where this stands" and Step 8; (3) the 16 to 19 November InvalidSpecError comes from the 19 November session notes, not from a log; (4) set status to published with a publishedAt time.</Todo>
 
-Every workload we run on mk4, our k3s cluster on Hetzner, gets there one of three ways: Terraform, Argo CD, or one GitHub Actions job running `kubectl`. This article is about the middle one. Argo CD deploys two systems for us: **MOKS**, our AI SRE portal, and **RoboShop AI**, a microservices demo shop. That is 26 Argo CD Applications and 110 Kubernetes objects, and nobody runs `kubectl apply` on any of them.
+Every workload I run on mk4, my k3s cluster on Hetzner, gets there one of three ways: Terraform, Argo CD, or one GitHub Actions job running `kubectl`. This article is about the middle one. Argo CD deploys two of my systems: **MOKS**, my AI SRE portal, and **RoboShop AI**, a microservices demo shop. That is 26 Argo CD Applications and 110 Kubernetes objects, and nobody runs `kubectl apply` on any of them.
 
-Everything below is taken from the three repositories involved and from the live cluster on 20 November 2026. Every YAML snippet is a copy of a committed file, with `...` where we cut lines (and a few comments trimmed). Where something went wrong, we say when, and how we found out.
+Everything below is taken from the three repositories involved and from the live cluster on 20 November 2026. Every YAML snippet is a copy of a committed file, with `...` where I cut lines (and a few comments trimmed). Where something went wrong, I say when, and how I found out.
 
-:::callout{type="info" title="Where this stands (20 November 2026, about 13:45 UTC)"}
-Argo CD v3.5.5 (Helm chart `argo-cd` 10.10.5) runs 26 Applications in three projects. 25 are Synced and Healthy. `moks-foundation` is OutOfSync on purpose: two objects that Git no longer has are waiting for a prune that our sync policy never runs. The CI job that can sync and restart MOKS through Argo CD exists, but it is switched off, so new MOKS images still need a `rollout restart`.
+:::callout{type="info" title="Update, 3 December 2026"}
+On 29 November I took MOKS off mk4: `moks-root` and the eight Applications it wrote were deleted. The 17 RoboShop Applications are still there. I left the MOKS files in Git as they are, so the app of apps in Step 4 still shows the pattern exactly as it ran. Since 2 December `/argocd` is behind Cloudflare Access, and the site has moved to a k3s cluster at Contabo.
+:::
+
+:::callout{type="info" title="Where this stood (20 November 2026, about 13:45 UTC)"}
+Argo CD v3.5.5 (Helm chart `argo-cd` 10.10.5) runs 26 Applications in three projects. 25 are Synced and Healthy. `moks-foundation` is OutOfSync on purpose: two objects that Git no longer has are waiting for a prune that my sync policy never runs. The CI job that can sync and restart MOKS through Argo CD exists, but it is switched off, so new MOKS images still need a `rollout restart`.
 :::
 
 ::toc
@@ -84,21 +88,21 @@ Argo CD v3.5.5 (Helm chart `argo-cd` 10.10.5) runs 26 Applications in three proj
 
 The cluster add-ons were once Argo CD Applications too; the kubernetes repository's test fixtures still contain them (metrics-server, cert-manager, Grafana, Prometheus, Loki, the OpenTelemetry Collector, Jaeger). The catalog code (`scripts/argocd/deploy.py`, `validate.py`) and an AppProject `mk-platform` remain, but the catalog's `kustomization.yaml` lists only that project, and its README says why: the add-ons are Terraform Helm releases now. On mk4 that project is not even applied; nothing uses it.
 
-The rule we ended up with: **Terraform for the platform, Argo CD for the applications.** The rest of this article is the second half.
+The rule I ended up with: **Terraform for the platform, Argo CD for the applications.** The rest of this article is the second half.
 
 ## Before you start
 
 You need, on the cluster:
 
 - **Argo CD installed** in namespace `argocd` (Step 1).
-- **The namespaces' prerequisites that Argo CD will not create.** Our projects deny Secrets, so every Secret an app reads exists before its first sync (Step 7).
+- **The namespaces' prerequisites that Argo CD will not create.** My projects deny Secrets, so every Secret an app reads exists before its first sync (Step 7).
 - **Images the nodes can run.** mk4 is all arm64; an amd64-only image fails with `exec format error` no matter how green Argo CD looks.
 
 And on your machine: `kubectl` with admin on the cluster, and the `argocd` CLI if you want `argocd app diff` (CI pins v3.5.6 by checksum). Everything in Steps 2 to 5 is plain YAML applied with `kubectl`; the CLI is optional.
 
 ## Step 1: Install Argo CD as a Terraform Helm release
 
-We install Argo CD the same way as the rest of the platform: a `helm_release` in `minikube-infrastructure/argocd.tf`.
+I install Argo CD the same way as the rest of the platform: a `helm_release` in `minikube-infrastructure/argocd.tf`.
 
 ```hcl title="minikube-infrastructure/argocd.tf (moks-tech/kubernetes)"
 resource "helm_release" "argocd" {
@@ -156,7 +160,7 @@ applicationSet:
 
 `server.insecure` is safe here because TLS ends at the Istio gateway in front of it; the root path makes Argo CD serve under `/argocd` without the gateway stripping the prefix.
 
-That gives four pods, each with an Istio sidecar (2/2): `argocd-server`, `argocd-repo-server`, the `argocd-application-controller` StatefulSet, and `argocd-applicationset-controller`. The last one is there although the values file says `applicationSet.enabled: false`: chart 10.10.5 has no such key (its `applicationSet` section starts with `name` and `replicas`), so the line does nothing. We do not use ApplicationSets yet.
+That gives four pods, each with an Istio sidecar (2/2): `argocd-server`, `argocd-repo-server`, the `argocd-application-controller` StatefulSet, and `argocd-applicationset-controller`. The last one is there although the values file says `applicationSet.enabled: false`: chart 10.10.5 has no such key (its `applicationSet` section starts with `name` and `replicas`), so the line does nothing. I do not use ApplicationSets yet.
 
 Terraform has upgraded the release six times. Revisions 1 and 2 on 10 November installed it; revisions 3 to 6 on 19 November, between 12:27 and 13:05 UTC, were four fixes for Cloudflare caching Argo CD's pages and API, one Helm revision per commit. The install, the `/argocd` route behind Istio and those cache fixes have [their own walkthrough](/blog/argocd-k3s-hetzner-terraform-helm), so here is just how to sign in:
 
@@ -171,7 +175,7 @@ Change the admin password on the User Info page afterwards. Anonymous access is 
 
 ## Step 2: Write the AppProjects first
 
-An Application always belongs to a project, and the project is the only thing that limits what it can do: which repositories it reads, which namespaces it writes to, which kinds it may create. We have three projects in use.
+An Application always belongs to a project, and the project is the only thing that limits what it can do: which repositories it reads, which namespaces it writes to, which kinds it may create. I have three projects in use.
 
 | Project | Source repos | Destinations | Notable rules |
 |---|---|---|---|
@@ -223,7 +227,7 @@ The cost of keeping projects out of Git sync is that **they drift**. They are ap
 
 ## Step 3: One Helm chart, eight Applications
 
-MOKS is one Helm chart (`deploy/helm/moks`). Until November it was also one Argo CD Application, so every sync touched everything: the API, the workers, the executor, its RBAC, the network policies. We split it without splitting the chart. Every template is wrapped in a group check:
+MOKS is one Helm chart (`deploy/helm/moks`). Until November it was also one Argo CD Application, so every sync touched everything: the API, the workers, the executor, its RBAC, the network policies. I split it without splitting the chart. Every template is wrapped in a group check:
 
 ```yaml title="deploy/helm/moks/templates/_helpers.tpl"
 {{/* resourceGroup picks what this render contains: "all" for the whole chart, or one group for one
@@ -252,7 +256,7 @@ Three details make this safe:
 
 - **The `fail` on an unknown group.** Without it, a typo in an Application renders zero objects, and an empty render plus a prune would delete everything that Application tracked.
 - **A CI check for coverage.** `scripts/validate-argocd-split.py` fails if a group renders something and has no Application, or the other way round.
-- **Shared objects live in one group.** `moks-config` is hashed by every Deployment but rendered only by `foundation`; where `routing` holds Istio policy (on our EKS environment), the deny-all AuthorizationPolicy and every ALLOW rule stay together in it, because syncing a deny without its allows would cut PostgreSQL off. On mk4, `moks-routing` holds just the `/moks` VirtualService.
+- **Shared objects live in one group.** `moks-config` is hashed by every Deployment but rendered only by `foundation`; where `routing` holds Istio policy (on my EKS environment), the deny-all AuthorizationPolicy and every ALLOW rule stay together in it, because syncing a deny without its allows would cut PostgreSQL off. On mk4, `moks-routing` holds just the `/moks` VirtualService.
 
 ## Step 4: The app of apps for MOKS
 
@@ -416,13 +420,13 @@ spec:
 
 Five Applications patch a storage class this way (ai-gateway, kafka-bridge, mongodb, postgres, rabbitmq). `roboshop-config` patches the public origin and Turnstile host to `jithendar.com`, and `mesh` and `routing` read k3s-only folders (`argocd-k3s/apps/*`).
 
-**Root or flat list?** The flat list is simpler and we would choose it again for a catalog that rarely changes. Its price: adding or removing an Application is a manual `kubectl apply -k`, and nothing notices if someone deletes one. With a root, a new file in `apps/` is a deployment like any other.
+**Root or flat list?** The flat list is simpler and I would choose it again for a catalog that rarely changes. Its price: adding or removing an Application is a manual `kubectl apply -k`, and nothing notices if someone deletes one. With a root, a new file in `apps/` is a deployment like any other.
 
 ## Step 6: The sync policy, line by line
 
 Every one of the 26 Applications uses the same policy. This table is the most important part of the article, because each line is a decision about what happens when something goes wrong.
 
-| Setting | What it does | Why we chose it |
+| Setting | What it does | Why I chose it |
 |---|---|---|
 | `automated.enabled: true` | Argo CD syncs whenever Git and the cluster differ | A merged PR is deployed without anyone pressing Sync. On for MOKS since 8 November and for RoboShop from its first day (11 November). |
 | `selfHeal: true` | A change made in the cluster by hand is reverted | Git stays the only truth; a `kubectl edit` lasts until the next reconcile. |
@@ -432,7 +436,7 @@ Every one of the 26 Applications uses the same policy. This table is the most im
 | `FailOnSharedResource=true` | A sync fails if another Application already manages an object | Catches two groups rendering the same object, the classic split mistake. |
 | `PruneLast=true` | When pruning does run (a manual sync with prune), it runs after everything else is healthy | Only matters for hand-run syncs; harmless otherwise. |
 | `CreateNamespace=true` | Creates the destination namespace | MOKS: only on `moks-foundation`. RoboShop: on all apps except `mesh`. |
-| `targetRevision: master` | Track the branch head | No release tags yet: master is what we deploy. |
+| `targetRevision: master` | Track the branch head | No release tags yet: master is what I deploy. |
 
 How fast is "automatic"? Argo CD checks Git every `timeout.reconciliation`, which on mk4 is the default **120 s plus up to 60 s of jitter**, so a merge reaches the cluster within about three minutes. You can see it in the history: `moks-foundation` synced at least five revisions on 20 November alone.
 
@@ -443,7 +447,7 @@ kubectl -n argocd get application moks-foundation -o json \
   | jq -r '.status.resources[] | select(.requiresPruning) | "\(.kind) \(.namespace)/\(.name)"'
 ```
 
-We accept that. Deleting two stale objects by hand once a month is cheaper than a prune that deletes a PersistentVolumeClaim because a template failed to render.
+I accept that. Deleting two stale objects by hand once a month is cheaper than a prune that deletes a PersistentVolumeClaim because a template failed to render.
 
 ## Step 7: Secrets stay out of Argo CD
 
@@ -461,7 +465,7 @@ When MOKS moved from namespace `moks` to `moks-sre` on 20 November (moks-sre#75 
 
 ![Two kinds of change on mk4. When a chart or manifest changes in Git: the PR is merged to master, Argo CD notices by polling every 120 seconds plus up to 60 seconds of jitter, renders with helm template or kustomize build, diffs live against rendered and finds OutOfSync, and applies with selfHeal and no prune until Synced and Healthy. When new code ships under the same image tag: CI builds the image and pushes :latest, Harbor stores a new digest under the same tag, Git is unchanged so Argo CD has nothing to sync. Two ways out: the CI deploy job, which syncs the apps and runs Argo CD's restart action with the project role moks/ci, is switched off because MK4_DEPLOY is unset; today someone runs kubectl rollout restart by hand. New pods then pull again (imagePullPolicy Always) and roll one by one. The trap: a chart change syncs on its own, an image change does not; merge both without a restart and the cluster runs the new chart with the old code.](/images/argocd-mk4/argocd-mk4-deploy-loop.svg)
 
-Every MOKS and RoboShop application image is a `:latest` tag in our Harbor registry with `imagePullPolicy: Always` (RoboShop's data stores are pinned: `mongo:8.2`, `postgres:18-alpine`, `apache/kafka:4.1.2`). From `kubectl get deploy` in `moks-sre`:
+Every MOKS and RoboShop application image is a `:latest` tag in my Harbor registry with `imagePullPolicy: Always` (RoboShop's data stores are pinned: `mongo:8.2`, `postgres:18-alpine`, `apache/kafka:4.1.2`). From `kubectl get deploy` in `moks-sre`:
 
 ```text
 moks-api       registry.jithendar.com/jithendar/moks:latest          Always
@@ -471,7 +475,7 @@ moks-reranker  registry.jithendar.com/jithendar/moks-reranker:latest Always
 ...
 ```
 
-Argo CD compares manifests, not image digests. When CI pushes a new `moks:latest`, nothing in Git changes, so **Argo CD has nothing to do**. A chart change merged in the same PR *does* sync, and its pods then start on whatever image the node pulls at that moment. We hit exactly this after moks-sre#67: the new chart synced, the pods restarted on the image from before #67, and the feature that needed both failed until a manual restart.
+Argo CD compares manifests, not image digests. When CI pushes a new `moks:latest`, nothing in Git changes, so **Argo CD has nothing to do**. A chart change merged in the same PR *does* sync, and its pods then start on whatever image the node pulls at that moment. I hit exactly this after moks-sre#67: the new chart synced, the pods restarted on the image from before #67, and the feature that needed both failed until a manual restart.
 
 MOKS's CI already has the fix, a `deploy` job that runs after the image is pushed (the whole pipeline around it is in [MOKS CI/CD Explained](/blog/moks-sre-github-actions-ci-cd-pipeline)):
 
@@ -541,7 +545,7 @@ kubectl -n argocd get application moks-root \
 curl -fsS https://jithendar.com/moks/api/health
 ```
 
-The last-operation query is the one that would have caught our worst incident sooner. A failed render does not make an Application Degraded: the workloads keep running and stay Healthy, and the error shows up only as a `ComparisonError` condition, an Unknown sync status and a failed `operationState`. Health-only alerts never fire for it.
+The last-operation query is the one that would have caught my worst incident sooner. A failed render does not make an Application Degraded: the workloads keep running and stay Healthy, and the error shows up only as a `ComparisonError` condition, an Unknown sync status and a failed `operationState`. Health-only alerts never fire for it.
 
 ## What went wrong, with dates
 
@@ -570,7 +574,7 @@ On 16 November the repository was renamed from `mrjithendar/moks` to `mrjithenda
 
 ### Comments that disagree with the spec
 
-The child Application files still say "Manual sync, never with prune", and `root.yaml` says the children "have no automated sync". Both come from the split runbook, which was written for manual syncs. The spec below the comments has `automated.enabled: true`, and the spec is what runs. When you read someone's Argo CD manifests, including ours, trust the YAML, then check the live object.
+The child Application files still say "Manual sync, never with prune", and `root.yaml` says the children "have no automated sync". Both come from the split runbook, which was written for manual syncs. The spec below the comments has `automated.enabled: true`, and the spec is what runs. When you read someone's Argo CD manifests, including mine, trust the YAML, then check the live object.
 
 ### Cloudflare cached Argo CD
 
@@ -597,7 +601,7 @@ Besides today's two PeerAuthentications, the OpenSearch retirement on 19 Novembe
 
 ## References
 
-**Our repositories** (the files quoted above):
+**My repositories** (the files quoted above):
 
 - [moks-tech/kubernetes](https://github.com/mrjithendar/k8s-deployments): `minikube-infrastructure/argocd.tf`, `deploy/minikube/argocd/values.yaml`, `deploy/minikube/applications/`, `scripts/argocd/`
 - [mrjithendar/moks-sre](https://github.com/mrjithendar/moks-sre-agent): `deploy/argocd/`, `deploy/helm/moks/templates/_helpers.tpl`, `scripts/deploy-hetzner.sh`, `scripts/setup-argocd-ci.sh`, `docs/ARGOCD_APP_SPLIT.md`, `.github/workflows/ci.yml`; pull requests #40, #56, #75, #77, #85, #90, #91
