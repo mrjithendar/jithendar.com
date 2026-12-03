@@ -96,6 +96,76 @@ data:
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.observability:4318
   OTEL_SERVICE_NAME: seo-agent
   LOG_LEVEL: INFO
+  # Ephemeral lab verification (namespace jithendar): flip to "true" once moks-cms-lab is pushed and flow-runs-10-access.yaml is applied.
+  SEO_LAB_VERIFICATION_ENABLED: "false"
+  SEO_LAB_MANAGER_URL: http://seo-agent.jithendar.svc.cluster.local:8080
+  SEO_LAB_CALLBACK_BASE_URL: http://seo-agent.jithendar.svc.cluster.local:8080
+  SEO_LAB_SANDBOX_JOB_TEMPLATE: /etc/seo-agent/lab-templates/sandbox-job.yaml
+  SEO_LAB_K3S_RO_JOB_TEMPLATE: /etc/seo-agent/lab-templates/k3s-ro-job.yaml
+---
+# Ephemeral lab Job templates (namespace jithendar): spawned on demand by seo-agent-manager and deleted immediately after
+# returning their redacted command output and optional PNG/GIF capture.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: seo-agent-lab-jobs
+  namespace: jithendar
+  labels: { app: seo-agent, app.kubernetes.io/part-of: jithendar-com }
+data:
+  sandbox-job.yaml: |
+    apiVersion: batch/v1
+    kind: Job
+    metadata:
+      labels: { app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      template:
+        metadata:
+          labels: { app: seo-lab-sandbox, app.kubernetes.io/part-of: jithendar-com }
+        spec:
+          serviceAccountName: flow-runner
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          terminationGracePeriodSeconds: 10
+          securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+          containers:
+            - name: lab
+              image: ghcr.io/mrjithendar/moks-cms-lab:latest
+              imagePullPolicy: IfNotPresent
+              resources:
+                requests: { cpu: 100m, memory: 128Mi }
+                limits: { cpu: 500m, memory: 512Mi }
+              securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - { name: tmp, emptyDir: { sizeLimit: 128Mi } }
+  k3s-ro-job.yaml: |
+    apiVersion: batch/v1
+    kind: Job
+    metadata:
+      labels: { app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      template:
+        metadata:
+          labels: { app: seo-lab-k3s-ro, app.kubernetes.io/part-of: jithendar-com }
+        spec:
+          serviceAccountName: seo-lab-k3s-ro
+          automountServiceAccountToken: true
+          enableServiceLinks: false
+          terminationGracePeriodSeconds: 10
+          securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+          containers:
+            - name: lab
+              image: ghcr.io/mrjithendar/moks-cms-lab:latest
+              imagePullPolicy: IfNotPresent
+              resources:
+                requests: { cpu: 100m, memory: 128Mi }
+                limits: { cpu: 500m, memory: 512Mi }
+              securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - { name: tmp, emptyDir: { sizeLimit: 128Mi } }
 ---
 # The pod of one flow run (moks-cms app/execution/jobs.py adds the name, the run's ids, the time limits, backoffLimit 0,
 # restartPolicy Never and the agent's configuration above). Resources are those of the former seo-agent container.
@@ -217,10 +287,12 @@ spec:
             - { name: tmp, mountPath: /tmp }
             - { name: config, mountPath: /etc/seo-agent/config, readOnly: true }
             - { name: job, mountPath: /etc/seo-agent/job, readOnly: true }
+            - { name: lab-jobs, mountPath: /etc/seo-agent/lab-templates, readOnly: true }
       volumes:
         - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
         - { name: config, configMap: { name: seo-agent-config } }
         - { name: job, configMap: { name: seo-agent-flow-job } }
+        - { name: lab-jobs, configMap: { name: seo-agent-lab-jobs } }
 ---
 apiVersion: v1
 kind: Service
@@ -260,7 +332,7 @@ spec:
   policyTypes: ["Ingress", "Egress"]
   ingress:
     - from:
-        - podSelector: { matchExpressions: [{ key: app, operator: In, values: [jithendar-com, jithendar-com-worker, seo-agent-trigger] }] }
+        - podSelector: { matchExpressions: [{ key: app, operator: In, values: [jithendar-com, jithendar-com-worker, seo-agent-trigger, flow-run, seo-lab-sandbox, seo-lab-k3s-ro] }] }
       ports: [{ port: 8080, protocol: TCP }]
     - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kong } } }]
       ports: [{ port: 8090, protocol: TCP }]
@@ -273,6 +345,8 @@ spec:
       ports: [{ port: 5432, protocol: TCP }]
     - to: [{ podSelector: { matchLabels: { app: jithendar-com-worker } } }]
       ports: [{ port: 9465, protocol: TCP }]
+    - to: [{ podSelector: { matchLabels: { app: seo-agent } } }]
+      ports: [{ port: 8080, protocol: TCP }]
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: rag } }, podSelector: { matchLabels: { app: litellm } } }]
       ports: [{ port: 4000, protocol: TCP }]
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: rag } }, podSelector: { matchLabels: { app: rag-api } } }]
@@ -329,6 +403,8 @@ spec:
       ports: [{ port: 5432, protocol: TCP }]
     - to: [{ podSelector: { matchLabels: { app: jithendar-com-worker } } }]
       ports: [{ port: 9465, protocol: TCP }]
+    - to: [{ podSelector: { matchLabels: { app: seo-agent } } }]
+      ports: [{ port: 8080, protocol: TCP }]
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: rag } }, podSelector: { matchLabels: { app: litellm } } }]
       ports: [{ port: 4000, protocol: TCP }]
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: rag } }, podSelector: { matchLabels: { app: rag-api } } }]
@@ -350,3 +426,51 @@ spec:
   clusterIP: None
   selector: { app: seo-agent }
   ports: [{ name: metrics, port: 8080, targetPort: http, protocol: TCP }]
+---
+# Ephemeral sandbox lab pods (namespace jithendar): deny-all ingress; egress ONLY to kube-dns and seo-agent:8080
+# (for the one-time-token callback). No internet, no Postgres, no Kubernetes API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: seo-lab-sandbox
+  namespace: jithendar
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  podSelector: { matchLabels: { app: seo-lab-sandbox } }
+  policyTypes: ["Ingress", "Egress"]
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ podSelector: { matchLabels: { app: seo-agent } } }]
+      ports: [{ port: 8080, protocol: TCP }]
+---
+# Ephemeral read-only k3s lab pods (namespace jithendar): egress ONLY to kube-dns, seo-agent:8080, and kube-apiserver
+# (via seo-lab-k3s-ro-kube-api below).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: seo-lab-k3s-ro
+  namespace: jithendar
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  podSelector: { matchLabels: { app: seo-lab-k3s-ro } }
+  policyTypes: ["Ingress", "Egress"]
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ podSelector: { matchLabels: { app: seo-agent } } }]
+      ports: [{ port: 8080, protocol: TCP }]
+---
+# Kept in sync with live EndpointSlice default/kubernetes by scripts/kube-api-egress.py (label kube-api-egress: "true").
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: seo-lab-k3s-ro-kube-api
+  namespace: jithendar
+  labels: { app.kubernetes.io/part-of: jithendar-com, kube-api-egress: "true" }
+spec:
+  podSelector: { matchLabels: { app: seo-lab-k3s-ro } }
+  policyTypes: ["Egress"]
+  egress:
+    - to: [{ ipBlock: { cidr: 77.216.153.132/32 } }]
+      ports: [{ port: 6443, protocol: TCP }]

@@ -76,7 +76,7 @@ class Rewrite(unittest.TestCase):
         self.assertIn("Git has 77.216.153.132/32", r.stdout)  # a moved control plane is reported
         after = list(yaml.safe_load_all(f.read_text()))
         for b, a in zip(before, after, strict=True):
-            if b and b["metadata"]["name"] == "seo-agent-kube-api":
+            if b and b["metadata"]["name"] in ("seo-agent-kube-api", "seo-lab-k3s-ro-kube-api"):
                 self.assertEqual([{"to": [{"ipBlock": {"cidr": "203.0.113.7/32"}}], "ports": [{"port": 6443, "protocol": "TCP"}]}], a["spec"]["egress"])
             else:
                 self.assertEqual(b, a)
@@ -84,7 +84,13 @@ class Rewrite(unittest.TestCase):
     def test_the_same_address_is_reported_without_a_warning(self) -> None:
         live = {**SLICE, "endpoints": [{"addresses": ["77.216.153.132"], "conditions": {"ready": True}}]}
         lines = egress.rewrite(docs("seo-agent-40-seo-agent.yaml"), *egress.api_server(live))
-        self.assertEqual(["NetworkPolicy jithendar/seo-agent-kube-api: the API server at 77.216.153.132/32 port 6443"], lines)
+        self.assertEqual(
+            [
+                "NetworkPolicy jithendar/seo-agent-kube-api: the API server at 77.216.153.132/32 port 6443",
+                "NetworkPolicy jithendar/seo-lab-k3s-ro-kube-api: the API server at 77.216.153.132/32 port 6443",
+            ],
+            lines,
+        )
 
     def test_several_control_planes_and_ipv6(self) -> None:
         live = {
