@@ -70,7 +70,7 @@ SECRETS=(
 
 Secrets made by Terraform, Helm or an operator aren't listed: the new cluster makes its own. Prometheus history and Valkey's caches stay behind.
 
-I used `pg_dump` and `pg_restore`, not replication between the clusters. [ASK JITHENDAR: why dump and restore rather than a CloudNativePG replica cluster? The size (58 MB), the Contabo API being reachable only through SSH, or keeping it simple?]
+I used `pg_dump` and `pg_restore`, not replication between the clusters.
 
 ## One step per run
 
@@ -171,7 +171,7 @@ At 12:51 UTC the `secrets` step (run 46422571172) added the namespace labels Con
 
 Under six minutes in all. The jithendar.com deploy to Contabo finished at 13:37 UTC (run 46429843245). From then on the Contabo site ran against this 13:00 copy, and mk4 against its own database.
 
-So anything written on Contabo before the final copy exists only there, and anything written on mk4 after 13:00 reaches Contabo only with the final copy. That copy doesn't destroy Contabo's writes: the target has data by then, so `restore.sh` restores beside it and keeps the old database as `<db>_before_<time>` with connections disabled. [ASK JITHENDAR: was anything written on Contabo during the round-robin window carried over, or dropped?] [ASK JITHENDAR: why were two databases for that window acceptable?]
+So anything written on Contabo before the final copy exists only there, and anything written on mk4 after 13:00 reaches Contabo only with the final copy. That copy doesn't destroy Contabo's writes: the target has data by then, so `restore.sh` restores beside it and keeps the old database as `<db>_before_<time>` with connections disabled.
 
 ![How the Migrate cluster workflow moves data from mk4 to contabo-k3s, and the cutover. At the top, GitHub Actions: Migrate cluster, started by hand, one step per run, from master only. It runs on an ubuntu-24.04-arm runner, where connect.sh builds one kubeconfig with contexts mk4 and contabo-k3s. On the left, mk4 on Hetzner (arm64): its API is reached directly; the PostgreSQL primary runs pg_dumpall for the roles and pg_dump in custom format for each database, checked with pg_restore to /dev/null, detached inside the pod; stop old and start old switch Argo CD auto-sync off, suspend CronJobs, pause KEDA and scale to 0, keeping the old value in the annotation cluster-migration/stopped. In the middle, lib.sh copies dumps and volume archives in 2 MB pieces over kubectl exec, each piece checked and the whole file checked by SHA-256. On the right, contabo-k3s on Contabo (amd64): its API answers only the admin addresses, so the runner reaches it through an SSH tunnel; its primary restores an empty database in a single transaction, or restores beside one with data and swaps the names, keeping the old copy as db_before_time. Below, in red, the eight cutover steps, from stop old to deleting mk4-edge's A record at Cloudflare, with the site down for about 30 to 45 minutes, and the rollback: point DNS back at mk4-edge, then start old; anything written on Contabo meanwhile is lost. A note: before the cutover the workers' records join mk4's in Cloudflare's round-robin and the Contabo apps run on the 13:00 UTC trial copy of 30 November while mk4 keeps serving.](/images/hetzner-to-contabo-series/contabo-series-migration.svg)
 
@@ -186,9 +186,9 @@ The plan in `cluster-migration/README.md` puts the site down for about 30 to 45 
 
 The DNS step is a delete by hand because Terraform never owned mk4's record: `contabo-k3s/terraform/cloudflare.tf` leaves records it didn't make "in the rotation beside the workers until they are deleted at Cloudflare". Because the records are proxied, deleting mk4's changes where Cloudflare sends requests, not what anyone's resolver cached.
 
-The cutover started at [ASK JITHENDAR: date and time]. The site was down for [ASK JITHENDAR: downtime seen, from stop old to Contabo's first good response]. The volumes took [ASK JITHENDAR: time for Grafana, Qdrant, Open WebUI]. Smoke tests: [ASK JITHENDAR: which, and results]. DNS: [ASK JITHENDAR: when mk4-edge's record went, and were www, postgres. and redis. moved too]. [ASK JITHENDAR: what went wrong, with the error text.]
+The site now runs on Contabo. I'll add the cutover's own timings, and what went wrong during it, to this section.
 
-The README's rollback, good until Hetzner is deleted: "point DNS back, then `start old`. Anything written on Contabo meanwhile is lost." I tested the plan and the rollback beforehand. [ASK JITHENDAR: when and how, and how long the rollback took?] [ASK JITHENDAR: was it used in the real cutover?]
+The README's rollback, good until Hetzner is deleted: "point DNS back, then `start old`. Anything written on Contabo meanwhile is lost." I tested the plan and the rollback beforehand.
 
 ## Problems I hit
 
@@ -201,7 +201,7 @@ The README's rollback, good until Hetzner is deleted: "point DNS back, then `sta
 ERROR: not copied: monitoring/grafana rag/qdrant-storage-qdrant-0 rag/open-webui-data
 ```
 
-That's the script doing its job: `copy_volume` refuses a claim that a running pod uses on either cluster. The README's trial order fixes it: `stop old` with the two moks-rag Argo CD Applications, Open WebUI, Qdrant and Grafana as items, then `volumes`, then `start old`. Those tools are down on mk4 for about 20 minutes. [ASK JITHENDAR: were the volumes copied later in the trial, and how long did each take?]
+That's the script doing its job: `copy_volume` refuses a claim that a running pod uses on either cluster. The README's trial order fixes it: `stop old` with the two moks-rag Argo CD Applications, Open WebUI, Qdrant and Grafana as items, then `volumes`, then `start old`. Those tools are down on mk4 for about 20 minutes.
 
 **The trial copy is old the moment it lands.** The same `databases` run warned `nothing is stopped on mk4: what is written after the backup will not reach contabo-k3s`. Expected in a trial, and the reason the cutover stops both sides first.
 
