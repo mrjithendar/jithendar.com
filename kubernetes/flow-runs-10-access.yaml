@@ -54,3 +54,55 @@ subjects:
   - kind: ServiceAccount
     name: seo-agent-manager
     namespace: jithendar
+---
+# Read-only ServiceAccount for ephemeral k3s fact-checking lab pods (`seo-lab-k3s-ro-*`) in namespace jithendar.
+# Explicitly omits secrets, configmaps, pods/exec, pods/portforward, pods/attach, and all write verbs.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: seo-lab-k3s-ro
+  namespace: jithendar
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: seo-lab-k3s-ro
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "nodes", "namespaces", "events"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "daemonsets", "statefulsets", "replicasets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses", "networkpolicies"]
+    verbs: ["get", "list"]
+  - apiGroups: ["cert-manager.io"]
+    resources: ["certificates", "certificaterequests", "issuers", "clusterissuers"]
+    verbs: ["get", "list"]
+  - apiGroups: ["acme.cert-manager.io"]
+    resources: ["orders", "challenges"]
+    verbs: ["get", "list"]
+  - apiGroups: ["networking.istio.io"]
+    resources: ["gateways", "virtualservices"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: seo-lab-k3s-ro
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: seo-lab-k3s-ro
+subjects:
+  - kind: ServiceAccount
+    name: seo-lab-k3s-ro
+    namespace: jithendar

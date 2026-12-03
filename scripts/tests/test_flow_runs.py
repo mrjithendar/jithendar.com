@@ -164,12 +164,24 @@ class RunPod(unittest.TestCase):
 class ByHand(unittest.TestCase):
     def test_the_flow_runs_group_is_identity_and_rights_only(self) -> None:
         out = subprocess.run([str(ROOT / "scripts" / "manifests.sh"), "flow-runs"], capture_output=True, text=True, check=True)
-        got = [(d["kind"], d["metadata"]["name"], d["metadata"]["namespace"]) for d in yaml.safe_load_all(out.stdout) if d]
+        parsed = [d for d in yaml.safe_load_all(out.stdout) if d]
+        got = [(d["kind"], d["metadata"]["name"], d["metadata"].get("namespace")) for d in parsed]
         self.assertEqual(
-            [("ServiceAccount", "flow-runner", "jithendar"), ("ServiceAccount", "seo-agent-manager", "jithendar"),
-             ("Role", "flow-run-manager", "jithendar"), ("RoleBinding", "flow-run-manager", "jithendar")],
+            [
+                ("ServiceAccount", "flow-runner", "jithendar"),
+                ("ServiceAccount", "seo-agent-manager", "jithendar"),
+                ("Role", "flow-run-manager", "jithendar"),
+                ("RoleBinding", "flow-run-manager", "jithendar"),
+                ("ServiceAccount", "seo-lab-k3s-ro", "jithendar"),
+                ("ClusterRole", "seo-lab-k3s-ro", None),
+                ("ClusterRoleBinding", "seo-lab-k3s-ro", None),
+            ],
             got,
         )
+        lab_role = next(d for d in parsed if d["kind"] == "ClusterRole" and d["metadata"]["name"] == "seo-lab-k3s-ro")
+        for rule in lab_role["rules"]:
+            self.assertTrue(set(rule["verbs"]) <= {"get", "list"})
+            self.assertFalse(set(rule["resources"]) & {"secrets", "configmaps", "pods/exec", "pods/portforward", "pods/attach"})
 
 
 if __name__ == "__main__":
