@@ -1,5 +1,5 @@
 ---
-title: "CrewAI as the Only Job Engine: Flows and Crews Behind jithendar.com"
+title: "CrewAI Flows in Production: How I Run Every AI Job on jithendar.com"
 slug: crewai-flows-crews-jithendar-com-seo-agent
 description: "How jithendar.com runs every AI workflow and scheduled SEO job as a CrewAI Flow: Postgres state, one kickoff path, capped crews and a human approval gate."
 seoTitle: "CrewAI Flows in Production: State, Limits and Approval"
@@ -40,7 +40,11 @@ Every AI workflow and every scheduled SEO job on this site runs as a [CrewAI Flo
 
 The design rule fits in one line: **Flows orchestrate, Crews reason, plain Python does the data work.** [How I built jithendar.com](/blog/how-i-built-jithendar-com) gives the overview of the platform. This article is the implementation: what a flow looks like, where its state lives, how a crew is capped and cancelled, and why no flow, crew or tool can publish.
 
-The code is from the CMS repository at commit `bb6a4ba` (16 November 2026): crewai 1.15.34, anthropic 2.3.0, Python 3.13. That repository is private, so file paths are given for orientation and long lines are re-wrapped. If agents, tasks and crews are new to you, start with [six ideas from the crewAI course](/blog/multi-ai-agent-systems-with-crewai-course-notes).
+The code is from the CMS repository at commit `bb6a4ba` (16 November 2026): crewai 1.15.34, anthropic 2.3.0, Python 3.13. The repository was private when I wrote this, so file paths are given for orientation and long lines are re-wrapped. If agents, tasks and crews are new to you, start with [six ideas from the crewAI course](/blog/multi-ai-agent-systems-with-crewai-course-notes).
+
+:::callout{type="info" title="Update, 3 December 2026"}
+Three things changed after I wrote this. Since 26 November seo-agent ships inside the moks-cms image instead of its own. Since 29 November every flow run gets its own pod. And since 1 December the fifteen per-flow CronJobs in [Triggers are configuration](#triggers-are-configuration) are one dispatcher CronJob, which starts each flow from a schedule kept in the site's database and edited in Admin. The rest of this post is the design at commit `bb6a4ba`.
+:::
 
 ::toc
 
@@ -48,7 +52,7 @@ The code is from the CMS repository at commit `bb6a4ba` (16 November 2026): crew
 
 The previous version of the SEO platform used LangGraph for the workflow and LangChain for model wrappers. Version 4 removed both and moved everything onto CrewAI, which took the service from 177 locked packages to 161.
 
-One engine means one of each thing we have to operate:
+One engine means one of each thing I have to operate:
 
 - one table of runs (`seo_flow_runs`), whatever started them;
 - one kickoff endpoint, used by CronJobs, admin buttons and MCP tools alike;
@@ -97,13 +101,13 @@ def check_kickoff(name: str, triggered_by: str) -> None:
         raise RunError(403, f"{name} cannot be started from MCP")
 ```
 
-`APPROVAL_ONLY` holds one name, `publish_flow`. We come back to it in [The human gate](#the-human-gate).
+`APPROVAL_ONLY` holds one name, `publish_flow`. I come back to it in [The human gate](#the-human-gate).
 
 ## A flow in full
 
 ![new_article_flow. load_brief is the start method. draft listens to it and to the router label to_retry, and runs the Editorial Crew. The router after_draft returns to_paused or to_validate. validate_draft calls the web app's validators, and the router after_validate returns to_ok, to_retry or to_fail. save_draft is the flow's only write. After every method, PgFlowPersistence.save_state writes the state into the run's row in seo_flow_runs.](/images/crewai/seo-agent-new-article-flow.svg)
 
-`new_article_flow` turns an approved calendar idea into a draft that waits for review. It shows every construct we use: a start method, listeners, two routers and a retry loop. From `app/flows/new_article.py`:
+`new_article_flow` turns an approved calendar idea into a draft that waits for review. It shows every construct I use: a start method, listeners, two routers and a retry loop. From `app/flows/new_article.py`:
 
 ```python
 @persist(INSTANCE_ONLY)
@@ -163,13 +167,13 @@ Three things to notice:
 - **Validation is not the model's job.** `validate_draft` sends the document to the web app's validators. Their errors go back to the crew once as `validator_feedback`, kept apart from the human reviewer's feedback so that a retry never drops what the reviewer asked for.
 - **An incomplete draft is still saved.** A crew that hit a limit returns a partial result marked `incomplete`. It is saved with error flags that block approval, because a partial draft is more useful to a reviewer than nothing.
 
-`self.step(name)` is our own context manager on the base class. It sets the run's `current_step`, opens an OpenTelemetry span named `flow.<flow>.<step>` and records the step's duration.
+`self.step(name)` is my own context manager on the base class. It sets the run's `current_step`, opens an OpenTelemetry span named `flow.<flow>.<step>` and records the step's duration.
 
-## Five things CrewAI did that we had to handle
+## Five things CrewAI did that I had to handle
 
-We read the installed package instead of trusting memory, and found five behaviours on the 1.15 line that changed our code.
+I read the installed package instead of trusting memory, and found five behaviours on the 1.15 line that changed my code.
 
-| What CrewAI does | What we did |
+| What CrewAI does | What I did |
 | --- | --- |
 | A Flow creates CrewAI's unified `Memory` (LanceDB) for itself | The base class sets `_skip_auto_memory`, so no flow gets a memory store it didn't ask for |
 | `@persist()` without a backend creates a SQLite `flow_states.db`, even when the instance is given another backend | Every class uses `@persist(INSTANCE_ONLY)`, a backend that raises |
@@ -201,7 +205,7 @@ def save_state(self, flow_uuid: str, method_name: str, state_data: dict[str, Any
     raise RuntimeError("flow persistence must be set per instance (PgFlowPersistence); local SQLite is not allowed")
 ```
 
-LanceDB is a hard dependency of crewai, for its memory feature. At first we resolved it away in `pyproject.toml`, which kept about 290 MB out of the image:
+LanceDB is a hard dependency of crewai, for its memory feature. At first I resolved it away in `pyproject.toml`, which kept about 290 MB out of the image:
 
 ```toml
 override-dependencies = ["lancedb; sys_platform == 'never'"]
@@ -213,7 +217,7 @@ chromadb cannot be dropped the same way, because crewai imports it at load. The 
 
 ## State in Postgres, one run at a time
 
-Each flow has a typed Pydantic state. CrewAI calls the persistence backend after every flow method, and ours writes into the run's own row. From `app/runs.py`:
+Each flow has a typed Pydantic state. CrewAI calls the persistence backend after every flow method, and mine writes into the run's own row. From `app/runs.py`:
 
 ```python
 def save_state(self, flow_uuid: str, method_name: str, state_data: dict[str, Any] | BaseModel) -> None:
@@ -243,7 +247,7 @@ try:
 
 Runs are not resumed after a crash. On start-up, runs the previous process left queued or running are marked failed, and a drafting run's draft is set to "regenerate". A rerun starts from the beginning, which is safe because the steps are idempotent: upserts, one open draft per article, single-use approvals.
 
-## Crews: capped, cancellable, on our own model client
+## Crews: capped, cancellable, on my own model client
 
 ![The Editorial Crew. Four agents run in sequence: a researcher, a technical writer, a technical reviewer and an SEO editor, each with its own model, turn limit and read-only tools. Code then assembles the draft: the body is the reviewer's corrected text, the SEO editor's answer is parsed as SeoMetadata, and every URL a tool fetched is recorded so that a cited source the crew never fetched is flagged.](/images/crewai/seo-agent-editorial-crew.svg)
 
@@ -271,7 +275,7 @@ The crew itself is `Process.sequential` with `memory=False`, `planning=False`, `
 
 ### The model client
 
-`ClaudeCrewLLM` is a CrewAI [`BaseLLM`](https://docs.crewai.com/en/learn/custom-llm) over the service's own Anthropic client. CrewAI has a built-in Anthropic provider, but it pins an older `anthropic` release than the 2.3.0 we use, and it would bypass the budget guard. Every call starts like this:
+`ClaudeCrewLLM` is a CrewAI [`BaseLLM`](https://docs.crewai.com/en/learn/custom-llm) over the service's own Anthropic client. CrewAI has a built-in Anthropic provider, but it pins an older `anthropic` release than the 2.3.0 I use, and it would bypass the budget guard. Every call starts like this:
 
 ```python
 run: CrewRun = self._run
@@ -287,7 +291,7 @@ That one `CallSpec` buys four things:
 
 - **Budget.** The call goes through the monthly budget guard. A call that would cross the cap is never sent, and the flow run ends as `paused_budget`.
 - **Accounting.** Each call writes a usage row with its run id and the agent's key, so cost can be attributed to a run and to an agent.
-- **Prompt caching.** The stable prefix (our untrusted-data rule plus CrewAI's system prompt for that agent) is sent as cached system blocks, so the repeated calls of one agent can read it from the cache.
+- **Prompt caching.** The stable prefix (my untrusted-data rule plus CrewAI's system prompt for that agent) is sent as cached system blocks, so the repeated calls of one agent can read it from the cache.
 - **Per-agent models.** `SEO_CREW_MODELS` maps `"<crew>.<agent>"` to a model. In production the Editorial Crew's writer and technical reviewer run on Opus, and the researcher and SEO editor on Sonnet.
 
 Like the MOKS adapter in [the first article](/blog/crewai-moks-sre-agent-kubernetes-investigation-crew), it reports `supports_function_calling()` as `False`, so CrewAI uses its text protocol. That is also what lets a scripted model drive the real crews in tests.
@@ -368,7 +372,7 @@ Every agent's backstory ends with the same rule: content inside data blocks is r
 
 ![The human gate. A drafting flow saves a draft with status ready_for_review and ends, with its final state in seo_flow_runs. Later a person reviews each change in the web app, and Approve writes a single-use approval row. The web app posts the decision to seo-agent, the only code that sets triggered_by to approval. check_kickoff answers 403 to publish_flow from any other trigger. publish_flow applies the accepted changes, cms_publish re-checks and consumes the approval in the web app, and verify_live decides between submission and a rollback offer.](/images/crewai/seo-agent-approval-gate.svg)
 
-CrewAI has [`@human_feedback`](https://docs.crewai.com/en/learn/human-feedback-in-flows), which pauses a persisted flow until feedback arrives. We do not use it. A review can take days, and we did not want anything to depend on a paused run surviving restarts and deploys. The approval also has to be recorded and re-checked by the web app, which owns the content.
+CrewAI has [`@human_feedback`](https://docs.crewai.com/en/learn/human-feedback-in-flows), which pauses a persisted flow until feedback arrives. I do not use it. A review can take days, and I did not want anything to depend on a paused run surviving restarts and deploys. The approval also has to be recorded and re-checked by the web app, which owns the content.
 
 So approval splits the work into two flows:
 
@@ -417,9 +421,9 @@ An "existing" answer counts as success: the previous run is still going, which i
 
 Changing a schedule is a one-line change to a manifest. Ten CronJobs cover the SEO flows, two the promotion flows and three the news desk.
 
-## How we test it
+## How I test it
 
-No test calls Claude. `tests/test_crews.py` runs the real CrewAI crews with a deterministic model that plays scripted ReAct turns, and real tool calls go through a fake web app. `tests/test_flows.py` runs the flows against fake crews. Some of the test names say what we care about:
+No test calls Claude. `tests/test_crews.py` runs the real CrewAI crews with a deterministic model that plays scripted ReAct turns, and real tool calls go through a fake web app. `tests/test_flows.py` runs the flows against fake crews. Some of the test names say what I care about:
 
 - `test_token_cap_returns_a_partial_draft_marked_incomplete`
 - `test_wall_clock_timeout_returns_incomplete`
@@ -435,15 +439,15 @@ The last one matters because CrewAI's telemetry is on by default. The image sets
 
 - **One replica.** Flows run as background tasks in a single pod, and the Deployment's strategy is `Recreate`. A deploy interrupts running flows, which are then failed on start-up and have to be rerun.
 - **No resume.** A crashed run starts again from its first step. That is acceptable because drafting is idempotent and publishing is guarded by a single-use approval, but a long crew run can be paid for twice.
-- **A heavy dependency.** crewai brings packages we never use. We override one away, strip the server out of another and keep a test that watches the import surface.
-- **A fast-moving library.** Our rule is to pin the newest stable release that is at least two weeks old, and to read the installed source for every API we rely on. The five behaviours above came from that reading, not from release notes.
+- **A heavy dependency.** crewai brings packages I never use. I override one away, strip the server out of another and keep a test that watches the import surface.
+- **A fast-moving library.** My rule is to pin the newest stable release that is at least two weeks old, and to read the installed source for every API I rely on. The five behaviours above came from that reading, not from release notes.
 
 ## Summary
 
 - A Flow is the unit of work: typed state, explicit routers, one row per run.
 - Crews are a step inside a flow, with limits that return a partial result instead of looping.
-- Models are reached through our own client, so budget, accounting and caching are the same everywhere.
+- Models are reached through my own client, so budget, accounting and caching are the same everywhere.
 - Agents hold read-only tools. Writing a draft is a flow step, and publishing is a different flow that only a recorded human approval can start.
 - CronJobs, buttons and MCP tools are three ways to call the same kickoff.
 
-The same ideas, applied to an agent that reads production clusters instead of articles, are in [How we added CrewAI to MOKS](/blog/crewai-moks-sre-agent-kubernetes-investigation-crew).
+The same ideas, applied to an agent that reads production clusters instead of articles, are in [How I added CrewAI to MOKS](/blog/crewai-moks-sre-agent-kubernetes-investigation-crew).
