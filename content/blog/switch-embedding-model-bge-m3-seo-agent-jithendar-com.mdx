@@ -45,7 +45,11 @@ It isn't. The model's vectors end up in a pgvector column whose type depends on 
 
 The model service itself (Ollama on arm64, pinned weights, who may call it) is covered in [the MOKS article](/blog/bge-m3-ollama-pgvector-moks-sre-retire-opensearch). This one starts at the moment seo-agent sends its first request.
 
-:::callout{type="info" title="Where this stands (19 November 2026)"}
+:::callout{type="info" title="Update, 3 December 2026"}
+**The switch happened on 26 November.** seo-agent now embeds with bge-m3 from the shared Ollama in the `rag` namespace (`bge-m3.rag.svc.cluster.local:11434`; the `embeddings` namespace is gone), and seo-agent itself now ships inside the moks-cms image. I switched before the bge-m3 row of the evaluation table below was measured, so Ask the Blog runs on the **interim floor of 0.52**, bge-small's 0.66 mapped by quantile. The measured floor replaces it once the evaluation set has run on bge-m3. The rest of this post is the plan and the code as they stood on 19 November.
+:::
+
+:::callout{type="info" title="Where this stood (19 November 2026)"}
 **Merged and running:** the provider, the per-model cutoffs and the news desk migration. The seo-agent image on mk4 includes all of them. **Not switched yet:** production still sets `EMBEDDINGS_PROVIDER: onnx`, because the Ask the Blog floor for bge-m3 hasn't been measured on the evaluation set. Ask the Blog is live, so that number matters.
 :::
 
@@ -184,7 +188,7 @@ Here is the comparison as it stands (configuration `token-vector-div`, the produ
 | Model | Chunks | Recall@1 (%) | Recall@3 (%) | Recall@6 (%) | MRR | Calibrated floor |
 |---|---|---|---|---|---|---|
 | bge-small (ONNX), 19 Nov | 2,117 | 81.0 | 90.5 | 95.2 | 0.865 | 0.59 |
-| bge-m3 (Ollama) | 2,117 | TODO | TODO | TODO | TODO | TODO |
+| bge-m3 (Ollama) | 2,117 | not measured yet | – | – | – | – |
 
 <Todo>Run scripts/rag_eval.py --embeddings ollama through a port-forward to svc/bge-m3 (about 50 minutes) and fill in the bge-m3 row. If bge-m3 retrieves worse than bge-small on this set, say so here and don't switch.</Todo>
 
