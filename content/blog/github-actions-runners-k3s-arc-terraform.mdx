@@ -1,9 +1,9 @@
 ---
-title: "Self-Hosted GitHub Actions Runners on k3s: ARC, Terraform, Docker-in-Docker and Every Issue We Hit"
+title: "Self-Hosted GitHub Actions Runners on k3s with ARC: Every Issue I Hit"
 slug: github-actions-runners-k3s-arc-terraform
-description: "Every GitHub Actions job of our organization runs on mk4, our k3s cluster: ARC from Terraform, our own runner image, Docker-in-Docker and the failures we fixed."
+description: "How I ran every GitHub Actions job on my k3s cluster with ARC and Terraform, the failures I fixed, and why I moved back to hosted runners the same day."
 seoTitle: "GitHub Actions Runners on k3s with ARC and Terraform"
-seoDescription: "Actions Runner Controller on k3s, installed by Terraform: GitHub App, NetworkPolicy, custom runner image, privileged dind sidecar, and the real errors we fixed."
+seoDescription: "Actions Runner Controller on k3s, installed by Terraform: GitHub App, runner image, privileged dind sidecar, the real errors, and why I went back to hosted."
 author: jithendar-dharmapuri
 category: devops-sre
 tags: [GitHub Actions, Actions Runner Controller, ARC, Self-Hosted Runners, Kubernetes, k3s, Terraform, Helm, Docker-in-Docker, OPA Gatekeeper]
@@ -51,7 +51,11 @@ sources:
 
 Every GitHub Actions job in my organization, **mrjithendar**, now runs on **mk4**, my k3s cluster on Hetzner Cloud: 52 jobs in 10 repositories, from Terraform plans to Docker image builds. Each job gets a fresh pod that's deleted when the job ends. This article shows how that's built and how it's deployed. It also covers everything that broke on the way there, on a single day, 21 November 2026.
 
-The building blocks are GitHub's **Actions Runner Controller (ARC)** in its newer "runner scale set" mode, two Helm charts, one Terraform file, a GitHub App, our own runner image, and a Docker daemon in every runner pod. Every code block below is copied from Git and names its file. The error messages are copied from real workflow runs, and the [references](#git-references) at the end link every commit.
+The building blocks are GitHub's **Actions Runner Controller (ARC)** in its newer "runner scale set" mode, two Helm charts, one Terraform file, a GitHub App, my own runner image, and a Docker daemon in every runner pod. Every code block below is copied from Git and names its file. The error messages are copied from real workflow runs, and the [references](#git-references) at the end link every commit.
+
+:::callout{type="warning" title="Update: I moved every job back the same day"}
+At 15:17 UTC on 21 November, a few hours after the last fix below, I moved every job back to GitHub-hosted `ubuntu-24.04-arm` runners. The runners worked; my cluster was too small to run CI next to the site. The numbers are in [why I moved every job back](#update-why-i-moved-every-job-back-the-same-day). Everything else in this post is how the setup was built, and it still applies if you have nodes to spare.
+:::
 
 :::callout{type="info" title="At a glance (21 November 2026)"}
 **Cluster:** mk4, k3s v1.37.2+k3s1, three arm64 workers (Hetzner CAX). **Controller:** ARC 0.15.1, Helm release `arc` in `runners-system`. **Scale set:** `mk4`, release `arc-runners` in `runners`, registered for `https://github.com/mrjithendar`. **Workflows use it with:** `runs-on: mk4`. **Runner image:** `ghcr.io/mrjithendar/mk4-runner:2.338.2-48743dc57f6a`. **Docker:** a privileged `docker:29.9.2-dind` sidecar per pod. **Installed by:** Terraform, `minikube-infrastructure/runners.tf`. **Helm revision of `arc-runners`:** 3.
@@ -59,11 +63,11 @@ The building blocks are GitHub's **Actions Runner Controller (ARC)** in its newe
 
 ::toc
 
-## Why runners on the cluster, and why not the way we tried first
+## Why runners on the cluster, and why not the way I tried first
 
-GitHub-hosted runners are good, but they live outside the cluster. Every image build starts with an empty cache, and the arm64 ones are a separate pool. We already run a 3-worker arm64 cluster that sits mostly idle between deploys, so it was the obvious place for CI.
+GitHub-hosted runners are good, but they live outside the cluster. Every image build starts with an empty cache, and the arm64 ones are a separate pool. I already run a 3-worker arm64 cluster that sits mostly idle between deploys, so it was the obvious place for CI.
 
-We had tried self-hosted runners once before, and it went badly. On 29 October the runners were **systemd services on the old Minikube host**, the same machine that ran the cluster. The runner's README in the `aws-infra` repository still carries the warning:
+I had tried self-hosted runners once before, and it went badly. On 29 October the runners were **systemd services on the old Minikube host**, the same machine that ran the cluster. The runner's README in the `aws-infra` repository still carries the warning:
 
 ```markdown
 <!-- aws-infra: runner/README.md (top) -->
@@ -72,7 +76,7 @@ We had tried self-hosted runners once before, and it went badly. On 29 October t
 > and froze the host twice. Do not install these runners on the server that runs the cluster; ...
 ```
 
-Long-lived runners on the node itself meant a heavy build could starve the kubelet, and leftovers from one job stayed around for the next. This time the runners are **pods**, scheduled like any other workload on the three workers. Each pod exists for one job only, and its network is fenced off from the rest of the cluster. Kubernetes can cap a pod's resources; we haven't chosen the numbers yet (see [Still open](#still-open)).
+Long-lived runners on the node itself meant a heavy build could starve the kubelet, and leftovers from one job stayed around for the next. This time the runners are **pods**, scheduled like any other workload on the three workers. Each pod exists for one job only, and its network is fenced off from the rest of the cluster. Kubernetes can cap a pod's resources; I haven't chosen the numbers yet (see [Still open](#still-open)).
 
 ## The architecture
 
@@ -118,7 +122,7 @@ jobs:
 
 Two settings shape this:
 
-- **`minRunners` and `maxRunners` are unset.** No runner sits idle, and nothing caps how many pods CI can start. That's deliberate for now: the values file leaves both for the owner to set once we know what CI costs the workers.
+- **`minRunners` and `maxRunners` are unset.** No runner sits idle, and nothing caps how many pods CI can start. That's deliberate for now: the values file leaves both for me to set once I know what CI costs the workers.
 - **Runners are ephemeral.** A runner registers with a one-time (just-in-time) configuration, takes exactly one job and exits. Nothing a job leaves behind, files or Docker images, survives into the next job. The cost is that every job starts with an empty image cache.
 
 ## The Terraform: `runners.tf`
@@ -400,14 +404,14 @@ Note the first line of that job: `runs-on: mk4`. The workflow that deploys the r
 
 ## Credentials: a GitHub App, not a token
 
-ARC can sign in with a personal access token or a GitHub App. We use an App: it belongs to the organization, not to a person, and its permission is narrow. It needs exactly one organization permission, **Self-hosted runners: Read and write**. The steps from the runners README:
+ARC can sign in with a personal access token or a GitHub App. I use an App: it belongs to the organization, not to a person, and its permission is narrow. It needs exactly one organization permission, **Self-hosted runners: Read and write**. The steps from the runners README:
 
 1. Create the App under the organization's settings: Homepage URL `https://github.com/actions/actions-runner-controller`, webhook **off**, permission **Organization → Self-hosted runners: Read and write**, installable **only on this account**.
 2. Note the **App ID** and generate a **private key** (a `.pem` file).
 3. **Install** it on the organization. The page you land on ends in `/installations/<installation ID>`.
 4. Store all three as secrets of the environment `mk4`.
 
-Step 4 plus a first apply from a laptop, as we actually ran it (IDs replaced):
+Step 4 plus a first apply from a laptop, as I actually ran it (IDs replaced):
 
 ```bash
 # gh-app.sh (k8s-deployments, IDs replaced)
@@ -425,11 +429,11 @@ export TF_VAR_github_runners_app_private_key="$(cat "$KEY")"
 terraform -chdir=minikube-infrastructure apply -var-file=vars/mk4.tfvars -target=helm_release.arc_runners
 ```
 
-`-target=helm_release.arc_runners` applies only the runners and what they depend on (the controller, both namespaces, the Secret, the NetworkPolicy and the Gatekeeper constraints), leaving the rest of the root alone. Why we needed a laptop apply at all is [issue 3](#3-ci-could-not-apply-the-oidc-trust-after-the-organization-rename).
+`-target=helm_release.arc_runners` applies only the runners and what they depend on (the controller, both namespaces, the Secret, the NetworkPolicy and the Gatekeeper constraints), leaving the rest of the root alone. Why I needed a laptop apply at all is [issue 3](#3-ci-could-not-apply-the-oidc-trust-after-the-organization-rename).
 
 ## The Helm values: a Docker daemon in every pod
 
-ARC's scale set chart has a `containerMode: dind` switch that renders a Docker-in-Docker layout for you. We don't use it, because it pulls an unpinned `docker:dind`. Instead the same layout is written out in our values, with every image pinned:
+ARC's scale set chart has a `containerMode: dind` switch that renders a Docker-in-Docker layout for you. I don't use it, because it pulls an unpinned `docker:dind`. Instead the same layout is written out in my values, with every image pinned:
 
 ```yaml
 # deploy/minikube/runners/values.yaml (comments trimmed)
@@ -512,7 +516,7 @@ Each part of that file exists because something went wrong without it. [Issue 7]
 
 ## The runner image
 
-GitHub's `ghcr.io/actions/actions-runner` image is deliberately small: Ubuntu 24.04 with `git`, `curl`, `jq`, `unzip`, `sudo` and the Docker CLI. Jobs written for `ubuntu-latest` expect far more. We surveyed all 52 jobs for tools they call without installing them first, and added exactly those:
+GitHub's `ghcr.io/actions/actions-runner` image is deliberately small: Ubuntu 24.04 with `git`, `curl`, `jq`, `unzip`, `sudo` and the Docker CLI. Jobs written for `ubuntu-latest` expect far more. I surveyed all 52 jobs for tools they call without installing them first, and added exactly those:
 
 ```dockerfile
 # deploy/minikube/runners/image/Dockerfile (excerpt)
@@ -587,7 +591,7 @@ What gets pushed is exactly what Terraform deploys, and a changed Dockerfile can
 
 ## Moving every workflow to mk4
 
-With the scale set running, moving a repository is a one-word change per job. We did all ten repositories at once: one commit per repository, pushed straight to `master`. In each clone:
+With the scale set running, moving a repository is a one-word change per job. I did all ten repositories at once: one commit per repository, pushed straight to `master`. In each clone:
 
 ```bash
 # every job's runs-on, whatever it was (ubuntu-latest, ubuntu-24.04, ubuntu-24.04-arm), becomes mk4
@@ -612,12 +616,12 @@ perl -pi -e 's/^(\s*runs-on:\s*)\S.*$/${1}mk4/' .github/workflows/*.yml
 
 Comments that had become false went in the same commits, such as "Runs on GitHub-hosted runners, never on the mk4 server". The organization's runner group needed one setting too ([issue 4](#4-public-repositories-would-have-queued-forever)).
 
-## Issues we hit, and how we fixed them
+## Issues I hit, and how I fixed them
 
 All of this happened on 21 November 2026, in about two hours. The timeline:
 
 :::figure{caption="Figure 4. Five failure points between the first merge and a green run. Times are UTC."}
-![Timeline of 21 November 2026 in UTC. 29 October, before: runners as systemd services on the old Minikube host froze it twice, and CI went back to GitHub-hosted runners. 05:12, failure 1: PR 24 (a9cd274) merged ARC 0.15.1, but the deploy stopped at Check CI settings because TF_VAR_github_runners_app_* were not set; fix: create the GitHub App and set three secrets. 06:02, failure 2: CI cannot apply because it could not assume the AWS role with OIDC, broken by the organization rename; fix for now: terraform apply -target=helm_release.arc_runners from a laptop, and the listener was running at 06:02. 06:14: c64ca5d and nine sibling commits move all 52 jobs in 10 repositories to runs-on: mk4, and the runner group Default allows public repositories; in the next hour 29 jobs ran on mk4, 7 passed and 22 failed. 06:18, failure 3: jithendar.com content attempt 1 fails with Unable to locate executable file: git-lfs. 06:29: 18b905c adds our own image ghcr.io/mrjithendar/mk4-runner, built on a GitHub-hosted arm64 runner; Helm revision 2 at 06:35. 06:38, failure 4: attempt 2 fails with failed to connect to the docker API at unix:///var/run/docker.sock; 24 of the 52 jobs need a Docker daemon. 06:45: c06ac72 adds a privileged dind sidecar to every runner pod and Gatekeeper excludes namespace runners; Helm revision 3 at 06:47. 06:55: attempt 3 passes in 44 seconds; at 07:02 moks-cms hygiene with docker run passes and at 07:03 roboshop's services container mongo:8.0 starts. Still open, failure 5: the Build runner image workflow fails on c06ac72 because values.yaml now names mk4-runner twice; also open: the OIDC trust, practice-programming's sandbox tests, runner limits and fork pull request approval.](/images/mk4-github-runners/mk4-runners-timeline.svg)
+![Timeline of 21 November 2026 in UTC. 29 October, before: runners as systemd services on the old Minikube host froze it twice, and CI went back to GitHub-hosted runners. 05:12, failure 1: PR 24 (a9cd274) merged ARC 0.15.1, but the deploy stopped at Check CI settings because TF_VAR_github_runners_app_* were not set; fix: create the GitHub App and set three secrets. 06:02, failure 2: CI cannot apply because it could not assume the AWS role with OIDC, broken by the organization rename; fix for now: terraform apply -target=helm_release.arc_runners from a laptop, and the listener was running at 06:02. 06:14: c64ca5d and nine sibling commits move all 52 jobs in 10 repositories to runs-on: mk4, and the runner group Default allows public repositories; in the next hour 29 jobs ran on mk4, 7 passed and 22 failed. 06:18, failure 3: jithendar.com content attempt 1 fails with Unable to locate executable file: git-lfs. 06:29: 18b905c adds my own image ghcr.io/mrjithendar/mk4-runner, built on a GitHub-hosted arm64 runner; Helm revision 2 at 06:35. 06:38, failure 4: attempt 2 fails with failed to connect to the docker API at unix:///var/run/docker.sock; 24 of the 52 jobs need a Docker daemon. 06:45: c06ac72 adds a privileged dind sidecar to every runner pod and Gatekeeper excludes namespace runners; Helm revision 3 at 06:47. 06:55: attempt 3 passes in 44 seconds; at 07:02 moks-cms hygiene with docker run passes and at 07:03 roboshop's services container mongo:8.0 starts. Still open, failure 5: the Build runner image workflow fails on c06ac72 because values.yaml now names mk4-runner twice; also open: the OIDC trust, practice-programming's sandbox tests, runner limits and fork pull request approval.](/images/mk4-github-runners/mk4-runners-timeline.svg)
 :::
 
 One workflow run tells most of the story by itself. jithendar.com's content workflow, run 44874905707, ran on the same commit three times:
@@ -643,7 +647,7 @@ One workflow run tells most of the story by itself. jithendar.com's content work
 ```
 
 **Cause:** expected. The PR shipped the code, and the GitHub App didn't exist yet.
-**Fix:** we created the App and set the three secrets ([Credentials](#credentials-a-github-app-not-a-token)). The check is there to fail before Terraform touches anything, and it named every missing value.
+**Fix:** I created the App and set the three secrets ([Credentials](#credentials-a-github-app-not-a-token)). The check is there to fail before Terraform touches anything, and it named every missing value.
 
 ### 3. CI could not apply: the OIDC trust after the organization rename
 
@@ -659,13 +663,13 @@ One workflow run tells most of the story by itself. jithendar.com's content work
 ### 4. Public repositories would have queued forever
 
 **Symptom:** caught before it happened. The organization's `Default` runner group showed `"allows_public_repositories": false`, and five of the ten repositories are public. Their jobs would have waited for a runner that's never offered to them.
-**Fix:** we turned the setting on through the API:
+**Fix:** I turned the setting on through the API:
 
 ```bash
 gh api -X PATCH orgs/mrjithendar/actions/runner-groups/1 -F allows_public_repositories=true
 ```
 
-That has a security cost, covered in [Security](#security-what-we-gave-up).
+That has a security cost, covered in [Security](#security-what-i-gave-up).
 
 ### 5. "Unable to locate executable file: git-lfs"
 
@@ -677,7 +681,7 @@ That has a security cost, covered in [Security](#security-what-we-gave-up).
 
 Others failed on `shellcheck`, `gh` and friends.
 **Cause:** `runs-on: ubuntu-latest` quietly gives you a large, preinstalled toolbox. ARC's runner image doesn't.
-**Fix:** our own image ([The runner image](#the-runner-image)), from a survey of what all 52 jobs actually call (18b905c). From attempt 2 on, the same run got past checkout, which now logs `git-lfs/3.4.1 (GitHub; linux arm64; go 1.22.2)`.
+**Fix:** my own image ([The runner image](#the-runner-image)), from a survey of what all 52 jobs actually call (18b905c). From attempt 2 on, the same run got past checkout, which now logs `git-lfs/3.4.1 (GitHub; linux arm64; go 1.22.2)`.
 
 ### 6. No Docker daemon
 
@@ -695,7 +699,7 @@ Jobs with `services:` failed before their first step, while the runner was askin
 
 and container actions such as checkov failed with `Docker pull failed with exit code 1`.
 **Cause:** 24 of the 52 jobs need a Docker daemon: `docker build` and `docker run`, the `docker/*` actions, `helm/kind-action`, container actions, and `services:`. The first version of the scale set had none on purpose. Docker-in-Docker needs a privileged container, and mk4's Gatekeeper denies privileged containers in every namespace.
-**Fix (c06ac72):** a privileged Docker daemon beside the runner, with the exception made as small as we could. Gatekeeper's `privilegedContainers` constraint excludes the one namespace `runners`:
+**Fix (c06ac72):** a privileged Docker daemon beside the runner, with the exception made as small as I could. Gatekeeper's `privilegedContainers` constraint excludes the one namespace `runners`:
 
 ```yaml
 # deploy/minikube/gatekeeper/constraints/values.yaml (excerpt)
@@ -708,7 +712,7 @@ privilegedContainers:
 
 The other constraints still apply there: no host network or ports, no host PID or IPC, and no `hostPath` volumes. The namespace's Pod Security label moved from `baseline` to `privileged`, while `runners-system` stays `baseline`. In Terraform, `arc_runners` now `depends_on` `helm_release.gatekeeper_constraints`, so the scale set can't come up before the exception exists. Attempt 3 passed: `latest: Pulling from jithendar/moks-cms`, the content check ran in a container, and the job finished in 44 seconds.
 
-Two more Docker workflows, started by hand afterwards, confirmed it. moks-cms's repository checks (`docker run` with the Prometheus image, then shellcheck) passed in 15 seconds. roboshop-ai-app's showcase checks started a `services:` container `mongo:8.0` ("Initialize containers": success) and ran its suites against it. That run then failed in the test step itself (1 failure and 2 errors in 140 tests). It was the workflow's first run ever, and we haven't looked into it yet.
+Two more Docker workflows, started by hand afterwards, confirmed it. moks-cms's repository checks (`docker run` with the Prometheus image, then shellcheck) passed in 15 seconds. roboshop-ai-app's showcase checks started a `services:` container `mongo:8.0` ("Initialize containers": success) and ran its suites against it. That run then failed in the test step itself (1 failure and 2 errors in 140 tests). It was the workflow's first run ever, and I haven't looked into it yet.
 
 ### 7. Getting Docker-in-Docker right
 
@@ -744,7 +748,7 @@ $ sed -nE 's#^ *image: (ghcr\.io/mrjithendar/mk4-runner:[^ ]+)$#\1#p' deploy/min
 
 **Fix:** not merged yet. Comparing unique values (`sort -u`), or failing when the lines differ from each other, would both do. Nothing is broken on the cluster: the image was already built and pushed at 18b905c, and Terraform deploys what `values.yaml` names. But until it's fixed, every change to `values.yaml` shows a red build.
 
-## Security: what we gave up
+## Security: what I gave up
 
 Be honest about this part. The runners README says it plainly:
 
@@ -762,7 +766,7 @@ So what still protects mk4 comes down to *who can start a job*:
 - **Public repositories:** anyone can open a pull request from a fork, and a fork's pull request runs *its own* version of the workflow file. So the guard is GitHub's approval setting for fork pull requests. The README's advice is to require approval for every outside contributor before such a workflow runs, or to keep public repositories off the runner group.
 - **The NetworkPolicy** still matters, just less than it seems. It stops a job from calling Postgres, Valkey or the Kubernetes API over the network. It can't stop a privileged container from reaching the same things through the node itself.
 
-If any of that is too much risk for your cluster, the alternatives are known. You can keep Docker work on GitHub-hosted runners, as our first version did. You can use rootless BuildKit or Kaniko for image builds and ARC's `kubernetes` container mode for `container:` jobs. Or you can put the runners on separate, disposable nodes that run nothing else.
+If any of that is too much risk for your cluster, the alternatives are known. You can keep Docker work on GitHub-hosted runners, as my first version did. You can use rootless BuildKit or Kaniko for image builds and ARC's `kubernetes` container mode for `container:` jobs. Or you can put the runners on separate, disposable nodes that run nothing else.
 
 ## Still open
 
@@ -771,12 +775,24 @@ If any of that is too much risk for your cluster, the alternatives are known. Yo
 | Tag check reads two image lines | `Build runner image` red since c06ac72 | [issue 9](#9-the-tag-check-that-compares-a-tag-with-itself) |
 | OIDC trust after the org rename | CI deploys of k8s-deployments and aws-infra fail at "AWS credentials"; runners applied from a laptop | [issue 3](#3-ci-could-not-apply-the-oidc-trust-after-the-organization-rename) |
 | practice-programming executor tests | failed on mk4 before the image and dind existed (`runner produced no result line`); not re-run since | its sandbox runner printed no result inside the pod; needs a look |
-| Runner limits | no `minRunners`, `maxRunners`, requests or limits; CI can take as much of the workers as it asks for | `deploy/minikube/runners/values.yaml` |
+| Runner limits | requests and a memory limit added later that day ([#25](https://github.com/mrjithendar/k8s-deployments/pull/25), then [186d90b](https://github.com/mrjithendar/k8s-deployments/commit/186d90b)); `maxRunners` still unset | `deploy/minikube/runners/values.yaml` |
 | Upgrading ARC | a remove-and-reinstall of both releases and the CRDs, not a version bump | runners README, "Upgrading ARC" |
+
+## Update: why I moved every job back the same day
+
+The setup worked. It was still the wrong trade for my cluster, and by the afternoon two problems had shown up. Both were about capacity, not correctness.
+
+**CI and the site fought over the same memory.** The first runner pods had no requests, so the scheduler packed them wherever a worker looked free. On one merge, five of moks-cms's six CI pods landed on the same worker, and the node killed them. On another, that worker ran out of memory and the kernel's OOM killer took down Argo CD, the storage driver's controller and MOKS along with the runners. I added requests and a memory limit ([#25](https://github.com/mrjithendar/k8s-deployments/pull/25), then [186d90b](https://github.com/mrjithendar/k8s-deployments/commit/186d90b)): the runner container now asks for 1 CPU and 2 GiB, with a 4 GiB limit, because a moks-cms release build peaked at about 3.4 GiB.
+
+**With honest requests, only two runners fit.** Each worker has about 7.5 GiB, and the services already on them requested most of it. So at most two runner pods could be scheduled at once, and a third waited in `Pending` with `Insufficient memory`. The jobs themselves ran about as fast as on GitHub's runners (1 to 1.4 times their hosted duration), but they queued. The median moks-cms pull-request run went from 4.5 minutes on hosted runners to 19.3 minutes on mk4, and jithendar.com's 10-to-30-second jobs waited 3 to 7 minutes for a pod.
+
+So at 15:17 UTC I moved every job in all ten repositories to GitHub-hosted `ubuntu-24.04-arm`, again one commit per repository (for example [jithendar.com b7ecca4](https://github.com/mrjithendar/jithendar.com/commit/b7ecca4) and [moks-cms c538ffd](https://github.com/mrjithendar/moks-cms/commit/c538ffd)). The repositories are public, so hosted minutes cost nothing, and jobs now wait 4 to 6 seconds for a runner.
+
+What I took from it: on a small cluster that also serves production, self-hosted runners need nodes of their own. Otherwise CI either starves the site or waits for it.
 
 ## Checks
 
-The commands we use to see the runners, all read-only:
+The commands I use to see the runners, all read-only:
 
 ```bash
 kubectl -n runners-system get pods                    # arc-gha-rs-controller-…, and mk4-…-listener Running
