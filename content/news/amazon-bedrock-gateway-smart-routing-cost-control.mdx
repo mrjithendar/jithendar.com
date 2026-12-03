@@ -33,7 +33,7 @@ sources:
 
 *AWS announced Amazon Bedrock Gateway and smart routing on 1 December 2026. Both are in gated preview, which means you must request access. This article was written on 2 December 2026 from AWS's announcements and press coverage. I have not used the preview.*
 
-An agent can spend money faster than any person. One loop that retries a failing tool call all night can use a month of budget before anyone wakes up. Until now, stopping that on Amazon Bedrock meant building your own proxy or running an open-source gateway in front of the models.
+An agent can spend money faster than any person. One loop that retries a failing tool call all night can use a month of budget before anyone wakes up. Until now, AWS Budgets actions could lock down an account after a cost threshold was crossed, but a per-user limit enforced on every Amazon Bedrock request meant building your own proxy or running an open-source gateway in front of the models.
 
 On day 2 of re:Invent 2026, AWS announced two features aimed at this problem: **Amazon Bedrock Gateway**, which controls who can use which model and how much they can spend, and **smart routing**, which chooses a model for each request.
 
@@ -41,10 +41,10 @@ On day 2 of re:Invent 2026, AWS announced two features aimed at this problem: **
 
 Bedrock Gateway is a managed control point between your callers and the models. AWS runs the infrastructure, scaling and availability. According to the announcements, each request passes four questions.
 
-![Amazon Bedrock Gateway and smart routing, both in gated preview. People using chat and IDE assistants, applications that want one endpoint for all models, and agents all send requests to Amazon Bedrock Gateway, which is managed by AWS and can be shared across accounts. Inside the gateway each request passes four steps: one, who is calling, answered by AWS IAM, Okta or Microsoft Entra ID; two, may they use this model, with model access per user, group or role; three, is there budget left, a dollar limit that stops the request before the model is called; four, optional smart routing, which picks a model in the family by task difficulty. Routed requests go to a smaller model for routine summaries and lookups, to the most capable model for hard reasoning and long tasks, or to other providers and self-hosted models. A request over budget is refused and an administrator is told. Cost and audit data go to CloudWatch, OpenTelemetry and CloudTrail.](/images/reinvent-2026-day2/bedrock-gateway-smart-routing.svg)
+![Amazon Bedrock Gateway and smart routing, both in gated preview. People using chat and IDE assistants, applications that want one endpoint for all models, and agents all send requests to Amazon Bedrock Gateway, which is managed by AWS and can be shared across accounts. Inside the gateway each request passes four steps: one, who is calling, answered by AWS IAM, Okta or Microsoft Entra ID; two, may they use this model, with model access per user, group or application; three, is there budget left, a dollar limit that stops the request before the model is called; four, optional smart routing, which picks a model in the family by task difficulty. Routed requests go to a smaller model for routine summaries and lookups, to the most capable model for hard reasoning and long tasks, or to other providers and self-hosted models. A request over budget is refused and an administrator is told. Cost and audit data go to CloudWatch, OpenTelemetry and CloudTrail.](/images/reinvent-2026-day2/bedrock-gateway-smart-routing.svg)
 
 1. **Who is calling?** The gateway connects to AWS IAM or to an identity provider you already use. Okta and Microsoft Entra ID are named.
-2. **May they use this model?** Administrators set model access for users, groups and IAM roles.
+2. **May they use this model?** Administrators choose which users, groups and applications can use which models.
 3. **Is there budget left?** Each user, group or role can have a dollar limit. When the limit is reached, the request is stopped before it reaches a model. Coverage says administrators can choose between a notification and a hard block, and that responses report how much budget remains.
 4. **Which model should answer?** This is where smart routing comes in, if you turn it on.
 
@@ -62,7 +62,7 @@ Not every request needs the most capable model. A request to summarise a short t
 
 Smart routing makes that choice for you. It looks at how hard each request is and picks a model inside one model family. In the preview it supports the Anthropic and OpenAI families. Easy work goes to a smaller, cheaper model, and hard work goes to a larger one. There are no routing rules for you to write or maintain.
 
-AWS says early results show comparable response quality at up to 50% lower cost than always using the most capable model in the family. That is a vendor number from early results, so measure it on your own traffic.
+AWS says early results show comparable response quality at 40 to 50% lower inference cost than always using the most capable model in the family. That is a vendor number from early results, so measure it on your own traffic.
 
 ### Shadow mode
 
@@ -87,7 +87,7 @@ If you have a working gateway, there is no reason to rush. If you have none and 
 ## Limits and open questions
 
 - **Gated preview.** Access is by request, and AWS has not listed Regions, pricing or a general availability date.
-- **Budgets use estimates.** A limit is enforced before the call, but the true cost of a response is known only after it is generated. Expect small overshoots on long outputs.
+- **How a limit meets a long response.** A limit is checked before the call, but the true cost of a response is known only after it is generated. AWS calls the budget enforceable and says retries stay within it, but has not said what happens when one long response crosses the limit, so test that in the preview.
 - **Routing stays in one family.** It will not move a request from one vendor's models to another's.
 - **Quality on your tasks.** A router trained on general traffic may misjudge difficulty for specialised work such as legal or medical text. Shadow mode exists for this reason.
 
