@@ -1,5 +1,5 @@
 ---
-title: "LanceDB on Cloudflare R2: A Browsable Copy of the Article Index That Nothing Searches Yet"
+title: "LanceDB on Cloudflare R2 Next to pgvector: How the Copy Worked (Retired)"
 slug: lancedb-cloudflare-r2-seo-agent-admin-browser
 description: "What the LanceDB page in jithendar.com's admin shows: a copy of the pgvector article index on Cloudflare R2, one writer, one-row edits, and how the copy drifts."
 seoTitle: "LanceDB on Cloudflare R2: Embedded Vector Store, One Writer, Safe Admin Edits"
@@ -39,6 +39,10 @@ sources:
 <Todo>Drafted 2026-11-24 from mrjithendar/moks-seo-agent 88bf4ea, mrjithendar/moks-cms 0336cc2 and read-only checks on mk4 the same day (details in docs/knowledge-sharing/lancedb-r2). Before publishing: (1) "How the copy drifted" reports two gaps: deleting an article never updates the copy, and publishing by hand in Admin → Posts never reindexes. Decide whether to fix either one, then update that section and the drift figure. (2) After the weekly reindex on Sunday 29 November (03:17 UTC), check that both stores match again, and update the counts in the text and the figures. (3) The page's own description still says "CrewAI memory and the article index", but memory isn't built: change the page or keep the note under "What the page shows". (4) The latency numbers come from six queries in one session. Measure again if a LanceDB retriever is planned. (5) Then set status to published with a publishedAt time.</Todo>
 
 The admin of jithendar.com has a page at `/admin/lancedb`. It shows one table, 3,179 rows, and a location that starts with `s3://`. This post explains what that data is, why it lives in LanceDB on Cloudflare R2 rather than only in PostgreSQL, how the page can edit it without doing damage, and what I found when I checked it against the live system on 24 November 2026.
+
+:::callout{type="warning" title="Update: I removed LanceDB on 26 November 2026"}
+Two days after I wrote this, I took LanceDB out completely. The article index now lives only in pgvector, `/admin/lancedb` redirects to a read-only browser of the pgvector chunks at `/admin/article-index`, and seo-agent no longer gets R2 keys. The rest of this post is how the copy worked while it existed, including how it drifted.
+:::
 
 The short version:
 
