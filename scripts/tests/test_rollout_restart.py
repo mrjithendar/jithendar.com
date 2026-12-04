@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import selectors
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -164,6 +167,39 @@ class RestartAll(unittest.TestCase):
             ("nginx", "nginx"),
         ]:
             self.assertEqual(repo, rr.repository(image), image)
+
+    def test_each_line_is_flushed_as_it_happens(self):
+        """In CI stdout is a pipe: block-buffered output showed every restart at the step's end time."""
+        with tempfile.TemporaryDirectory() as tmp:
+            stub = Path(tmp) / "kubectl"
+            # Lists one Deployment, then hangs on `rollout status` until killed: whatever was printed before that
+            # must already be on stdout.
+            stub.write_text(
+                "#!/bin/sh\n"
+                "case \"$3 $4\" in\n"
+                "  'get deployments.apps,statefulsets.apps,daemonsets.apps') echo '{\"items\": [{\"kind\": \"Deployment\", \"metadata\": {\"name\": \"web\"}, \"spec\": {}}]}' ;;\n"
+                "  'rollout restart') echo 'deployment.apps/web restarted' ;;\n"
+                "  'rollout status') sleep 30 ;;\n"
+                "esac\n")
+            stub.chmod(0o755)
+            proc = subprocess.Popen(["python3", str(SCRIPT), "--namespace", "jithendar"], stdout=subprocess.PIPE,
+                                    env={"KUBECTL": str(stub), "PATH": "/usr/bin:/bin"})
+            out = b""
+            try:  # well before the stub's sleep ends: buffered output would only come then
+                deadline = time.monotonic() + 10
+                with selectors.DefaultSelector() as sel:
+                    sel.register(proc.stdout, selectors.EVENT_READ)
+                    while out.count(b"\n") < 2 and time.monotonic() < deadline:
+                        if sel.select(timeout=max(0.0, deadline - time.monotonic())):
+                            chunk = os.read(proc.stdout.fileno(), 4096)
+                            if not chunk:
+                                break
+                            out += chunk
+            finally:
+                proc.kill()
+                proc.wait()
+                proc.stdout.close()
+            self.assertEqual(["Wave 1 of 1: deployment/web", "deployment.apps/web restarted"], out.decode().splitlines()[:2])
 
     def test_summary_file(self):
         with tempfile.TemporaryDirectory() as tmp:
