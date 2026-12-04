@@ -18,7 +18,9 @@ name: deploy to kubernetes
 #                    moks-cms release to roll onto the new :latest. Input `restart` (2026-12-01): everything (default),
 #                    website (the Deployments running ghcr.io/mrjithendar/moks-cms) or crews (those running
 #                    moks-cms-runner, the SEO agent), picked by image (scripts/rollouts-by-image.py). The moks-cms
-#                    release's summary says which images it built: restart those.
+#                    release's summary says which images it built: restart those. website and crews also restart every
+#                    Deployment whose pods run an older image than its tag has in the registry now
+#                    (scripts/rollouts-behind.py, 2026-12-04), so a release an earlier deploy skipped is not left behind.
 #   pull request   → plan only (job `plan`): render the groups of kubernetes/ (scripts/manifests.sh), keep the objects
 #                    CI applies (scripts/ci-app-manifests.py), list the rest. No cluster access.
 # A changed ConfigMap also restarts its group's Deployments, whatever `restart` says. A Deployment is restarted only if
@@ -77,6 +79,7 @@ on:
       - 'scripts/preflight-deploy.py'
       - 'scripts/kube-api-egress.py'
       - 'scripts/rollouts-by-image.py'
+      - 'scripts/rollouts-behind.py'
       - '.github/actions/contabo-k3s-api/**'
       - '.github/workflows/deploy-kubernetes.yml'
   pull_request:
@@ -89,6 +92,7 @@ on:
       - 'scripts/preflight-deploy.py'
       - 'scripts/kube-api-egress.py'
       - 'scripts/rollouts-by-image.py'
+      - 'scripts/rollouts-behind.py'
       - '.github/actions/contabo-k3s-api/**'
       - '.github/workflows/deploy-kubernetes.yml'
 
@@ -240,6 +244,19 @@ jobs:
               mapfile -t -O "${#wanted[@]}" wanted < <(grep '^deployment/' "$RUNNER_TEMP/$g.rollouts" || true)
             fi
           done
+          # An earlier release that `restart` does not name must still reach its pods: a person picks website or crews
+          # from the last release's summary only, and from 2026-12-03 to 12-04 six website deploys in a row left the SEO
+          # agent and its flow run pods on an old build. Every Deployment whose pods run an older image than its tag
+          # has in the registry now is restarted as well (scripts/rollouts-behind.py; it never fails the deploy).
+          behind=()
+          if [[ -n "$image" ]]; then
+            while read -r workload; do
+              [[ "$workload" == deployment/* ]] || continue
+              [[ " ${wanted[*]} " == *" $workload "* ]] && continue
+              echo "::notice::$workload runs an older image than the registry has now, so it is restarted as well (restart: $RESTART)"
+              wanted+=("$workload"); behind+=("$workload")
+            done < <(python scripts/rollouts-behind.py --namespace "$ns" "$RUNNER_TEMP/site.yaml" "$RUNNER_TEMP/seo-agent.yaml" || true)
+          fi
           # Group by group (site first): restart, then wait until ready, so the web app has applied its migrations
           # before the agent starts. Restart a Deployment only if it exists in the namespace. --ignore-not-found prints
           # nothing for a missing one (skipped with a warning); any other error (forbidden, unreachable) still fails.
@@ -278,6 +295,7 @@ jobs:
             echo '### Applied to contabo-k3s'
             if [[ $changed -eq 1 ]]; then echo '- Changes applied (see the "Changes" group in the log).'; else echo '- No changes: the cluster already matched.'; fi
             echo "- Restart: $RESTART"
+            if [[ ${#behind[@]} -gt 0 ]]; then echo "- Also restarted, their pods ran an older image than the registry had: ${behind[*]}"; fi
             if [[ ${#restarted[@]} -gt 0 ]]; then echo "- Restarted in $ns: ${restarted[*]}"; fi
             if [[ ${#skipped[@]} -gt 0 ]]; then echo "- Not restarted (not found in $ns): ${skipped[*]}"; fi
             echo "- Ready: $(paste -sd ' ' "$RUNNER_TEMP/rollouts.txt")"

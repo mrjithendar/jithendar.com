@@ -192,7 +192,10 @@ a time.
 
 Manifest changes are applied by `.github/workflows/deploy-kubernetes.yml` when their pull request is merged (server
 dry run, diff, apply, restart, wait, smoke test). A merged pull request or a manual run restarts every Deployment it
-applies in namespace `jithendar`, each only if it exists there (a missing one is skipped with a warning). To re-apply
+applies in namespace `jithendar`, each only if it exists there (a missing one is skipped with a warning). A manual run
+with `restart: website` or `crews` restarts those, and also every Deployment whose pods run an older image than its tag
+has in the registry now (`scripts/rollouts-behind.py`): picking from only the last release's summary once left the SEO
+agent and its flow run pods on an old build for a day (2026-12-03 to 12-04). To re-apply
 everything and restart without a merge, which is what `./deploy.sh` did until it was removed on 2026-11-14:
 
 ```sh

@@ -104,7 +104,8 @@ data:
   SEO_LAB_K3S_RO_JOB_TEMPLATE: /etc/seo-agent/lab-templates/k3s-ro-job.yaml
 ---
 # Ephemeral lab Job templates (namespace jithendar): spawned on demand by seo-agent-manager and deleted immediately after
-# returning their redacted command output and optional PNG/GIF capture.
+# returning their redacted command output and optional PNG/GIF capture. The lab image is published only as :latest
+# (and pr-<n>), never sha-<build>, so the Jobs pull Always: with IfNotPresent a node would keep the first lab it pulled.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -130,7 +131,7 @@ data:
           containers:
             - name: lab
               image: ghcr.io/mrjithendar/moks-cms-lab:latest
-              imagePullPolicy: IfNotPresent
+              imagePullPolicy: Always
               resources:
                 requests: { cpu: 100m, memory: 128Mi }
                 limits: { cpu: 500m, memory: 512Mi }
@@ -157,7 +158,7 @@ data:
           containers:
             - name: lab
               image: ghcr.io/mrjithendar/moks-cms-lab:latest
-              imagePullPolicy: IfNotPresent
+              imagePullPolicy: Always
               resources:
                 requests: { cpu: 100m, memory: 128Mi }
                 limits: { cpu: 500m, memory: 512Mi }
