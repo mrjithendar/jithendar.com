@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Pick the application objects CI may apply to mk4 from rendered manifests (scripts/manifests.sh output).
 
-  scripts/manifests.sh site | python3 scripts/ci-app-manifests.py --all --rollouts rollouts.txt > site.yaml
-  scripts/manifests.sh seo-agent | python3 scripts/ci-app-manifests.py --rollouts rollouts.txt > apps.yaml
+  scripts/manifests.sh site | python3 scripts/ci-app-manifests.py --all > site.yaml
+  scripts/manifests.sh seo-agent | python3 scripts/ci-app-manifests.py > apps.yaml
 
 Two selections (.github/workflows/deploy-kubernetes.yml):
 
@@ -81,8 +81,6 @@ MANUAL = {
 # site's database (Admin → CrewAI console → Schedules). Keep in step with the Role in kubernetes/85-ci-applier.yaml.
 CI_CRONJOBS = {(NAMESPACE, "seo-flow-dispatcher")}
 
-ROLLOUT_KINDS = {"Deployment": "deployment", "StatefulSet": "statefulset"}
-
 
 def group_of(api_version: str) -> str:
     return api_version.split("/")[0] if "/" in api_version else ""
@@ -109,7 +107,6 @@ def unset_fields(node, path: str = "") -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--rollouts", help="write one kind/name per line for `kubectl rollout status`")
     parser.add_argument("--all", action="store_true", help="the site group: also the Namespace, ServiceAccounts, RBAC, quotas and mesh policies")
     args = parser.parse_args()
     apply_kinds = APPLY | APPLY_ALL if args.all else APPLY
@@ -154,11 +151,6 @@ def main() -> int:
         return 2
 
     yaml.safe_dump_all(applied, sys.stdout, sort_keys=False)
-    if args.rollouts:
-        with open(args.rollouts, "w", encoding="utf-8") as f:
-            for d in applied:
-                if d["kind"] in ROLLOUT_KINDS:
-                    f.write(f"{ROLLOUT_KINDS[d['kind']]}/{d['metadata']['name']}\n")
 
     print(f"CI applies {len(applied)} objects:", file=sys.stderr)
     for d in applied:
