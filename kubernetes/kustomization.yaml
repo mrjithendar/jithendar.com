@@ -1,5 +1,5 @@
 # jithendar.com site on the Contabo k3s cluster, applied by .github/workflows/deploy-kubernetes.yml when a pull request
-# is merged (by hand: kubectl apply -k kubernetes). Only the 00-…85- files are
+# is merged (by hand: kubectl apply -k kubernetes). Only the 00-…86- files are
 # listed; seo-agent-*.yaml is a separate group (README.md, scripts/manifests.sh). The practice executor is deployed
 # from moks-tech/practice-programming.
 # Secret jithendar-com-env is created separately and never committed. PostgreSQL is the shared
@@ -21,6 +21,7 @@ resources:
 - 80-ci-deployer.yaml
 - 81-ci-deployer-admission.yaml
 - 85-ci-applier.yaml
+- 86-ci-restarter.yaml
 
 # 30-jithendar-com.yaml names the moks-cms release the site runs (moks-cms:pr-<number>, applied as written). No digest
 # pinning. Articles and images are not in the cluster's manifests or any image: content.yml pushes them through the

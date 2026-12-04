@@ -4,31 +4,29 @@ name: deploy to kubernetes
 # imagePullPolicy Always, so a deploy is "apply, then restart": a restarted Deployment pulls the newest :latest. The
 # moks-cms image runs as jithendar-com (pages) and jithendar-com-worker (background work), and moks-cms-runner as
 # seo-agent (moks-cms D-114);
-# flow run pods are not Deployments: they run the build seo-agent runs, so they move with it. Each rolls one pod at a
-# time (maxSurge 1, maxUnavailable 0: no downtime). Nothing is applied when an image cannot be pulled or a
+# flow run pods are not Deployments: they run the build seo-agent runs, so they move with it. The site's Deployments
+# roll one pod at a time (maxSurge 1, maxUnavailable 0: no downtime). Nothing is applied when an image cannot be pulled or a
 # ServiceAccount is missing (scripts/preflight-deploy.py). site.json and config/ are ConfigMap jithendar-com-site
 # (kubernetes/kustomization.yaml), so a change to them is deployed here too and rolls the site. Articles and images
 # never pass through here: content.yml pushes them through the site's API. The practice problems ship in
 # practice-catalog (mrjithendar/practice-programming, which also deploys the practice executor).
 #
 # When (deploys only when repository variable MINIKUBE_DEPLOY is "true"):
-#   push to master → a merged pull request or a direct commit that touches the paths below: apply, restart every
-#                    Deployment it applies. ([skip ci] in the commit message skips it.)
-#   manual run     → Actions → deploy to kubernetes → Run workflow, on the default branch: the same; use it after a
-#                    moks-cms release to roll onto the new :latest. Input `restart` (2026-12-01): everything (default),
-#                    website (the Deployments running ghcr.io/mrjithendar/moks-cms) or crews (those running
-#                    moks-cms-runner, the SEO agent), picked by image (scripts/rollouts-by-image.py). The moks-cms
-#                    release's summary says which images it built: restart those. website and crews also restart every
-#                    Deployment whose pods run an older image than its tag has in the registry now
-#                    (scripts/rollouts-behind.py, 2026-12-04), so a release an earlier deploy skipped is not left behind.
+#   push to master → a merged pull request or a direct commit that touches the paths below: apply, restart.
+#                    ([skip ci] in the commit message skips it.)
+#   manual run     → Actions → deploy to kubernetes → Run workflow, on the default branch: the same. moks-cms restarts
+#                    the namespace itself after each release (its job `restart`), so a manual run is only needed when
+#                    that job could not run.
 #   pull request   → plan only (job `plan`): render the groups of kubernetes/ (scripts/manifests.sh), keep the objects
 #                    CI applies (scripts/ci-app-manifests.py), list the rest. No cluster access.
-# A changed ConfigMap also restarts its group's Deployments, whatever `restart` says. A Deployment is restarted only if
-# it exists in namespace jithendar; a missing one is skipped with a warning. The site group restarts and becomes ready
-# before the seo-agent group restarts: the web app applies the database migrations the agent needs when it starts.
+# What is restarted (owner, 2026-12-04): every Deployment, StatefulSet and DaemonSet in namespace jithendar, as the
+# cluster lists them after the apply, not only what this repository applies (the practice executor too), and each is
+# waited for (scripts/rollout-restart.py). The ones running the moks-cms image (the web app) restart first and must be
+# ready before the rest restart: the web app applies the database migrations the SEO agent needs when it starts. A
+# paused Deployment, or a StatefulSet or DaemonSet with update strategy OnDelete, is left alone with a warning.
 # Each deploy: render, point the Kubernetes API NetworkPolicies (label kube-api-egress) at the cluster's live API server
 # address (scripts/kube-api-egress.py: EndpointSlice default/kubernetes, so a new control plane address never blocks
-# the pods that use the API), server-side dry run, diff, apply, restart, wait for every Deployment and StatefulSet, smoke-test
+# the pods that use the API), server-side dry run, diff, apply, restart and wait for every workload, smoke-test
 # the site, then (job crewconfig) restore the CrewAI configuration from crewconfig/ through the site's API
 # (crewconfig.yml: it waits for the database, the migrations and the SEO agent, plans, applies in one transaction with
 # this commit as the revision, verifies; an admin's change made on the site since the last sync is kept, never
@@ -61,12 +59,6 @@ name: deploy to kubernetes
 
 on:
   workflow_dispatch:
-    inputs:
-      restart:
-        description: "Restart after applying: everything, only the website (moks-cms image) or only the crews (moks-cms-runner image, the SEO agent)"
-        type: choice
-        options: [everything, website, crews]
-        default: everything
   push:
     branches: [master]
     # The same paths for both events.
@@ -78,8 +70,7 @@ on:
       - 'scripts/ci-app-manifests.py'
       - 'scripts/preflight-deploy.py'
       - 'scripts/kube-api-egress.py'
-      - 'scripts/rollouts-by-image.py'
-      - 'scripts/rollouts-behind.py'
+      - 'scripts/rollout-restart.py'
       - '.github/actions/contabo-k3s-api/**'
       - '.github/workflows/deploy-kubernetes.yml'
   pull_request:
@@ -91,8 +82,7 @@ on:
       - 'scripts/ci-app-manifests.py'
       - 'scripts/preflight-deploy.py'
       - 'scripts/kube-api-egress.py'
-      - 'scripts/rollouts-by-image.py'
-      - 'scripts/rollouts-behind.py'
+      - 'scripts/rollout-restart.py'
       - '.github/actions/contabo-k3s-api/**'
       - '.github/workflows/deploy-kubernetes.yml'
 
@@ -159,12 +149,10 @@ jobs:
       - name: Render the objects CI applies
         run: |
           set -euo pipefail
-          : > "$RUNNER_TEMP/rollouts.txt"
           # The site group is applied in full (--all); the other two only as application objects.
           for group in site seo-agent; do
             flags=(); [[ "$group" == site ]] && flags=(--all)
-            scripts/manifests.sh "$group" | python scripts/ci-app-manifests.py "${flags[@]}" --rollouts "$RUNNER_TEMP/$group.rollouts" > "$RUNNER_TEMP/$group.yaml"
-            cat "$RUNNER_TEMP/$group.rollouts" >> "$RUNNER_TEMP/rollouts.txt"
+            scripts/manifests.sh "$group" | python scripts/ci-app-manifests.py "${flags[@]}" > "$RUNNER_TEMP/$group.yaml"
           done
       - name: Every image named can be pulled
         run: python scripts/preflight-deploy.py images "$RUNNER_TEMP/site.yaml" "$RUNNER_TEMP/seo-agent.yaml"
@@ -183,8 +171,6 @@ jobs:
         run: python scripts/kube-api-egress.py "$RUNNER_TEMP/site.yaml" "$RUNNER_TEMP/seo-agent.yaml"
       - name: Apply to contabo-k3s
         id: apply
-        env:
-          RESTART: ${{ github.event.inputs.restart || 'everything' }}
         run: |
           set -euo pipefail
           groups=(site seo-agent)
@@ -224,83 +210,21 @@ jobs:
 
           for g in "${groups[@]}"; do kubectl apply -f "$RUNNER_TEMP/$g.yaml"; done
 
-          # A restart pulls the newest :latest (imagePullPolicy Always): every Deployment this deploy applies, or
-          # with `restart` website / crews only those running that image (scripts/rollouts-by-image.py).
-          ns=jithendar
-          case "$RESTART" in
-            website) image=ghcr.io/mrjithendar/moks-cms ;;
-            crews) image=ghcr.io/mrjithendar/moks-cms-runner ;;
-            *) image="" ;;
-          esac
-          if [[ -n "$image" ]]; then
-            mapfile -t wanted < <(python scripts/rollouts-by-image.py "$image" "$RUNNER_TEMP/site.yaml" "$RUNNER_TEMP/seo-agent.yaml" | grep '^deployment/' || true)
-          else
-            mapfile -t wanted < <(grep '^deployment/' "$RUNNER_TEMP/rollouts.txt" || true)
-          fi
-          # Pods read a ConfigMap only when they start (envFrom), so a changed ConfigMap also restarts its group's
-          # Deployments, whatever `restart` says; otherwise the new values would wait for the next image release.
-          for g in "${groups[@]}"; do
-            if grep -qE '^(diff|---|\+\+\+) .*\.ConfigMap\.' "$RUNNER_TEMP/$g.diff"; then
-              mapfile -t -O "${#wanted[@]}" wanted < <(grep '^deployment/' "$RUNNER_TEMP/$g.rollouts" || true)
-            fi
-          done
-          # An earlier release that `restart` does not name must still reach its pods: a person picks website or crews
-          # from the last release's summary only, and from 2026-12-03 to 12-04 six website deploys in a row left the SEO
-          # agent and its flow run pods on an old build. Every Deployment whose pods run an older image than its tag
-          # has in the registry now is restarted as well (scripts/rollouts-behind.py; it never fails the deploy).
-          behind=()
-          if [[ -n "$image" ]]; then
-            while read -r workload; do
-              [[ "$workload" == deployment/* ]] || continue
-              [[ " ${wanted[*]} " == *" $workload "* ]] && continue
-              echo "::notice::$workload runs an older image than the registry has now, so it is restarted as well (restart: $RESTART)"
-              wanted+=("$workload"); behind+=("$workload")
-            done < <(python scripts/rollouts-behind.py --namespace "$ns" "$RUNNER_TEMP/site.yaml" "$RUNNER_TEMP/seo-agent.yaml" || true)
-          fi
-          # Group by group (site first): restart, then wait until ready, so the web app has applied its migrations
-          # before the agent starts. Restart a Deployment only if it exists in the namespace. --ignore-not-found prints
-          # nothing for a missing one (skipped with a warning); any other error (forbidden, unreachable) still fails.
-          restarted=(); skipped=()
-          for g in "${groups[@]}"; do
-            mine=()
-            for workload in "${wanted[@]}"; do
-              grep -qxF "$workload" "$RUNNER_TEMP/$g.rollouts" || continue
-              [[ " ${restarted[*]} ${skipped[*]} " == *" $workload "* ]] && continue
-              found=$(kubectl -n "$ns" get "$workload" --ignore-not-found -o name)
-              if [[ -n "$found" ]]; then
-                kubectl -n "$ns" rollout restart "$workload"
-                restarted+=("$workload"); mine+=("$workload")
-              else
-                echo "::warning::$workload does not exist in namespace $ns; not restarted"
-                skipped+=("$workload")
-              fi
-            done
-            for workload in "${mine[@]}"; do
-              kubectl -n "$ns" rollout status "$workload" --timeout=5m || echo "::warning::$workload was not ready within 5 minutes after its restart (checked again below)"
-            done
-          done
-
-          failed=0
-          while read -r workload; do
-            [[ -n "$workload" ]] || continue
-            if ! kubectl rollout status "$workload" --timeout=5m; then
-              echo "::error::$workload did not become ready within 5 minutes"
-              kubectl get pods -o wide | grep -E "^${workload#*/}" || true
-              failed=1
-            fi
-          done < "$RUNNER_TEMP/rollouts.txt"
-          [[ $failed -eq 0 ]] || exit 1
+          # A restart pulls the newest :latest (imagePullPolicy Always). Every Deployment, StatefulSet and DaemonSet the
+          # cluster lists in the namespace now, whatever applied it, and wait for each; the web app (moks-cms image)
+          # first, so its migrations are in before the SEO agent starts (scripts/rollout-restart.py).
+          rc=0
+          python scripts/rollout-restart.py --namespace jithendar --first ghcr.io/mrjithendar/moks-cms --timeout 5m \
+            --summary "$RUNNER_TEMP/restart.md" || rc=$?
 
           {
             echo '### Applied to contabo-k3s'
             if [[ $changed -eq 1 ]]; then echo '- Changes applied (see the "Changes" group in the log).'; else echo '- No changes: the cluster already matched.'; fi
-            echo "- Restart: $RESTART"
-            if [[ ${#behind[@]} -gt 0 ]]; then echo "- Also restarted, their pods ran an older image than the registry had: ${behind[*]}"; fi
-            if [[ ${#restarted[@]} -gt 0 ]]; then echo "- Restarted in $ns: ${restarted[*]}"; fi
-            if [[ ${#skipped[@]} -gt 0 ]]; then echo "- Not restarted (not found in $ns): ${skipped[*]}"; fi
-            echo "- Ready: $(paste -sd ' ' "$RUNNER_TEMP/rollouts.txt")"
-            echo '- Not applied by CI: Secrets, ClusterRoles and ClusterRoleBindings, ClusterIssuers, RuntimeClass, admission policies, CronJobs other than the flow dispatcher; and for seo-agent also RBAC, ServiceAccounts and quotas. The practice executor deploys from moks-tech/practice-programming.'
+            echo '- Not applied by CI: Secrets, ClusterRoles and ClusterRoleBindings, ClusterIssuers, RuntimeClass, admission policies, CronJobs other than the flow dispatcher; and for seo-agent also RBAC, ServiceAccounts and quotas. The practice executor deploys from mrjithendar/practice-programming.'
+            echo
+            cat "$RUNNER_TEMP/restart.md"
           } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
       # The site is checked even when another workload failed to roll out, so that failure cannot hide a broken site.
       # Cloudflare answers 403 to GitHub-hosted runners, so the app is tested through a port-forward to the site
       # Deployment (pods/portforward in 85-ci-applier.yaml); the edge redirects are not tested from here.

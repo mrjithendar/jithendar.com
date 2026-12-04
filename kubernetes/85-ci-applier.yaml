@@ -81,6 +81,10 @@ rules:
 - apiGroups: ["rbac.authorization.k8s.io"]
   resources: ["roles"]
   verbs: ["get", "list", "watch", "create", "patch", "update", "escalate", "bind"]
+# The deploy restarts every DaemonSet in the namespace too (scripts/rollout-restart.py); CI never applies one.
+- apiGroups: ["apps"]
+  resources: ["daemonsets"]
+  verbs: ["get", "list", "watch", "patch"]
 # kubectl rollout status and diagnostics
 - apiGroups: ["apps"]
   resources: ["replicasets", "controllerrevisions"]
