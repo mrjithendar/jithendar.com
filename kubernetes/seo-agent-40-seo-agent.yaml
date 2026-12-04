@@ -429,7 +429,8 @@ spec:
   ports: [{ name: metrics, port: 8080, targetPort: http, protocol: TCP }]
 ---
 # Ephemeral sandbox lab pods (namespace jithendar): deny-all ingress; egress ONLY to kube-dns and seo-agent:8080
-# (for the one-time-token callback). No internet, no Postgres, no Kubernetes API.
+# (for the one-time-token callback). No internet, no Postgres, no Kubernetes API. Their Istio sidecar's own traffic
+# (istiod, Prometheus) is NetworkPolicy istio-sidecars (75-mesh.yaml): mTLS is STRICT, so the callback needs it.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -446,7 +447,7 @@ spec:
       ports: [{ port: 8080, protocol: TCP }]
 ---
 # Ephemeral read-only k3s lab pods (namespace jithendar): egress ONLY to kube-dns, seo-agent:8080, and kube-apiserver
-# (via seo-lab-k3s-ro-kube-api below).
+# (via seo-lab-k3s-ro-kube-api below). The sidecar's istiod traffic: NetworkPolicy istio-sidecars (75-mesh.yaml).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

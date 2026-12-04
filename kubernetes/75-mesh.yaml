@@ -62,6 +62,11 @@ spec:
       - practice-executor-api
       - seo-agent
       - seo-agent-trigger
+      # The ephemeral lab pods (moks-cms seo-agent/app/execution/lab.py): their own policies (seo-agent-40-seo-agent.yaml)
+      # allow only DNS and the agent, so until 2026-12-04 their sidecar never reached istiod and no lab command ever ran:
+      # every Job timed out after 45 s with only istio-proxy started.
+      - seo-lab-sandbox
+      - seo-lab-k3s-ro
   policyTypes:
   - Ingress
   - Egress
