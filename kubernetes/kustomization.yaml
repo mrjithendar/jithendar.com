@@ -23,9 +23,9 @@ resources:
 - 85-ci-applier.yaml
 - 86-ci-restarter.yaml
 
-# 30-jithendar-com.yaml names the moks-cms release the site runs (moks-cms:pr-<number>, applied as written). No digest
-# pinning. Articles and images are not in the cluster's manifests or any image: content.yml pushes them through the
-# site's API.
+# 30-jithendar-com.yaml names moks-cms:latest; the deploy applies it as the digest :latest points to then
+# (scripts/rolling-update.py prepare), so it never undoes the digest moks-cms's release rolled out. Articles and
+# images are not in the cluster's manifests or any image: content.yml pushes them through the site's API.
 
 # site.json and config/*.json, mounted at /app/site. The name gets a hash of the contents, so a change to these files
 # rolls the Deployment when deploy-kubernetes.yml applies it. The files sit outside this folder: scripts/manifests.sh
