@@ -11,6 +11,28 @@ metadata:
   namespace: jithendar
 spec:
   http:
+  # The SEO MCP servers (moks-cms docs/seo/MCP.md): exactly /mcp/public and /mcp/admin and paths under them, to the
+  # agent's MCP edge port. Each server stays off (404 from the agent) until PUBLIC_MCP_ENABLED / ADMIN_MCP_ENABLED.
+  # The OAuth endpoints (/.well-known/oauth-*, /api/mcp-oauth/*, /mcp-oauth/authorize) stay on the site route below.
+  # Kong's per-IP rate and body limits (kong/seo-agent-mcp.deck.yaml) have no equivalent here: the agent's own limits
+  # (ADMIN_MCP_RPM_PER_TOKEN, PUBLIC_MCP_RPM_PER_IP and the daily caps) are the only ones.
+  - name: mcp
+    match:
+    - uri:
+        regex: ^/mcp/(public|admin)(/.*)?$
+    headers:
+      request:
+        remove:
+        - traceparent
+        - tracestate
+        - baggage
+    # Streamable HTTP: a tool call's SSE response stays open while the tool runs; same 5 minutes as Kong's read_timeout.
+    timeout: 300s
+    route:
+    - destination:
+        host: seo-agent-mcp.jithendar.svc.cluster.local
+        port:
+          number: 8090
   - name: site
     # Tracing headers from the internet are dropped: Next.js continues any incoming W3C trace context, so a visitor
     # could pick the trace id that becomes their error reference, or send "-00" to switch off the trace, request

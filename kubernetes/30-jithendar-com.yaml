@@ -90,6 +90,11 @@ spec:
         # What this Deployment does (D-114): "web" here, "worker" in jithendar-com-worker.
         - name: WEB_ROLE
           value: web
+        # The site's half of the admin MCP switch (moks-cms src/lib/seo-agent/config.ts adminMcpEnabled): the OAuth
+        # endpoints (consent page, register, token) refuse while it is not "true". The agent's half is ADMIN_MCP_ENABLED in
+        # seo-agent-config (seo-agent-40-seo-agent.yaml); both must be on.
+        - name: ADMIN_MCP_ENABLED
+          value: "true"
         # SEO v3 (docs/seo/AGENTS.md): where the seo-agent service is, and the cluster-internal port its callbacks use
         # (the listener runs in the worker only).
         - name: SEO_AGENT_URL
@@ -384,6 +389,9 @@ spec:
         # What this Deployment does (D-114): "web" here, "worker" in jithendar-com-worker.
         - name: WEB_ROLE
           value: worker
+        # Same as the web container (test_flow_runs: the worker is the web container with another role).
+        - name: ADMIN_MCP_ENABLED
+          value: "true"
         # SEO v3 (docs/seo/AGENTS.md): where the seo-agent service is, and the cluster-internal port its callbacks use
         # (the listener runs in the worker only).
         - name: SEO_AGENT_URL

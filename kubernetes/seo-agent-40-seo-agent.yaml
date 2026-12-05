@@ -319,7 +319,8 @@ spec:
   ports: [{ name: http-mcp, port: 8090, targetPort: mcp, protocol: TCP }]
 ---
 # Allowed traffic of the agent service. In on 8080: the web and worker pods (admin run API, review decisions, /api/ask
-# proxy, backups and alerts), the dispatcher CronJob, Prometheus. In on 8090 (MCP edge) only: the Kong gateway. Out:
+# proxy, backups and alerts), the dispatcher CronJob, Prometheus. In on 8090 (MCP edge) only: the Istio ingress gateway
+# (route mcp in 60-istio-routing.yaml) and the Kong gateway. Out:
 # Postgres, the worker's callback port, LiteLLM, rag-api, bge-m3, the OTel collector, DNS and HTTPS to public addresses.
 # The Kubernetes API server (to make the run pods) is policy seo-agent-kube-api below.
 apiVersion: networking.k8s.io/v1
@@ -335,6 +336,8 @@ spec:
     - from:
         - podSelector: { matchExpressions: [{ key: app, operator: In, values: [jithendar-com, jithendar-com-worker, seo-agent-trigger, flow-run, seo-lab-sandbox, seo-lab-k3s-ro] }] }
       ports: [{ port: 8080, protocol: TCP }]
+    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: istio-ingress } }, podSelector: { matchLabels: { istio: ingressgateway } } }]
+      ports: [{ port: 8090, protocol: TCP }]
     - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kong } } }]
       ports: [{ port: 8090, protocol: TCP }]
     - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }, podSelector: { matchLabels: { app: roboshop-prometheus } } }]
