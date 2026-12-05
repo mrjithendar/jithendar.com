@@ -1,8 +1,7 @@
-# mrjithendar/moks-cms's release (.github/workflows/ci-moks-cms.yml, job `restart`) restarts every Deployment,
-# StatefulSet and DaemonSet in namespace jithendar once it has pushed a new image (owner, 2026-12-04), the same way this
-# repository's deploy does after applying (scripts/rollout-restart.py; moks-cms has its own copy).
-# This ServiceAccount may only do that: list and watch those workloads and their pods, and patch the workloads
-# (`kubectl rollout restart` sets the pod template's restartedAt annotation).
+# mrjithendar/moks-cms's release (.github/workflows/ci-moks-cms.yml, job `rollout`, D-167) rolls the workloads in
+# namespace jithendar that run its images to the digest it has just pushed (moks-cms scripts/rollout-update.py:
+# `kubectl set image <image>@sha256:...`, web app first). From 2026-12-04 to D-167 it restarted every workload instead.
+# This ServiceAccount may only do that: list and watch the workloads and their pods, and patch the workloads.
 #
 # WHAT `patch` MEANS: RBAC cannot narrow a patch to that one annotation, so this token could also change a workload's
 # image or command. It cannot read Secrets, create pods, delete anything or touch another namespace. The token lives
@@ -25,7 +24,7 @@ metadata:
   name: github-ci-restarter
   namespace: jithendar
 rules:
-# list (scripts/rollout-restart.py), kubectl rollout restart (patch) and kubectl rollout status (get, watch)
+# list (which workloads run the image), kubectl set image (patch) and kubectl rollout status (get, watch)
 - apiGroups: ["apps"]
   resources: ["deployments", "statefulsets", "daemonsets"]
   verbs: ["get", "list", "watch", "patch"]

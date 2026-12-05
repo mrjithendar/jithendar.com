@@ -1,41 +1,47 @@
 name: deploy to kubernetes
 
-# Deploys the whole site from kubernetes/ to the Contabo k3s cluster. Every manifest names :latest with
-# imagePullPolicy Always, so a deploy is "apply, then restart": a restarted Deployment pulls the newest :latest. The
-# moks-cms image runs as jithendar-com (pages) and jithendar-com-worker (background work), and moks-cms-runner as
-# seo-agent (moks-cms D-114);
-# flow run pods are not Deployments: they run the build seo-agent runs, so they move with it. The site's Deployments
-# roll one pod at a time (maxSurge 1, maxUnavailable 0: no downtime). Nothing is applied when an image cannot be pulled or a
+# Deploys the whole site from kubernetes/ to the Contabo k3s cluster as a rolling update of what changed: nothing is
+# ever restarted (owner, 2026-12-05: "rolling update, not restart"; moks-cms's release has worked that way since D-167).
+# The moks-cms image runs as jithendar-com (pages) and jithendar-com-worker (background work), and moks-cms-runner as
+# seo-agent (moks-cms D-114); flow run pods are not Deployments: they run the build seo-agent runs, so they move with it.
+# The manifests name those two images as :latest, and before the diff every one of them is rewritten to the digest
+# :latest points to now (scripts/rolling-update.py prepare, the same lookup moks-cms's release makes), so applying
+# changes a pod template only when something in it really changed: a new release the release job has not rolled out
+# yet, a manifest change, or a ConfigMap the pods read (each workload carries a hash of those, annotation
+# jithendar.com/config-hash). Kubernetes then replaces only those pods, one at a time (maxSurge 1, maxUnavailable 0:
+# no downtime). A workload whose template did not change keeps its pods; a workload this repository does not apply
+# (the practice executor, deployed by mrjithendar/practice-programming) is never touched. Until 2026-12-05 every deploy
+# re-applied :latest, which undid the release's digest pin, and restarted all five workloads two minutes after the
+# release had rolled three of them. Nothing is applied when an image cannot be pulled, a digest cannot be read or a
 # ServiceAccount is missing (scripts/preflight-deploy.py). site.json and config/ are ConfigMap jithendar-com-site
 # (kubernetes/kustomization.yaml), so a change to them is deployed here too and rolls the site. Articles and images
 # never pass through here: content.yml pushes them through the site's API. The practice problems ship in
-# practice-catalog (mrjithendar/practice-programming, which also deploys the practice executor).
+# practice-catalog (mrjithendar/practice-programming, which also deploys the practice executor and restarts the site
+# when the catalog changes; practice-catalog:latest is left as written).
 #
 # When (deploys only when repository variable MINIKUBE_DEPLOY is "true"):
-#   push to master → a merged pull request or a direct commit that touches the paths below: apply, restart.
+#   push to master → a merged pull request or a direct commit that touches the paths below: apply, roll what changed.
 #                    ([skip ci] in the commit message skips it.)
-#   manual run     → Actions → deploy to kubernetes → Run workflow, on the default branch: the same. moks-cms restarts
-#                    the namespace itself after each release (its job `restart`), so a manual run is only needed when
-#                    that job could not run.
+#   manual run     → Actions → deploy to kubernetes → Run workflow, on the default branch: the same. moks-cms rolls its
+#                    own images out after each release (its job `rollout`), so a manual run is only needed when that
+#                    job could not run; it then rolls the new release out, and otherwise changes nothing.
 #   pull request   → plan only (job `plan`): render the groups of kubernetes/ (scripts/manifests.sh), keep the objects
-#                    CI applies (scripts/ci-app-manifests.py), list the rest. No cluster access.
-# What is restarted (owner, 2026-12-04): every Deployment, StatefulSet and DaemonSet in namespace jithendar, as the
-# cluster lists them after the apply, not only what this repository applies (the practice executor too), and each is
-# waited for (scripts/rollout-restart.py). The ones running the moks-cms image (the web app) restart first and must be
-# ready before the rest restart: the web app applies the database migrations the SEO agent needs when it starts. A
-# paused Deployment, or a StatefulSet or DaemonSet with update strategy OnDelete, is left alone with a warning.
-# Each deploy: render, point the Kubernetes API NetworkPolicies (label kube-api-egress) at the cluster's live API server
-# address (scripts/kube-api-egress.py: EndpointSlice default/kubernetes, so a new control plane address never blocks
-# the pods that use the API), server-side dry run, diff, apply, restart and wait for every workload, smoke-test
-# the site, then (job crewconfig) restore the CrewAI configuration from crewconfig/ through the site's API
-# (crewconfig.yml: it waits for the database, the migrations and the SEO agent, plans, applies in one transaction with
-# this commit as the revision, verifies; an admin's change made on the site since the last sync is kept, never
-# overwritten). A failure there fails that stage and changes nothing; the deployment itself stays done. It needs
-# secret JITHENDAR_CREWAI_KEY.
+#                    CI applies (scripts/ci-app-manifests.py), pin and hash them, list the rest. No cluster access.
+# Order: the site group (the web app) is applied and its rollouts waited for before the seo-agent group is applied:
+# the web app applies the database migrations the SEO agent needs when it starts. When a site rollout is not ready the
+# agent's group is not applied, and the deploy fails (scripts/rolling-update.py apply).
+# Each deploy: render, pin the moks-cms images and hash the ConfigMaps, point the Kubernetes API NetworkPolicies (label
+# kube-api-egress) at the cluster's live API server address (scripts/kube-api-egress.py: EndpointSlice
+# default/kubernetes, so a new control plane address never blocks the pods that use the API), server-side dry run,
+# diff, apply and wait for what changed, smoke-test the site, then (job crewconfig) restore the CrewAI configuration
+# from crewconfig/ through the site's API (crewconfig.yml: it waits for the database, the migrations and the SEO agent,
+# plans, applies in one transaction with this commit as the revision, verifies; an admin's change made on the site
+# since the last sync is kept, never overwritten). A failure there fails that stage and changes nothing; the deployment
+# itself stays done. It needs secret JITHENDAR_CREWAI_KEY.
 # Rollback: moks-cms also pushes pr-<number> for both images. `kubectl -n jithendar set image
 # deployment/jithendar-com web=ghcr.io/mrjithendar/moks-cms:pr-<n>`, the same for deployment/jithendar-com-worker, and
 # `kubectl -n jithendar set image deployment/seo-agent seo-agent=ghcr.io/mrjithendar/moks-cms-runner:pr-<n>` (its run
-# pods follow it) run an earlier release until the next deploy.
+# pods follow it) run an earlier release until the next deploy or release, which roll :latest out again.
 #
 # What CI applies, all in namespace jithendar:
 #   site               everything in kubernetes/kustomization.yaml except Secrets and cluster-wide RBAC: the
@@ -70,7 +76,7 @@ on:
       - 'scripts/ci-app-manifests.py'
       - 'scripts/preflight-deploy.py'
       - 'scripts/kube-api-egress.py'
-      - 'scripts/rollout-restart.py'
+      - 'scripts/rolling-update.py'
       - '.github/actions/contabo-k3s-api/**'
       - '.github/workflows/deploy-kubernetes.yml'
   pull_request:
@@ -82,7 +88,7 @@ on:
       - 'scripts/ci-app-manifests.py'
       - 'scripts/preflight-deploy.py'
       - 'scripts/kube-api-egress.py'
-      - 'scripts/rollout-restart.py'
+      - 'scripts/rolling-update.py'
       - '.github/actions/contabo-k3s-api/**'
       - '.github/workflows/deploy-kubernetes.yml'
 
@@ -122,6 +128,8 @@ jobs:
             scripts/manifests.sh "$group" | python scripts/ci-app-manifests.py "${flags[@]}" > "$RUNNER_TEMP/$group.yaml"
             echo "::endgroup::"
           done
+      - name: Pin the moks-cms images to their digests and hash each workload's ConfigMaps
+        run: python scripts/rolling-update.py prepare --image ghcr.io/mrjithendar/moks-cms --image ghcr.io/mrjithendar/moks-cms-runner "$RUNNER_TEMP/site.yaml" "$RUNNER_TEMP/seo-agent.yaml"
       # Early warning only (a pull request can be merged red): the deploy checks again before it changes anything.
       - name: Every image named can be pulled
         run: python scripts/preflight-deploy.py images "$RUNNER_TEMP/site.yaml" "$RUNNER_TEMP/seo-agent.yaml"
@@ -154,6 +162,10 @@ jobs:
             flags=(); [[ "$group" == site ]] && flags=(--all)
             scripts/manifests.sh "$group" | python scripts/ci-app-manifests.py "${flags[@]}" > "$RUNNER_TEMP/$group.yaml"
           done
+      # :latest → the digest it points to now, so the apply changes an image only when a release has moved it; and a
+      # hash of the ConfigMaps each workload reads, so a config change rolls exactly the workloads that read it.
+      - name: Pin the moks-cms images to their digests and hash each workload's ConfigMaps
+        run: python scripts/rolling-update.py prepare --image ghcr.io/mrjithendar/moks-cms --image ghcr.io/mrjithendar/moks-cms-runner "$RUNNER_TEMP/site.yaml" "$RUNNER_TEMP/seo-agent.yaml"
       - name: Every image named can be pulled
         run: python scripts/preflight-deploy.py images "$RUNNER_TEMP/site.yaml" "$RUNNER_TEMP/seo-agent.yaml"
       # Sets KUBECONFIG for the steps below; the tunnel stays open until the job ends.
@@ -208,21 +220,25 @@ jobs:
           done
           echo "::endgroup::"
 
-          for g in "${groups[@]}"; do kubectl apply -f "$RUNNER_TEMP/$g.yaml"; done
-
-          # A restart pulls the newest :latest (imagePullPolicy Always). Every Deployment, StatefulSet and DaemonSet the
-          # cluster lists in the namespace now, whatever applied it, and wait for each; the web app (moks-cms image)
-          # first, so its migrations are in before the SEO agent starts (scripts/rollout-restart.py).
+          # Apply a group, then wait for each workload in it whose pod template changed; the others keep their pods.
+          # The site group first: the web app applies the migrations the SEO agent needs, so when a site rollout is not
+          # ready the agent's group is not applied.
           rc=0
-          python scripts/rollout-restart.py --namespace jithendar --first ghcr.io/mrjithendar/moks-cms --timeout 5m \
-            --summary "$RUNNER_TEMP/restart.md" || rc=$?
+          : > "$RUNNER_TEMP/rollout.md"
+          for g in "${groups[@]}"; do
+            python scripts/rolling-update.py apply --namespace jithendar --timeout 5m --summary "$RUNNER_TEMP/rollout.md" "$RUNNER_TEMP/$g.yaml" || rc=$?
+            if [[ $rc -ne 0 ]]; then
+              if [[ "$g" != "${groups[-1]}" ]]; then echo "::error::Group $g did not roll out, so the groups after it were not applied."; fi
+              break
+            fi
+          done
 
           {
             echo '### Applied to contabo-k3s'
-            if [[ $changed -eq 1 ]]; then echo '- Changes applied (see the "Changes" group in the log).'; else echo '- No changes: the cluster already matched.'; fi
+            if [[ $changed -eq 1 ]]; then echo '- Changes applied (see the "Changes" group in the log).'; else echo '- No changes: the cluster already matched, so nothing rolled.'; fi
             echo '- Not applied by CI: Secrets, ClusterRoles and ClusterRoleBindings, ClusterIssuers, RuntimeClass, admission policies, CronJobs other than the flow dispatcher; and for seo-agent also RBAC, ServiceAccounts and quotas. The practice executor deploys from mrjithendar/practice-programming.'
             echo
-            cat "$RUNNER_TEMP/restart.md"
+            cat "$RUNNER_TEMP/rollout.md"
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
       # The site is checked even when another workload failed to roll out, so that failure cannot hide a broken site.
