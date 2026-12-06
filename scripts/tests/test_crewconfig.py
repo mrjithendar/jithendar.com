@@ -346,5 +346,63 @@ class PushPull(unittest.TestCase):
         self.assertIn("incomplete", out)
 
 
+class CallRetries(unittest.TestCase):
+    """The edge (Cloudflare, Istio) fails now and then, sometimes with an empty body and no reason phrase: retried, and
+    when it gives up the log says which status it was."""
+
+    def setUp(self) -> None:
+        sleeps: list[int] = []
+        self.sleeps = sleeps
+        patch = mock.patch.object(cc.time, "sleep", sleeps.append)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    @staticmethod
+    def http_error(code: int, body: bytes = b"", reason: str = "", ray: str | None = None) -> cc.urllib.error.HTTPError:
+        headers = {"cf-ray": ray} if ray else {}
+        return cc.urllib.error.HTTPError("https://x/api", code, reason, headers, io.BytesIO(body))  # type: ignore[arg-type]
+
+    def call(self, urlopen: mock.Mock) -> tuple[object, str]:
+        out = io.StringIO()
+        with mock.patch.object(cc.urllib.request, "urlopen", urlopen), redirect_stdout(out):
+            try:
+                return cc.call("https://x", KEY, "POST", "/api/v1/crewai/config/import", {"a": 1}), out.getvalue()
+            except cc.SiteError as e:
+                return e, out.getvalue()
+
+    def test_a_cloudflare_522_is_retried_until_the_site_answers(self) -> None:
+        ok = mock.MagicMock()
+        ok.__enter__.return_value.read.return_value = b'{"data": {"ok": true}}'
+        res, out = self.call(mock.Mock(side_effect=[self.http_error(522), self.http_error(524, ray="abc-MRS"), ok]))
+        self.assertEqual(res, {"data": {"ok": True}})
+        self.assertEqual(self.sleeps, [2, 5])
+        self.assertIn("retrying POST /api/v1/crewai/config/import in 2 s (1/4): HTTP 522 (no message)", out)
+        self.assertIn("HTTP 524 (cf-ray abc-MRS)", out)
+
+    def test_when_it_gives_up_the_error_names_the_status_not_none(self) -> None:
+        res, out = self.call(mock.Mock(side_effect=[self.http_error(522, ray="r-1") for _ in range(5)]))
+        self.assertIsInstance(res, cc.SiteError)
+        self.assertEqual((res.status, str(res)), (522, "HTTP 522 (cf-ray r-1) (no message)"))  # type: ignore[union-attr]
+        self.assertEqual(self.sleeps, [2, 5, 10, 20])
+        self.assertNotIn("<none>", str(res))
+
+    def test_an_html_error_page_is_quoted_and_a_site_error_is_not_retried(self) -> None:
+        res, _ = self.call(mock.Mock(side_effect=[self.http_error(403, b"<html>Access denied</html>")]))
+        self.assertEqual((res.status, str(res)), (403, "HTTP 403: <html>Access denied</html>"))  # type: ignore[union-attr]
+        res, _ = self.call(mock.Mock(side_effect=[self.http_error(401, b'{"error": {"message": "Missing key"}}')]))
+        self.assertEqual(str(res), "HTTP 401: Missing key")
+        self.assertEqual(self.sleeps, [])
+
+    def test_an_exhausted_edge_failure_cannot_start_rather_than_fail_the_import(self) -> None:
+        site = Site()
+        srv, url = serve(site)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        with mock.patch.object(cc.urllib.request, "urlopen", mock.Mock(side_effect=[self.http_error(522) for _ in range(5)])):
+            code, out = run("push", "--site", url, "--wait", "0", env={"JITHENDAR_CREWAI_KEY": KEY})
+        self.assertEqual(code, 2, out)
+        self.assertIn("HTTP 522", out)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -540,10 +540,27 @@ class SiteError(Exception):
         self.body = body
 
 
+# Answers worth another try: rate limiting, a gateway that could not reach a pod (Istio 502/503/504), and Cloudflare's
+# 520-524 (unknown error, origin down, connect timeout, timeout). Cloudflare answers some of them with an empty reason
+# phrase and no body, so the status code, not the reason, is what a log has to show. An import is safe to repeat: a second
+# one with the same revision finds nothing to change.
+RETRY_STATUS = frozenset({429, 502, 503, 504, 520, 521, 522, 523, 524})
+RETRY_DELAYS = (2, 5, 10, 20)
+
+
+def http_error_message(e: urllib.error.HTTPError, parsed: Any) -> str:
+    """The status code (and Cloudflare's ray id) first, then the site's message, or the start of the body, or the reason phrase."""
+    err = parsed.get("error") if isinstance(parsed, dict) else None
+    detail = err.get("message") if isinstance(err, dict) else (str(err) if err else "")
+    detail = (detail or e.reason or "").strip()
+    ray = e.headers.get("cf-ray") if e.headers else None
+    return f"HTTP {e.code}" + (f" ({'cf-ray ' + ray})" if ray else "") + (f": {detail}" if detail else " (no message)")
+
+
 def call(site: str, key: str, method: str, path: str, body: Any = None, timeout: int = 120) -> Any:
     data = None if body is None else json.dumps(body).encode()
     last: Exception | None = None
-    for attempt in range(4):
+    for attempt in range(len(RETRY_DELAYS) + 1):
         req = urllib.request.Request(f"{site.rstrip('/')}{path}", data=data, method=method, headers={"Authorization": f"Bearer {key}", "Accept": "application/json", "User-Agent": "jithendar.com-crewconfig", **({"Content-Type": "application/json"} if data else {})})
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -554,17 +571,18 @@ def call(site: str, key: str, method: str, path: str, body: Any = None, timeout:
                 parsed = json.loads(raw or b"{}")
             except json.JSONDecodeError:
                 parsed = {"error": {"message": raw[:300].decode(errors="replace")}}
-            if e.code in (429, 502, 503, 504) and attempt < 3:
+            msg = http_error_message(e, parsed)
+            if e.code in RETRY_STATUS and attempt < len(RETRY_DELAYS):
                 last = e
-                time.sleep(2 * (attempt + 1))
+                print(f"retrying {method} {path} in {RETRY_DELAYS[attempt]} s ({attempt + 1}/{len(RETRY_DELAYS)}): {msg}", flush=True)
+                time.sleep(RETRY_DELAYS[attempt])
                 continue
-            err = parsed.get("error") if isinstance(parsed, dict) else None
-            msg = err.get("message") if isinstance(err, dict) else str(err or e.reason)
             raise SiteError(e.code, msg, parsed) from None
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             last = e
-            if attempt < 3:
-                time.sleep(2 * (attempt + 1))
+            if attempt < len(RETRY_DELAYS):
+                print(f"retrying {method} {path} in {RETRY_DELAYS[attempt]} s ({attempt + 1}/{len(RETRY_DELAYS)}): {e}", flush=True)
+                time.sleep(RETRY_DELAYS[attempt])
                 continue
     raise SiteError(0, f"the site did not answer: {last}")
 
@@ -633,7 +651,8 @@ def cmd_push(a: argparse.Namespace) -> int:
     except SiteError as e:
         msg = "the site has no /api/v1/crewai/config yet: deploy a moks-cms with it first" if e.status == 404 else str(e)
         print(f"::error::{msg}")
-        return 2 if e.status in (0, 401, 403, 404) else 1
+        # 2: the site could not be asked (no answer, no key, no such API, or its edge kept failing after the retries).
+        return 2 if e.status in (0, 401, 403, 404) or e.status in RETRY_STATUS else 1
     lines = plan_lines(plan)
     print("\n".join(lines))
     if not plan["ok"]:
