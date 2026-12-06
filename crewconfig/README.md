@@ -11,12 +11,12 @@ repository editor; `manifest.json` is rewritten by both (an import only warns wh
 |---|---|---|---|
 | `categories/categories.yaml` | Categories | 7 | imported |
 | `sources/sources.yaml` | Content sources | 0 | imported |
-| `crews/` | Crews | 11 | imported |
-| `agents/` | Agents | 32 | imported |
-| `tasks/` | Tasks | 33 | imported |
-| `skills/` | Skills | 22 | imported |
-| `flows/` | Flows | 30 | imported |
-| `schedules/schedules.yaml` | Schedules | 19 | imported |
+| `crews/` | Crews | 4 | imported |
+| `agents/` | Agents | 11 | imported |
+| `tasks/` | Tasks | 12 | imported |
+| `skills/` | Skills | 16 | imported |
+| `flows/` | Flows | 19 | imported |
+| `schedules/schedules.yaml` | Schedules | 16 | imported |
 | `tools/tools.yaml` | Tools | 12 | read-only |
 | `prompts/guardrails.yaml` | Prompt guardrails | 3 | read-only |
 
@@ -24,7 +24,7 @@ repository editor; `manifest.json` is rewritten by both (an import only warns wh
 
 - **Agents, tasks and skills** are Markdown: the front matter holds the fields, the body the long text (an agent's
   backstory, a task's instructions with its `{placeholders}`, a skill's instructions).
-- **Crews defined in code** (`editorial`, `news`, `optimization`, `promotion`, `report`) keep their structure in the SEO agent's code: change their
+- **Crews defined in code** (`editorial`, `optimization`, `promotion`, `report`) keep their structure in the SEO agent's code: change their
   agents' role, goal, backstory, model, limits and tools (from the crew's `code.allowed_tools`) and their tasks'
   instructions and editable expected outputs. An import saves the difference from the code as a new crew version. Adding
   or removing one of their agents or tasks is refused: duplicate the crew in the admin to change its structure.

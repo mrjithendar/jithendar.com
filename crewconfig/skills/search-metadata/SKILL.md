@@ -3,7 +3,6 @@ name: search-metadata
 description: Titles, meta descriptions, slugs and headings that match search intent without clickbait.
 agents:
   - editorial.seo_editor
-  - news.seo_editor
 tags: []
 enabled: true
 builtin: true
