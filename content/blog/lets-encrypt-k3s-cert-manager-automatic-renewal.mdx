@@ -1,12 +1,12 @@
 ---
-title: "Let's Encrypt on k3s: How cert-manager Renews My Wildcard Certificate Automatically"
+title: "k3s cert-manager Wildcard Certificate with Cloudflare DNS-01: Let's Encrypt That Renews Itself"
 slug: lets-encrypt-k3s-cert-manager-automatic-renewal
-description: "How my k3s cluster gets a Let's Encrypt wildcard certificate with cert-manager and Cloudflare DNS-01, and how it renews with no manual step."
-seoTitle: "Let's Encrypt on k3s with cert-manager: Auto Renewal"
-seoDescription: "A real k3s setup: cert-manager, a Cloudflare DNS-01 ClusterIssuer, a wildcard certificate on an Istio gateway, and how renewal runs with no manual step."
+description: "A wildcard Let's Encrypt certificate on k3s with cert-manager and Cloudflare DNS-01: how Let's Encrypt works, the exact setup, and how renewal runs by itself."
+seoTitle: "k3s cert-manager Wildcard Cert with Cloudflare DNS-01"
+seoDescription: "Wildcard TLS on k3s: cert-manager, a Cloudflare DNS-01 ClusterIssuer and Let's Encrypt, how ACME issuance works, and how renewal runs by itself."
 author: jithendar-dharmapuri
 category: kubernetes
-tags: [Let's Encrypt, cert-manager, k3s, Kubernetes, TLS, Istio, Cloudflare, Terraform, Helm, DevOps]
+tags: [Let's Encrypt, cert-manager, k3s, Wildcard Certificate, DNS-01, Cloudflare, Kubernetes, TLS, Istio, Helm]
 contentType: tutorial
 status: draft
 featuredImage:
@@ -38,11 +38,42 @@ sources:
     url: https://letsencrypt.org/docs/rate-limits/
     publisher: Let's Encrypt
 ---
-<Todo>Draft written on 2026-11-14 from Git only: moks-tech/kubernetes at 13be756 (deploy/minikube/cert-manager, deploy/minikube/istio, minikube-infrastructure). The cluster was NOT inspected, so nothing here is verified live. Before publishing: (1) run the commands in "Checking that renewal works" on mk4 and add the real notAfter and renewalTime; (2) confirm the edge is the Hetzner load balancer mk4-edge (ingressgateway.yaml says so, but a comment in istio/edge/values.yaml still mentions the old host HAProxy); (3) confirm how k3s's bundled Traefik was turned off, and add it if you want; (4) the cert-manager source links (Helm install, Cloudflare DNS01, Certificate) were written from memory, and the 1.21 notes were read at acme.cert-manager.io: open each once; (5) the repository on GitHub is still named minikube: say so or rename. Evidence table: docs/knowledge-sharing/lets-encrypt/README.md.</Todo>
+<Todo>Refresh drafted 2026-12-11 by Claude: new title and first paragraph around "k3s cert-manager wildcard cloudflare", a new section "How Let's Encrypt and cert-manager renewal work, in short" (readers asked both on Ask the Blog), an update callout for the move to Contabo, and a short FAQ. The slug stays the same so the URL and links don't change. This post is already published, so the content push leaves the live post alone: paste the changes in Admin → Posts. Before publishing the refresh: (a) [YOUR DETAIL: does the Contabo cluster use the same cert-manager version, ClusterIssuers and two Certificates? Fill the update callout]; (b) Ask the Blog said no article answers "how does Let's Encrypt SSL work", yet Part 1 does: check whether Part 1 is in the Ask the Blog index; (c) the original checklist below. Original note: Draft written on 2026-11-14 from Git only: moks-tech/kubernetes at 13be756 (deploy/minikube/cert-manager, deploy/minikube/istio, minikube-infrastructure). The cluster was NOT inspected, so nothing here is verified live. Before publishing: (1) run the commands in "Checking that renewal works" on mk4 and add the real notAfter and renewalTime; (2) confirm the edge is the Hetzner load balancer mk4-edge (ingressgateway.yaml says so, but a comment in istio/edge/values.yaml still mentions the old host HAProxy); (3) confirm how k3s's bundled Traefik was turned off, and add it if you want; (4) the cert-manager source links (Helm install, Cloudflare DNS01, Certificate) were written from memory, and the 1.21 notes were read at acme.cert-manager.io: open each once; (5) the repository on GitHub is still named minikube: say so or rename. Evidence table: docs/knowledge-sharing/lets-encrypt/README.md.</Todo>
 
-On my k3s cluster one wildcard certificate covers `jithendar.com` and every subdomain, and nobody renews it by hand. cert-manager requests it from Let's Encrypt, proves domain control through Cloudflare DNS, stores it in a Kubernetes Secret and replaces it before it expires. This article shows the exact setup and then follows one renewal from start to finish.
+This is how I run a wildcard certificate on k3s with cert-manager and Cloudflare DNS-01. One Let's Encrypt certificate covers `jithendar.com` and every subdomain, and nobody renews it by hand. cert-manager requests it, proves domain control by writing a TXT record through the Cloudflare API, stores it in a Kubernetes Secret and replaces it before it expires. This article shows the exact setup and then follows one renewal from start to finish.
 
-[Part 1](/blog/lets-encrypt-ssl-explained-acme-challenges-renewal) explains Let's Encrypt and the ACME protocol on their own. Here I assume you know what a challenge is.
+If you only want the idea of how Let's Encrypt and renewal work, the next section explains both in a few minutes. [Part 1](/blog/lets-encrypt-ssl-explained-acme-challenges-renewal) goes deeper into ACME, challenge types, rate limits and shorter certificate lifetimes.
+
+:::callout{type="info" title="Update, December 2026"}
+jithendar.com now runs on a k3s cluster at Contabo. TLS still ends on the Istio ingress gateway with a wildcard certificate from cert-manager over Cloudflare DNS-01, but the edge in front of it is now Cloudflare and HAProxy on each worker instead of a Hetzner load balancer ([how the Contabo cluster is built](/blog/contabo-k3s-terraform-ansible-github-actions)). [YOUR DETAIL: say whether the cert-manager version, the two ClusterIssuers and the two Certificates on Contabo are the same as below, and what changed if not.] The rest of this post is the setup on mk4, my Hetzner cluster, as it was on 14 November.
+:::
+
+::toc
+
+## How Let's Encrypt and cert-manager renewal work, in short
+
+### How does Let's Encrypt SSL work?
+
+**Let's Encrypt** is a free certificate authority. It signs a certificate for a domain only after you prove you control that domain, and the whole exchange is automated by a protocol called **ACME**:
+
+1. Your ACME client (here, cert-manager) has an account with Let's Encrypt, which is just a key pair.
+2. The client creates an **order** for the names it wants, for example `jithendar.com` and `*.jithendar.com`.
+3. Let's Encrypt answers with a **challenge** per name. For HTTP-01 you serve a token at `http://<name>/.well-known/acme-challenge/`. For DNS-01 you publish the token in a TXT record at `_acme-challenge.<name>`.
+4. Let's Encrypt checks the token from the internet. When it matches, the name is validated.
+5. The client sends a CSR (certificate signing request) with a public key, and Let's Encrypt returns the signed certificate.
+
+Wildcard names can only be proved with DNS-01, which is why this setup uses the Cloudflare API. Certificates are short-lived on purpose: 90 days today, getting shorter, so renewal has to be automatic. For the longer version, with ACME accounts, every challenge type, rate limits and the move to 45-day certificates, read [Let's Encrypt SSL explained](/blog/lets-encrypt-ssl-explained-acme-challenges-renewal).
+
+### How does cert-manager renew a certificate?
+
+**cert-manager** runs that exchange inside Kubernetes. You declare a `Certificate` (which names, which issuer, which Secret) and a controller keeps the Secret valid:
+
+- After each issuance it reads the certificate's real expiry and sets a renewal time. With no `renewBefore` set, that is two thirds of the way through the lifetime, so day 60 of a 90-day certificate.
+- At that time it creates a new key, a `CertificateRequest`, an ACME `Order` and a `Challenge`, writes the TXT record, waits for Let's Encrypt to validate, and stores the new certificate in the same Secret.
+- Anything that reads the Secret (here, the Istio gateway) picks up the new certificate without a restart.
+- If a renewal fails, the old certificate still has about a month left, and cert-manager retries with a growing delay.
+
+The rest of this article is that loop on a real k3s cluster, with the commands to check each step.
 
 Every implementation detail below is what my infrastructure repository declares in Git and Terraform applies. Recommendations are marked as such.
 
@@ -286,6 +317,18 @@ These are recommendations, not things running on mk4 today.
 - **ARI.** cert-manager 1.21 adds experimental ACME Renewal Information behind the feature gate `ACMEUseARI`. With it, Let's Encrypt can ask for an early renewal during a mass revocation. mk4 runs v1.20.4, so this needs an upgrade first.
 - **One Certificate instead of two.** Two Certificates for the same names double the renewals and share one rate limit. Copying one Secret to the second namespace would halve that.
 - **A renewal test after every upgrade.** `cmctl renew` against the staging issuer takes a few minutes and proves the whole path.
+
+## FAQ
+
+**How does Let's Encrypt SSL work?** Let's Encrypt signs a certificate after your ACME client proves it controls the domain, by serving a token over HTTP (HTTP-01) or publishing it in DNS (DNS-01). Everything is automated, and certificates last 90 days. [Part 1](/blog/lets-encrypt-ssl-explained-acme-challenges-renewal) explains it step by step.
+
+**How does cert-manager renew certificates?** It records a renewal time at two thirds of each certificate's real lifetime. When that time passes it issues a new certificate with a new key into the same Secret. See [How renewal works with no manual step](#how-renewal-works-with-no-manual-step).
+
+**Can I get a wildcard certificate with HTTP-01?** No. Let's Encrypt issues wildcard names only over DNS-01, so cert-manager needs API access to your DNS provider. With Cloudflare that is a token scoped to one zone.
+
+**Does k3s's bundled Traefik matter here?** Only if it still answers ports 80 and 443. With DNS-01, renewal doesn't go through any ingress, so the gateway you choose doesn't affect it.
+
+**How do I test renewal without hitting rate limits?** Point a Certificate at the staging ClusterIssuer and run `cmctl renew`. Staging has far higher limits and its certificates aren't trusted by browsers, which is fine for a test.
 
 ## Summary
 

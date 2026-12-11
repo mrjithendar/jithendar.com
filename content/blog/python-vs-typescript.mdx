@@ -1,8 +1,8 @@
 ---
-title: "Python vs TypeScript: What They Have in Common, How They Differ, and When I Use Each"
+title: "Python and TypeScript Side by Side: Type Systems, Runtime Traps and Real Code From My Projects"
 slug: python-vs-typescript
 description: "Python vs TypeScript examples side by side: shared ideas, type systems, runtime traps and tooling, with real code from jithendar.com, MOKS and RoboShop AI."
-seoTitle: "Python vs TypeScript: Similarities, Differences and Examples"
+seoTitle: "Python and TypeScript Code Side by Side: Types and Traps"
 seoDescription: "Python vs TypeScript examples side by side: shared ideas, type systems, runtime traps and tooling, with real code from jithendar.com, MOKS and RoboShop AI."
 author: jithendar-dharmapuri
 category: ai-engineering
@@ -10,6 +10,7 @@ tags: [Python, TypeScript, JavaScript, Node.js, Type Systems, FastAPI]
 contentType: tutorial
 status: review
 related:
+  - blog/typescript-advantages-over-python-and-go
   - blog/fastapi-and-fastmcp-ai-projects
   - blog/roboshop-ai-architecture
   - blog/moks-rag-and-skills-design
@@ -67,7 +68,7 @@ sources:
 1. **TypeScript types are erased.** A build tool removes them, and the handbook says "Type annotations never change the runtime behavior of your program."
 2. **Python type hints are not enforced.** `add("2", "3")` runs despite `def add(a: int, b: int) -> int`; as the docs say, "The Python runtime does not enforce function and variable type annotations."
 
-In both, a separate tool checks the types. TypeScript projects usually run it in the build; Python projects often treat it as optional. Neither language is better in general. This comparison shows the details that differ, with runnable examples and real code from my projects.
+In both, a separate tool checks the types. TypeScript projects usually run it in the build; Python projects often treat it as optional. Neither language is better in general. This comparison shows the details that differ, with runnable examples and real code from my projects. If your question is which one to pick for a web app or an API, I wrote that up separately: [when TypeScript is the better choice over Python and Go](/blog/typescript-advantages-over-python-and-go).
 
 ## Where each language runs in my projects
 

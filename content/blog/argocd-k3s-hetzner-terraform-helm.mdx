@@ -49,21 +49,23 @@ sources:
   - title: "Cloudflare: Rocket Loader"
     url: https://developers.cloudflare.com/speed/optimization/content/rocket-loader/
     publisher: Cloudflare
-  - title: "moks-tech/kubernetes (Terraform, values and charts for mk4)"
+  - title: "mrjithendar/k8s-deployments, formerly moks-tech/kubernetes (Terraform, values and charts for mk4)"
     url: https://github.com/mrjithendar/k8s-deployments
     publisher: GitHub
 ---
 <Todo>Drafted 2026-11-20 from moks-tech/kubernetes b74771b, mrjithendar/moks-sre cd2f58f, mrjithendar/roboshop-ai d33b00d, the argo-cd 10.10.5 chart rendered with our values, and read-only kubectl and helm on mk4 the same day. Before publishing: (1) decide whether "Loose ends" should stay public or be fixed first (the dead applicationSet key, the leftover argocd-redis Secret, the mk-platform AppProject that is not on the cluster); (2) "What's next" says /argocd is not behind Cloudflare Access yet: keep or drop that; (3) re-read the pod numbers if you publish much later; (4) then set status to published with a publishedAt time.</Todo>
 
-Argo CD runs on mk4, my k3s cluster on Hetzner Cloud, and answers at [jithendar.com/argocd](https://jithendar.com/argocd). It keeps 26 Applications in sync with Git: the MOKS SRE portal and the RoboShop demo shop. This article covers the part those Applications take for granted: **how Argo CD itself got onto the cluster**.
+:::callout{type="info" title="Update, December 2026"}
+jithendar.com now runs on a k3s cluster at Contabo, not on mk4. The install below is mk4's as it was on 20 November, and I've kept it as a record. How I built the new cluster: [Building a Contabo k3s cluster with Terraform, Ansible and GitHub Actions](/blog/contabo-k3s-terraform-ansible-github-actions). How the databases moved: [the PostgreSQL cutover](/blog/k3s-cluster-migration-postgres-cutover).
+
+Two more things changed after I wrote this. On 29 November I took MOKS off mk4, so its nine Applications (`moks-root` and the eight it wrote) were deleted and the 17 RoboShop Applications stayed. On 2 December `/argocd` went behind Cloudflare Access, the first item under [What's next](#whats-next) ([why it couldn't wait](/blog/deceptive-pages-safe-browsing-postmortem-jithendar-com)).
+:::
+
+Argo CD ran on mk4, my k3s cluster on Hetzner Cloud, and answered at [jithendar.com/argocd](https://jithendar.com/argocd). It kept 26 Applications in sync with Git: the MOKS SRE portal and the RoboShop demo shop. This article covers the part those Applications take for granted: **how Argo CD itself got onto the cluster**.
 
 That means the cluster underneath, the Terraform that installs Argo CD, the **argo-cd Helm chart and every value I give it**, its cache on a shared Valkey, and how a request for `/argocd` gets from a browser through Cloudflare, a Hetzner load balancer and Istio to the right pod. It ends with the four caching bugs Cloudflare caused on 19 November and the commits that fixed them. How the applications are then deployed *through* Argo CD (AppProjects, the app of apps, the sync policy, the `:latest` trap) is the companion article, [Argo CD App of Apps on k3s](/blog/argocd-gitops-deploy-k3s-app-of-apps).
 
 Everything below is taken from Git and from the running cluster. Each code block names its file, and the [references](#git-references) at the end link every commit.
-
-:::callout{type="info" title="Update, 3 December 2026"}
-Three things changed after I wrote this. On 29 November I took MOKS off mk4, so its nine Applications (`moks-root` and the eight it wrote) are gone; the 17 RoboShop Applications are still there. On 2 December `/argocd` went behind Cloudflare Access, the first item under [What's next](#whats-next) ([why it couldn't wait](/blog/deceptive-pages-safe-browsing-postmortem-jithendar-com)). And I'm moving everything off mk4 to a new k3s cluster at Contabo. The install below is mk4's as it was on 20 November.
-:::
 
 :::callout{type="info" title="At a glance (20 November 2026)"}
 **Cluster:** mk4, k3s v1.37.2+k3s1, one cax11 control plane and three cax21 workers (arm64) in Falkenstein. **Installed by:** Terraform, `helm_release.argocd` in `minikube-infrastructure/argocd.tf`. **Chart:** `argo-cd` 10.10.5 from argoproj/argo-helm, which ships **Argo CD v3.5.5**. **Values:** `deploy/minikube/argocd/values.yaml` plus one block from Terraform. **Cache:** the shared Valkey, ACL user `argocd`, database 7. **Helm revision:** 6.
@@ -674,7 +676,7 @@ None of them affects what's running, which is exactly why they went unnoticed.
 
 Everything above was read on 20 November 2026 from these commits. All three repositories are public.
 
-**moks-tech/kubernetes** at [`b74771b`](https://github.com/mrjithendar/k8s-deployments/tree/b74771b2b618e4e8c6b5bacc1b57ad5ffcbe1347):
+**mrjithendar/k8s-deployments** (formerly moks-tech/kubernetes) at [`b74771b`](https://github.com/mrjithendar/k8s-deployments/tree/b74771b2b618e4e8c6b5bacc1b57ad5ffcbe1347):
 
 - [`hetzner-k3s.yaml`](https://github.com/mrjithendar/k8s-deployments/blob/b74771b2b618e4e8c6b5bacc1b57ad5ffcbe1347/hetzner-k3s.yaml): the cluster
 - [`minikube-infrastructure/argocd.tf`](https://github.com/mrjithendar/k8s-deployments/blob/b74771b2b618e4e8c6b5bacc1b57ad5ffcbe1347/minikube-infrastructure/argocd.tf): namespace, Secret, `helm_release`
@@ -694,6 +696,6 @@ Commits that changed Argo CD:
 | [`6f93d92`](https://github.com/mrjithendar/k8s-deployments/commit/6f93d923906bbf0f1f54951a555249d1857fe3fc) | 19 Nov 2026 | Every Argo CD page is served rewritten and uncacheable |
 | [`1f76443`](https://github.com/mrjithendar/k8s-deployments/commit/1f76443cd42353189ac9f1a167ceeba4175f4370) | 19 Nov 2026 | Cloudflare passes Argo CD's pages through unmodified |
 
-**mrjithendar/moks-sre** at [`cd2f58f`](https://github.com/mrjithendar/moks-sre-agent/tree/cd2f58fd004ca0b37016a136b320db4ef14971b2/deploy/argocd): `deploy/argocd/hetzner/root.yaml`, `apps/`, `project-root.yaml`.
+**mrjithendar/moks-sre-agent** (formerly moks-sre) at [`cd2f58f`](https://github.com/mrjithendar/moks-sre-agent/tree/cd2f58fd004ca0b37016a136b320db4ef14971b2/deploy/argocd): `deploy/argocd/hetzner/root.yaml`, `apps/`, `project-root.yaml`.
 
-**mrjithendar/roboshop-ai** at [`d33b00d`](https://github.com/mrjithendar/roboshop-ai-app/tree/d33b00d703a46864fa2e90c474cfdd26baba4f27/argocd-k3s): `argocd-k3s/`, the RoboShop Applications and project.
+**mrjithendar/roboshop-ai-app** (formerly roboshop-ai) at [`d33b00d`](https://github.com/mrjithendar/roboshop-ai-app/tree/d33b00d703a46864fa2e90c474cfdd26baba4f27/argocd-k3s): `argocd-k3s/`, the RoboShop Applications and project.

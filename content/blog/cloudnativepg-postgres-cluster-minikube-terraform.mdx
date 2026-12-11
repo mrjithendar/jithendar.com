@@ -53,15 +53,15 @@ sources:
 ---
 <Todo>Updated on 2026-11-14 for k3s on Hetzner Cloud from the kubernetes repository and read-only kubectl: two instances instead of three, pgAdmin instead of Adminer, live output from k3s. Check: (1) why the database stays on local-path although k3s's default class is hcloud-volumes (the repositories do not say; add your reason in "Why local-path"); (2) which applications use the cluster today (the site and the SEO agent read postgres-db-credentials, Harbor's README says its database is here; MOKS and RoboShop shipping are not confirmed); (3) the comments in the kubernetes repository still describe minikube ("minikube nodes have no zone label", "mk4's 8 nodes").</Todo>
 
-Until November 2026, every application on `mk4` (the cluster that runs this website, the MOKS SRE portal, Harbor and RoboShop AI) brought its own PostgreSQL: one single-replica pod each, four in total, four sets of credentials, four volumes and no failover. This article explains how I replaced that with **one shared, highly available PostgreSQL 18 cluster**, managed by the CloudNativePG operator and installed as Helm releases from Terraform. It covers why I made each choice, the exact files, how it was deployed, and a troubleshooting FAQ built from the errors I actually hit.
+:::callout{type="info" title="Update, December 2026"}
+jithendar.com now runs on a k3s cluster at Contabo, which runs CloudNativePG too. The databases went over with `pg_dump` and `pg_restore`: [how I moved them](/blog/k3s-cluster-migration-postgres-cutover). How I built the new cluster: [Building a Contabo k3s cluster with Terraform, Ansible and GitHub Actions](/blog/contabo-k3s-terraform-ansible-github-actions). Everything below is the cluster on `mk4`, the Hetzner cluster, as it was on 14 November, kept as a record.
+:::
+
+Until November 2026, every application on `mk4` (the cluster that ran this website, the MOKS SRE portal, Harbor and RoboShop AI at the time) brought its own PostgreSQL: one single-replica pod each, four in total, four sets of credentials, four volumes and no failover. This article explains how I replaced that with **one shared, highly available PostgreSQL 18 cluster**, managed by the CloudNativePG operator and installed as Helm releases from Terraform. It covers why I made each choice, the exact files, how it was deployed, and a troubleshooting FAQ built from the errors I actually hit.
 
 It is written for DevOps and SRE engineers who know Kubernetes basics (Pods, Services, PersistentVolumeClaims) and have used Terraform, but have not yet run a PostgreSQL operator.
 
-I built it on 9 November 2026, when `mk4` was still an 8-node Minikube cluster on one server. A day later mk4 moved to **k3s on Hetzner Cloud** (one control-plane node and three `cax21` Arm workers in Falkenstein), and Terraform installed the same releases there. Everything below describes the k3s cluster, read from the repositories and from `kubectl` on 14 November 2026; the Minikube story is kept where it explains a decision. Versions are what `mk4` runs, not recommendations: CloudNativePG 1.30.1 (chart `cloudnative-pg` 0.29.1), chart `cluster` 0.9.0, PostgreSQL 18, local-path-provisioner v0.0.37, k3s v1.37.2+k3s1, Istio 1.30.7.
-
-:::callout{type="info" title="Update, 3 December 2026"}
-The site has since moved to a k3s cluster at Contabo, which runs CloudNativePG too. The databases went over with `pg_dump` and `pg_restore`: [how I moved them](/blog/k3s-cluster-migration-postgres-cutover). Everything below is the cluster on mk4 as it was on 14 November.
-:::
+I built it on 9 November 2026, when `mk4` was still an 8-node Minikube cluster on one server. A day later mk4 moved to **k3s on Hetzner Cloud** (one control-plane node and three `cax21` Arm workers in Falkenstein), and Terraform installed the same releases there. Everything below describes that k3s cluster, read from the repositories and from `kubectl` on 14 November 2026; the Minikube story is kept where it explains a decision. Versions are what `mk4` ran, not recommendations: CloudNativePG 1.30.1 (chart `cloudnative-pg` 0.29.1), chart `cluster` 0.9.0, PostgreSQL 18, local-path-provisioner v0.0.37, k3s v1.37.2+k3s1, Istio 1.30.7.
 
 ## 1. Why one shared cluster
 
@@ -168,7 +168,7 @@ PgBouncer has three pool modes. **Transaction** mode gives the biggest connectio
 
 ### Why no Istio sidecars in `postgres-db`
 
-Every application namespace on `mk4` is in the Istio mesh. The database namespace is deliberately not. CloudNativePG brings its own TLS between instances and its own short-lived `initdb` and `join` jobs, and a proxy in front of replication adds nothing but another thing to debug. Meshed clients still connect without any extra configuration, because Istio's automatic mTLS notices the destination has no sidecar and sends plain TCP.
+Every application namespace on `mk4` was in the Istio mesh. The database namespace deliberately was not. CloudNativePG brings its own TLS between instances and its own short-lived `initdb` and `join` jobs, and a proxy in front of replication adds nothing but another thing to debug. Meshed clients still connect without any extra configuration, because Istio's automatic mTLS notices the destination has no sidecar and sends plain TCP.
 
 ## 4. Implementation
 
@@ -482,7 +482,7 @@ The HTTP policy for `/postgres` carries an extra condition, `connection.sni notV
 
 ### 4.7 Monitoring
 
-Every instance runs a metrics exporter on port 9187. `mk4`'s Prometheus is a plain Deployment without the Prometheus Operator, so instead of a `PodMonitor` the access chart adds a headless Service, and Prometheus finds the pods through DNS:
+Every instance runs a metrics exporter on port 9187. `mk4`'s Prometheus was a plain Deployment without the Prometheus Operator, so instead of a `PodMonitor` the access chart adds a headless Service, and Prometheus finds the pods through DNS:
 
 ```yaml
 - job_name: postgres
@@ -611,7 +611,7 @@ postgres-cluster-pooler-rw.postgres-db.svc.cluster.local
 
 Each move follows the same steps, one application at a time:
 
-**Step 1: Backups first.** Base backups and the WAL archive to a private Cloudflare R2 bucket, through the Barman Cloud plugin, are in the configuration but switched off on mk4: Terraform turns them on only when `postgres_backups` is set and the credentials Secret exists. Replicas protect against a lost node, not against a bad migration or a dropped table. With every application in one place, an object-store backup (base backups plus WAL archive) is the first thing to add.
+**Step 1: Backups first.** Base backups and the WAL archive to a private Cloudflare R2 bucket, through the Barman Cloud plugin, are in the configuration but were switched off on mk4: Terraform turns them on only when `postgres_backups` is set and the credentials Secret exists. Replicas protect against a lost node, not against a bad migration or a dropped table. With every application in one place, an object-store backup (base backups plus WAL archive) is the first thing to add.
 
 **Step 2: Allow the traffic.** If the application's namespace restricts egress with a NetworkPolicy (MOKS and jithendar.com do), add a rule for namespace `postgres-db` on port 5432.
 
@@ -724,7 +724,7 @@ terraform -chdir=minikube-infrastructure apply -var-file=vars/mk4.tfvars -replac
 
 Terraform updates both Secrets. The `cnpg.io/reload` label makes the operator set the new password in PostgreSQL. Then restart the application so it reads the new Secret.
 
-An upgrade note: in CloudNativePG 1.30 (what `mk4` runs), `passwordSecret` plus the `cnpg.io/reload` label is the documented way to supply a role's password. The project's development documentation already describes `passwordSecret` as deprecated in favour of a new `password` stanza. Read the release notes before upgrading the operator past 1.30, and expect to change the role definitions in `postgres.tf`.
+An upgrade note: in CloudNativePG 1.30 (what `mk4` ran), `passwordSecret` plus the `cnpg.io/reload` label is the documented way to supply a role's password. The project's development documentation already describes `passwordSecret` as deprecated in favour of a new `password` stanza. Read the release notes before upgrading the operator past 1.30, and expect to change the role definitions in `postgres.tf`.
 
 ### I removed an application from `postgres_databases`. Where is its data?
 
