@@ -1,0 +1,267 @@
+---
+title: "k3s Disk Full? A Daily Cleanup Job from GitHub Actions: Unused Images, Finished Pods and journald"
+slug: k3s-disk-full-cleanup-github-actions
+description: "The daily GitHub Actions job that keeps my k3s nodes from filling up: finished pods, crictl image prune, journald and apt cache, with a dry run."
+seoTitle: "k3s Disk Full: Daily Cleanup with crictl and GitHub Actions"
+seoDescription: "Stop k3s nodes filling up: a daily GitHub Actions job deletes finished pods, prunes unused images with k3s crictl, trims journald and reports the result."
+author: jithendar-dharmapuri
+category: kubernetes
+tags: [k3s, Kubernetes, Disk Space, crictl, containerd, GitHub Actions, Bash, Kubelet, SRE, Contabo]
+contentType: tutorial
+status: draft
+related:
+  - blog/contabo-k3s-terraform-ansible-github-actions
+  - blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac
+  - blog/kubernetes-node-out-of-memory-postmortem-mk4
+  - blog/github-actions-runners-k3s-arc-terraform
+sources:
+  - title: "k8s-deployments: disk-cleanup.sh"
+    url: https://github.com/mrjithendar/k8s-deployments/blob/master/disk-cleanup.sh
+    publisher: GitHub (mrjithendar)
+  - title: "k8s-deployments: .github/workflows/disk-cleanup.yml"
+    url: https://github.com/mrjithendar/k8s-deployments/blob/master/.github/workflows/disk-cleanup.yml
+    publisher: GitHub (mrjithendar)
+  - title: "k8s-deployments: scripts/lib/node-disk-cleanup.sh"
+    url: https://github.com/mrjithendar/k8s-deployments/blob/master/scripts/lib/node-disk-cleanup.sh
+    publisher: GitHub (mrjithendar)
+  - title: "Garbage Collection (container image lifecycle)"
+    url: https://kubernetes.io/docs/concepts/architecture/garbage-collection/
+    publisher: Kubernetes
+  - title: "Kubelet Configuration (v1beta1)"
+    url: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+    publisher: Kubernetes
+  - title: "k3s configuration (config file, kubelet.conf.d drop-ins)"
+    url: https://docs.k3s.io/installation/configuration
+    publisher: k3s
+  - title: "crictl user guide"
+    url: https://github.com/kubernetes-sigs/cri-tools/blob/master/docs/crictl.md
+    publisher: Kubernetes SIGs
+---
+
+<Todo>Drafted 2026-12-11 by Claude from the mrjithendar/k8s-deployments code and official docs; nothing was run.
+
+Target keyword: k3s disk full cleanup. Secondary: k3s crictl rmi prune; kubelet image garbage collection threshold; delete completed pods kubernetes; github actions scheduled cleanup kubernetes.
+
+Before publishing:
+1. [YOUR DETAIL: what made you write the script in November 2026 (a node near full, DiskPressure, a failed pull?), one or two sentences. Don't invent it.]
+2. Paste the Summary table from one real run's job summary (Actions, Disk cleanup, a scheduled run), node names only. I can't query run history, so no run counts are stated: add one only if you want to and can see it.
+3. Paste the output of `./disk-cleanup.sh` (dry run) against contabo-k3s, trimmed to one node, with addresses removed.
+4. Check the kubelet defaults stated in "What the kubelet already does": imageGCHighThresholdPercent 85, imageGCLowThresholdPercent 80, imageMaximumGCAge off by default. I couldn't load those rows of the kubelet config reference; confirm them for Kubernetes 1.37 (k3s v1.37.2+k3s1), and confirm the feature state of imageMaximumGCAge.
+5. Confirm `k3s crictl rmi --help` on a node lists `--prune` and paste the line; the crictl user guide doesn't document it.
+6. Decide whether to add the kubelet drop-in from "What I'd add" to the cluster before publishing. If you do, rewrite that section as done, with the real file.
+7. Add a diagram: GitHub Actions (schedule 00:30 UTC) to SSH tunnel to the API, kubectl deletes finished pods, then SSH to each node: crictl prune, journald, apt, local-path report, then the summary table.</Todo>
+
+On a small k3s cluster, disk fills up quietly. Every deploy pulls a new image and the old one stays. Jobs and CI runner pods finish and leave exited containers behind, which keep their images pinned. journald grows. apt keeps every package it ever downloaded. One day a node hits disk pressure, the kubelet starts evicting pods, and the cause has been building for weeks.
+
+This post covers the cleanup I run on the four-node k3s cluster that hosts this site: a Bash script, `disk-cleanup.sh`, that's a dry run unless told otherwise, and a GitHub Actions workflow that runs it with `--apply` every morning. It deletes finished pods, prunes images no container uses with `k3s crictl`, trims journald, cleans apt's cache, and prints each node's disk before and after.
+
+It's for anyone running k3s or kubeadm on VPSs without a managed node pool to recycle nodes for them. I'll also cover what the kubelet's own image garbage collection already does, and why I still want this job on top.
+
+::toc
+
+## What the kubelet already does, and why it's not enough
+
+The kubelet has image garbage collection built in. When disk usage passes `imageGCHighThresholdPercent` it deletes the least recently used images until usage drops to `imageGCLowThresholdPercent`. The defaults are 85 and 80 percent. Newer kubelets also have `imageMaximumGCAge`, which removes images unused for longer than a set time, whatever the disk usage; it's off unless you set it.
+
+That leaves gaps on a small node:
+
+- **It waits until the disk is 85 percent full.** On a node with a small root disk, the remaining 15 percent can go fast during a busy deploy day.
+- **It only touches images.** journald and apt's cache aren't the kubelet's business.
+- **Images used by exited containers aren't unused.** A `Completed` Job pod or a `Failed` pod keeps its container, and that container keeps its image.
+
+So my script does two things the kubelet doesn't: it removes the finished pods first, which frees their images, and it cleans the non-Kubernetes parts of the disk. I haven't changed the kubelet's thresholds on this cluster; the repo has no kubelet configuration for it. I'll come back to that in "What I'd add".
+
+## The pieces
+
+| Piece | File | Role |
+|---|---|---|
+| Cleanup script | `disk-cleanup.sh` | Runs from any machine with `kubectl`, `jq` and `ssh`. Dry run by default |
+| Node script | `scripts/lib/node-disk-cleanup.sh` | Sent to each node over SSH; measures, then cleans in `apply` mode |
+| Preview filter | `scripts/lib/unused-images.jq` | Works out which images `crictl rmi --prune` would remove, for the dry run |
+| Workflow | `.github/workflows/disk-cleanup.yml` | Runs the script with `--apply --yes` every day, or by hand |
+| Tests | `tests/test_disk_cleanup.py`, `tests/test_disk_cleanup_workflow.py` | Fake `kubectl` and `ssh`; check what's removed and how the workflow is wired |
+
+## Step 1: delete finished pods first
+
+Order matters. An exited container pins its image, so pods go before images:
+
+```bash
+# disk-cleanup.sh, clean_pods (trimmed)
+for phase in Failed Succeeded; do
+  list="$(k get pods -A --field-selector="status.phase==$phase" \
+    -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}')"
+  ...
+  if $APPLY; then k delete pods -A --field-selector="status.phase==$phase" --wait=false; fi
+done
+```
+
+Evicted pods have phase `Failed`, so they go too. In a dry run the script only lists them.
+
+## Step 2: on each node, prune images no container uses
+
+For each node, the script reads the node's address from `kubectl get nodes` (the ExternalIP, or the InternalIP if there isn't one) and pipes `node-disk-cleanup.sh` to it over SSH. On the node, the cleaning part is short:
+
+```bash
+# scripts/lib/node-disk-cleanup.sh (apply mode)
+# crictl's default 2s deadline is too short for many removals at once (DeadlineExceeded while containerd carries
+# on), so allow 10 minutes, and go round once more for anything that still failed.
+prune() { k3s crictl --timeout 10m rmi --prune 2>&1; }
+out=$(prune)
+removed=$(grep -c '^Deleted' <<<"$out")
+if grep -v '^Deleted' <<<"$out" | grep -q .; then
+  out=$(prune)
+  removed=$((removed + $(grep -c '^Deleted' <<<"$out")))
+fi
+journalctl --vacuum-size=200M >/dev/null 2>&1 || echo 'error journalctl --vacuum-size=200M failed'
+apt-get clean || echo 'error apt-get clean failed'
+```
+
+`k3s crictl` is the `crictl` bundled with k3s, already pointed at k3s's containerd socket. `rmi --prune` removes every image that no container (running or exited) uses.
+
+The comment about the timeout is the most useful line in the file. crictl's connection timeout defaults to 2 seconds (the crictl guide documents `--timeout` with a default of `2s`). With dozens of images to remove, a prune can hit `DeadlineExceeded` while containerd keeps working in the background, so the command reports errors for removals that actually happen. A 10-minute timeout and a second pass make the count reliable. There's a test for exactly this case.
+
+journald is capped at 200 MB and apt's download cache is cleared. Both are safe on a node that only runs k3s.
+
+:::callout{type="info" title="What it deliberately leaves alone"}
+local-path-provisioner keeps each volume as a folder under `/var/local-path-provisioner/`. A folder whose PersistentVolume is gone is wasted space, but deleting the wrong one is data loss. So the node script compares folder names with the cluster's PersistentVolumes and only **lists** the orphans with their sizes. Deleting them stays a human decision.
+:::
+
+## Step 3: a dry run that tells you what you'd get
+
+Without `--apply`, nothing changes. The script still measures everything and estimates what `--apply` would free. For images, it reproduces `crictl rmi --prune`'s choice with a jq filter over `crictl images -o json` and `crictl ps -a -o json`:
+
+```jq
+# scripts/lib/unused-images.jq (trimmed)
+([$c[0].containers[]? | .imageRef, .image.image | strings] | map({(.): true}) | add // {}) as $used
+| [$i[0].images[]?
+   | select((.pinned // false) | not)
+   | select(any(([.id] + (.repoTags // []) + (.repoDigests // []))[]; $used[.] == true) | not)
+   | {name: ((.repoTags // [])[0] // (.repoDigests // [])[0] // .id), size: ((.size // "0") | tonumber)}]
+| sort_by(-.size)
+```
+
+Pinned images are skipped: containerd pins the pod sandbox (pause) image. The output is honest about its limits: image sizes from crictl are compressed, so the summary says "images count compressed (they free more unpacked)".
+
+Running it by hand needs a confirmation:
+
+```bash
+./disk-cleanup.sh                        # preview everything
+./disk-cleanup.sh --apply                # asks you to type the context name
+./disk-cleanup.sh --apply --only nodes   # skip the pods step
+```
+
+Without a terminal, `--apply` refuses to run unless you add `--yes`. Every run ends with a table of each node's used disk before and after, plus a total.
+
+[YOUR DETAIL: paste a dry-run output for one node, addresses removed]
+
+## Step 4: schedule it in GitHub Actions
+
+The workflow runs at 00:30 UTC every day, which is 06:00 in India, and can be started by hand with two inputs:
+
+```yaml
+on:
+  schedule:
+    - cron: '30 0 * * *'   # 06:00 IST
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only list what would go (no --apply)
+        type: boolean
+        default: false
+      only:
+        description: Steps (--only), comma-separated from pods, nodes
+        type: string
+        default: pods,nodes
+
+# Never two at once, and never cancel one: a cancelled run could leave a node half cleaned.
+concurrency:
+  group: disk-cleanup
+  cancel-in-progress: false
+```
+
+The job only runs from `master`, in the GitHub environment `contabo-k3s`, with a 90-minute timeout.
+
+Getting to the cluster is the fiddly part. The Kubernetes API only answers my admin addresses, not GitHub's runners, so the job reads the control-plane node's address from the cluster's Terraform state (read-only, through OIDC), opens an SSH tunnel to port 6443 and downloads a kubeconfig through it. The same SSH key then reaches each node for the cleanup. I described the tunnel pattern in [How GitHub Actions Deploys to My k3s Cluster Through an SSH Tunnel](/blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac), and the cluster build in [Building a Contabo k3s Cluster](/blog/contabo-k3s-terraform-ansible-github-actions).
+
+Two details because the repository is public, and so are its Actions logs:
+
+```bash
+# Mask every node address before the script prints them.
+KUBECONFIG="$RUNNER_TEMP/kubeconfig" kubectl --request-timeout=20s get nodes -o json \
+  | jq -r '.items[].status.addresses[] | select(.type | endswith("IP")) | .address' \
+  | while IFS= read -r ip; do echo "::add-mask::$ip"; done
+```
+
+and a final step with `if: always()` that kills the tunnel and deletes the kubeconfig and the key, whatever happened. The summary step copies only the before-and-after table into the job summary.
+
+:::callout{type="warning" title="Schedules switch themselves off"}
+The workflow's own comment notes it: in a public repository, GitHub disables scheduled workflows after 60 days without a commit. On a quiet repo, your daily cleanup can stop without any error. Check the Actions tab now and then, or re-enable it when GitHub tells you.
+:::
+
+## Verify it worked
+
+Open the latest run's job summary. It shows a table like this, one row per node:
+
+```text
+== Summary: used disk before and after
+                                      before              after               freed
+  [YOUR DETAIL: paste the rows from a real run]
+  total freed
+```
+
+On a node, you can check the same things by hand:
+
+```bash
+df -h /
+k3s crictl images | wc -l
+journalctl --disk-usage
+du -sh /var/cache/apt/archives
+```
+
+And from your machine, that no finished pods are piling up:
+
+```bash
+kubectl get pods -A --field-selector=status.phase!=Running,status.phase!=Pending
+```
+
+## Common problems
+
+- **The prune reports errors but images disappear anyway.** That's the 2-second crictl timeout. Use `--timeout` and run the prune twice, as the node script does.
+- **An image you expected to go stays.** Some container still uses it, possibly an exited one. Delete finished pods first, then prune.
+- **SSH fails on one node.** The script records the failure, carries on with the other nodes and exits non-zero at the end, so the run shows red.
+- **The scheduled run never happened.** Scheduled runs can start late, and in a public repo they stop after 60 days without a commit.
+- **The disk is still full after a clean run.** Look at the orphaned local-path folders the script lists, and at container logs under `/var/log/pods`.
+
+## What I'd add next
+
+**Tighter kubelet image GC.** The daily job runs once a day; the kubelet runs all the time. k3s supports kubelet configuration drop-ins in `/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/` (from v1.32), which its docs recommend over `--kubelet-arg` flags. A drop-in along these lines would start collecting earlier and drop images unused for a week:
+
+```yaml
+# /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/50-image-gc.conf  (a recommendation, not on my cluster yet)
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+imageGCHighThresholdPercent: 75
+imageGCLowThresholdPercent: 65
+imageMaximumGCAge: 168h
+```
+
+I'd roll that out through the Ansible that builds the nodes, so every node gets it, and keep the daily job for the parts the kubelet doesn't touch.
+
+**A narrower identity.** The workflow uses the cluster's admin kubeconfig and root SSH. The pods step only needs `list` and `delete` on pods; that could be a ServiceAccount of its own, like my other deploy jobs use.
+
+**An alert before the job is needed.** A Prometheus rule on node filesystem usage would tell me when a node is filling faster than one cleanup a day can handle.
+
+## Summary
+
+- The kubelet's image GC starts late (85 percent by default) and only handles images.
+- Delete finished pods first: their exited containers pin images.
+- `k3s crictl rmi --prune` removes images no container uses; give it a long `--timeout` and run it twice.
+- Trim journald and apt's cache; list orphaned local-path folders, don't delete them.
+- Default to a dry run, require confirmation for `--apply`, and print disk before and after.
+- In GitHub Actions: one run at a time, never cancelled, addresses masked, credentials removed in an `always()` step, and watch out for schedules being switched off.
+
+## FAQ
+
+**Is it safe to prune images that a Deployment will need again?** Yes, the node pulls it again on the next start, which costs time and bandwidth. Images used by running containers are never removed.
+
+**Why not a CronJob inside the cluster?** It would need a privileged pod with the host's containerd socket and host paths on every node. Running from outside over SSH keeps that power out of the cluster.

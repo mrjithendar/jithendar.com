@@ -1,0 +1,269 @@
+---
+title: "Next.js CMS backup and restore from a single zip: a daily 02:00 backup that can rebuild the site"
+slug: nextjs-cms-backup-restore-single-zip-daily
+description: "How my Next.js CMS backs up every table and file into one signed, verified zip at 02:00 every day, and how a restore puts the site back."
+seoTitle: "Next.js CMS Backup and Restore From a Single Zip"
+seoDescription: "One zip per backup: every PostgreSQL table from one snapshot, every R2 file, a signed manifest, read back before it counts, and a restore in one transaction."
+author: jithendar-dharmapuri
+category: devops-sre
+tags: [Backup, Disaster Recovery, Next.js, PostgreSQL, Cloudflare R2, CrewAI, moks-cms, SRE]
+contentType: tutorial
+status: draft
+related:
+  - blog/deploy-moks-cms-kubernetes-k3s
+  - blog/k3s-cluster-migration-postgres-cutover
+  - blog/crewai-flows-crews-jithendar-com-seo-agent
+  - blog/cloudnativepg-postgres-cluster-minikube-terraform
+sources:
+  - title: "moks-cms docs/BACKUPS.md"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/docs/BACKUPS.md
+    publisher: GitHub
+  - title: "moks-cms src/lib/backup/create.ts"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/src/lib/backup/create.ts
+    publisher: GitHub
+  - title: "moks-cms seo-agent/app/flows/backup.py"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/seo-agent/app/flows/backup.py
+    publisher: GitHub
+  - title: "PostgreSQL documentation: Transaction Isolation"
+    url: https://www.postgresql.org/docs/current/transaction-iso.html
+    publisher: PostgreSQL Global Development Group
+  - title: "Cloudflare R2: Multipart upload"
+    url: https://developers.cloudflare.com/r2/objects/multipart-objects/
+    publisher: Cloudflare
+  - title: "zip.js: ZipWriterConstructorOptions"
+    url: https://jsr.io/@zip-js/zip-js/doc/~/ZipWriterConstructorOptions
+    publisher: JSR
+---
+
+<Todo>Drafted 2026-12-11 by Claude from the mrjithendar/moks-cms code (src/lib/backup/, seo-agent/app/flows/backup.py, docs/BACKUPS.md, DECISIONS.md D-108 and D-115) and official docs; nothing was run.
+
+Target keyword: nextjs cms backup restore. Secondary: postgresql consistent snapshot backup json; backup website to cloudflare r2; restore website from zip; daily backup cron crewai flow.
+
+Before publishing:
+1. [YOUR DETAIL] blanks: the size of a real full backup and how long it takes; whether backups go to the media bucket or a separate bucket; how many you keep; whether you have done a full restore (and on what: a fresh deployment, a test namespace?) and how long it took.
+2. Paste real output: the email report of one scheduled backup (names and sizes only), and `sha256sum -c checksums/SHA256SUMS` on a downloaded archive.
+3. Re-check versions on the day you publish: @zip.js/zip.js 2.25.1 (package.json) and whether `checkSignature` is still only deprecated; PostgreSQL docs link (current is 19; the site runs 18 on CloudNativePG).
+4. Keep links to the Velero and R2 series out until those posts are published; add one from "Where this fits" when they are.
+5. Add a diagram: schedule → backup_flow → web app job → snapshot + bucket files → multipart upload to R2 → read back and verify → sidecar and retention.
+</Todo>
+
+My CMS used to have a backup button that wrote 12 tables into a zip. It looked fine until I read what it left out. Every table added after that list was written (sign-in methods, Python practice, invoices, everything SEO, news and CrewAI, every setting except Appearance) was missing, and none of the uploaded files were in it at all. The decision log for the fix says it plainly: "it could not recover the site."
+
+The replacement makes one zip per backup with every table, every file in the storage bucket, the configuration, checksums and a signed manifest. On jithendar.com it runs every day at 02:00 Asia/Kolkata, and a restore from that one zip puts the site back. This post walks through how moks-cms does it: the database snapshot, streaming to Cloudflare R2 without touching the pod's disk, verifying before a backup counts, and a restore that runs in one transaction.
+
+It's for anyone running a Next.js app (or any web app) with PostgreSQL and object storage who wants an application-level backup they can actually restore. It's a focused piece: the code paths and the choices behind them.
+
+::toc
+
+## Why an application backup, next to cluster backups
+
+My cluster is already backed up to Cloudflare R2 with Velero. That answers "put the cluster back". They don't answer "move this site to a fresh deployment", "give me a copy I can open on my laptop", or "restore last Tuesday's posts without touching anything else in the namespace".
+
+An application backup knows things a volume snapshot doesn't: which tables hold credentials and must never leave the database, which rows to merge rather than replace, which files in the bucket belong to the site. It also travels: one file, readable with `unzip` and `sha256sum`.
+
+This is what the repository does. Whether you need it next to a cluster backup depends on what you'd restore, and how often.
+
+## The pieces
+
+| Piece | Where | Job |
+|---|---|---|
+| Schedule `website-full-backup` | site repository, `crewconfig/schedules/schedules.yaml` | cron `0 2 * * *`, time zone Asia/Kolkata |
+| `backup_flow` | `seo-agent/app/flows/backup.py` | starts the backup, follows it, emails the report. No crew, no model call |
+| Backup service | `src/lib/backup/` (create, verify, restore, catalog, format, store, archive, service) | builds, checks and restores the archive |
+| Job queue | Postgres `job` table, kind `backup` | one backup operation at a time across all replicas |
+| Storage | Cloudflare R2 (or any S3-compatible bucket) | archives under `jithendar/backups/`, each with a `<name>.json` sidecar |
+
+The split matters. The flow orchestrates and reports; the web app does the work. `backup.py`'s docstring: "The flow never builds an archive and no model is called". So a site running moks-cms without the AI agent still gets backups from a built-in schedule, and the built-in schedule stands down while an enabled CrewAI schedule runs `backup_flow`. There's only ever one scheduler.
+
+The schedule on jithendar.com, from the site repository:
+
+```yaml
+  - name: website-full-backup
+    flow: backup_flow
+    description: Creates a complete recoverable backup of jithendar.com
+    cron: 0 2 * * *
+    timezone: Asia/Kolkata
+    inputs:
+      type: full
+      notify: always
+    enabled: true
+```
+
+The cron runs in the schedule's own time zone, never the node's. One gotcha: archive names use UTC. 02:00 in Asia/Kolkata is 20:30 UTC the previous day, so the backup made in the early hours of a day is named with the previous date and `203000`.
+
+## What's in the zip
+
+```text
+jithendar-com-backup-2026-11-28-203000-full/
+├── README.txt                      what this is and how to restore it (never encrypted)
+├── manifest.json                   what the archive holds, the checksum of SHA256SUMS, the site's signature
+├── database/
+│   ├── schema.json                 tables, columns, keys, foreign keys, policies and row counts at backup time
+│   └── tables/<table>.jsonl        every row of the table, one JSON object per line (PostgreSQL to_jsonb)
+├── uploads/
+│   └── jithendar/www/media/…       every file of the bucket under jithendar/, at its bucket key
+├── uploads-index.jsonl             per file: key, size, SHA-256, content type, cache control
+├── application/                    settings (secrets redacted), metadata, site.json and config/
+├── deployment/                     safe environment values, Kubernetes facts, restore requirements
+└── checksums/
+    └── SHA256SUMS                  SHA-256 of every file above
+```
+
+That tree is from `docs/BACKUPS.md`. Three types share it: `full`, `database` (no uploads) and `prerestore`, the safety backup a restore makes first.
+
+## Step 1: the database from one snapshot
+
+The tables come from the PostgreSQL catalog, not a list. That's the fix for the old format's bug: a table a migration adds is in every backup from the day it exists.
+
+All tables are read inside one transaction, opened read-only at REPEATABLE READ (`src/lib/backup/create.ts`):
+
+```ts
+const snap = await db.transaction(
+  async (tx) => {
+    await tx.execute(sql`set local statement_timeout = 0`);
+    await tx.execute(sql`set local idle_in_transaction_session_timeout = '15min'`);
+    // ... read the catalog, then every kept table:
+    await tx.execute(sql`declare ${sql.identifier(cursor)} no scroll cursor for ${select}`);
+    // ... fetch 1000 rows at a time, redact sealed secrets, write JSON Lines
+  },
+  { isolationLevel: "repeatable read", accessMode: "read only" },
+);
+```
+
+The PostgreSQL docs explain why this level: a repeatable read transaction "sees a snapshot as of the start of the first non-transaction-control statement in the transaction", so successive selects see the same data. Rows that point at each other always match, even though the export of 140-odd tables takes a while. The docs also note that read-only transactions at this level never hit serialization conflicts, so the backup can't fail because the site is busy.
+
+Each table goes through a server-side cursor, 1,000 rows per fetch (`ROWS_PER_FETCH = 1000`), as `to_jsonb` lines, so memory doesn't grow with table size.
+
+### Not everything belongs in a backup
+
+Every table gets a policy in `src/lib/backup/catalog.ts`. The default is `replace`. The exceptions are the interesting part:
+
+```ts
+export const POLICIES: Record<string, Policy> = {
+  // Accounts are merged: a restore never changes or removes an account the site has now.
+  user: { mode: "merge" },
+  account: { mode: "merge", omit: ["password", "access_token", "refresh_token", "id_token"] },
+  audit_log: { mode: "append" },
+  privacy_request: { mode: "append" },
+  // Credentials.
+  session: { mode: "exclude", reason: "sign-in sessions (credentials): everyone signs in again after a restore" },
+  verification: { mode: "exclude", reason: "email verification and password reset tokens (credentials)" },
+  api_key: { mode: "exclude", reason: "API key hashes (credentials): issue new keys after a restore on a new deployment" },
+  // ...
+};
+```
+
+- **Excluded:** sessions, verification tokens, API keys, preview links, MCP codes and tokens, and state that only means something on the running deployment (the job queue, the backup history, the migration ledger, rate limits, agent locks).
+- **Omitted columns:** password hashes and OAuth tokens never leave the database.
+- **Redacted:** every credential the site stores sealed with its encryption key becomes `{"$secret": "redacted"}`. A restore fills it from the value the site holds now.
+
+A test, `tests/backup-catalog.test.ts`, fails when a migration adds a table with a credential-like column and no policy. That's the guard against repeating the 12-table mistake in a new form.
+
+## Step 2: files, streamed, never on disk
+
+Every object under `jithendar/` in the media bucket goes in, at its key, except the backups themselves and unaccepted AI images (which expire after a day). Files are stored without compression, because images and video are already compressed.
+
+The pods have a read-only root filesystem and a 64 MiB `/tmp`, so the zip can't be built on disk. It's streamed to the backup bucket as a multipart upload (`src/lib/backup/archive.ts`):
+
+```ts
+/** R2 wants every part but the last of one size; 16 MiB keeps one part in memory and allows archives up to 160 GB. */
+export const PART_SIZE = 16 * 1024 * 1024;
+```
+
+Cloudflare's R2 docs give the limits behind that comment: parts between 5 MiB and 5 GiB, at most 10,000 parts, and "All parts except the last must be the same size." Fixed 16 MiB parts satisfy the last rule, keep one part in memory at a time, and cap an archive at 10,000 × 16 MiB. The object only appears when the upload completes, so a half-written archive never exists. An upload cut off by a pod stopping is aborted by the next backup.
+
+## Step 3: checksums, signature, encryption
+
+After the content, the archive gets `SHA256SUMS` (the SHA-256 of every file's content) and `manifest.json`, which names the checksum of `SHA256SUMS` and is signed with HMAC-SHA256 using a key derived from the site's `SETTINGS_ENCRYPTION_KEY`. So the chain is: signature covers the manifest, manifest covers `SHA256SUMS`, `SHA256SUMS` covers every file. Someone who can write to the bucket can't make an archive this site accepts as signed.
+
+Encryption is on by default. Every file except `README.txt` is encrypted inside the zip with WinZip AES (zip.js's `encryptionStrength: 3`, which its docs define as a 256-bit key), with a password derived from the same key. Nobody types or stores a passphrase. Downloads from the admin are decrypted on the way out.
+
+## Step 4: a backup counts only after it's read back
+
+This is the step most homemade backups skip. After the upload completes, the whole archive is read back from the bucket and verified (`src/lib/backup/verify.ts`):
+
+- every entry sits in the archive's root folder and is a file this format writes (no `..`, no absolute path, no symlink, no duplicate names);
+- the manifest's format, version and signature;
+- `SHA256SUMS` matches the manifest and lists every file;
+- every file, decrypted and hashed, has its listed SHA-256;
+- the archive's own SHA-256.
+
+A backup that fails is deleted. Only then is the sidecar written and retention applied (keep the newest N of each type, an optional age limit, never the newest of a type or one in use). Storage and network errors are retried up to three times.
+
+`backup_flow` waits for all of this. It polls every 15 seconds and fails the run as stalled if a running backup reports nothing for 10 minutes (`STALL_POLLS = 40`) or doesn't start within 30 minutes (`START_POLLS = 120`). "Success only when the web app says the backup completed AND its verification passed."
+
+[YOUR DETAIL: paste one scheduled backup's report email: archive name, size, files, validation, duration]
+
+## Restore: verify, check, back up, then one transaction
+
+Admin → Backups → a backup → Restore shows first whether this site signed the archive, whether it fits, and what will change. You pick database, files or both, and type `RESTORE`. Then a background job (`src/lib/backup/restore.ts`) runs:
+
+1. **Verify everything.** An archive that fails is never restored. One not signed by this site restores only if you tick a box saying so, and then nobody gets a staff role from it.
+2. **Check compatibility:** same site; the archive's last migration is applied here (a backup from a newer version is refused); a warning if it came from a newer PostgreSQL major version.
+3. **Back up the current database** as a `prerestore` archive. Restoring that undoes the restore.
+4. **Files: add only.** Every file the bucket is missing, or has with another size, is put back. Nothing is deleted or overwritten.
+5. **Database in one transaction.** Parents first by foreign key. `replace` tables are emptied and refilled; accounts are merged (missing ones added, existing ones never changed); the audit log only gains entries; sequences move past the restored ids. Every replaced table must end with exactly the backup's row count, or nothing commits.
+6. **Clear the caches** on every replica.
+
+Readers keep seeing the old site until the transaction commits, because a PostgreSQL `DELETE` doesn't block a `SELECT`. Writes may wait, and scheduled publishing pauses. The docs are honest about it: "This is not zero-downtime for writes."
+
+## Recovering on a fresh deployment
+
+The order matters, and the first step is not the backup:
+
+1. **Restore the deployment's secrets from where you keep them**, never from a backup. `deployment/restore-requirements.json` in the archive lists them. Without the same `SETTINGS_ENCRYPTION_KEY`, encrypted archives can't be opened, signatures don't verify, and every stored credential must be entered again.
+2. **Deploy the same version of the site or newer.** The migrations create the empty schema.
+3. **Sign in** as the bootstrap admin.
+4. **Point the storage and backup settings at the bucket.** Backups under `jithendar/backups/` are listed; otherwise copy the archive there.
+5. **Restore the newest full backup** with database and files ticked.
+6. **Afterwards:** people sign in again, issue new API keys, reconnect MCP clients, re-enter any credential the restore reports as cleared.
+
+[YOUR DETAIL: have you run this end to end on a fresh deployment? where, how big was the archive, and how long did it take]
+
+## Verify a backup yourself
+
+Download one from Admin → Backups (it arrives decrypted) and check it on your machine:
+
+```bash
+unzip jithendar-com-backup-<date>-<time>-full.zip
+cd jithendar-com-backup-<date>-<time>-full
+sha256sum -c checksums/SHA256SUMS   # every line must say OK
+```
+
+[YOUR DETAIL: paste the last lines of the sha256sum -c output]
+
+Admin → Backups → Verify runs the full check (including the signature) against the copy in the bucket.
+
+## Common problems
+
+From the repository's troubleshooting table:
+
+- **"Another backup operation is waiting to start / running".** One operation at a time across replicas. Wait or cancel; the scheduled flow run is recorded as skipped.
+- **Stuck on "Waiting to start".** No replica is running the backup loop. Check the site pods and look for `backup schedule tick failed` in Loki.
+- **"encrypted with a key this site does not have".** `SETTINGS_ENCRYPTION_KEY` changed. Put the old key back in the Secret.
+- **"made by a newer version of the site".** Deploy that version first, then restore.
+- **The flow run failed as "stalled".** The backup's pod stopped. The job queue hands the attempt to another replica, and the next scheduled run follows.
+
+## What I'd do next
+
+Recommendations, not current behaviour:
+
+- **A scheduled restore drill.** Verification proves the archive is intact, not that the site comes back. Restoring the newest archive into a throwaway namespace once a month and checking a few pages would.
+- **A second copy elsewhere.** The docs recommend a separate private bucket for backups. A copy in a second provider or region protects against losing the account, not only the cluster.
+- **Watch the zip.js API.** In zip.js 2.25.1 the docs mark `checkSignature` (which the archive reader in `src/lib/backup/archive.ts` passes) as deprecated, with `checkCrc32` covering CRC-32 checks. Worth switching before it's removed.
+
+## Summary
+
+- One zip per backup: every table from the PostgreSQL catalog, every bucket file, configuration, `SHA256SUMS` and an HMAC-signed manifest.
+- The database is exported in one read-only REPEATABLE READ transaction, through cursors, 1,000 rows at a time; credentials are excluded, omitted or redacted by policy.
+- The archive streams to R2 in 16 MiB parts and never touches the pod's disk; it counts only after it's read back and verified.
+- On jithendar.com, `backup_flow` runs it daily at 02:00 Asia/Kolkata from the `website-full-backup` schedule; the flow calls no model.
+- A restore verifies, checks compatibility, makes a safety backup, adds missing files, and replaces the database in one transaction.
+
+## FAQ
+
+**Why JSON Lines and not `pg_dump`?** The archive has to be restorable by the app with per-table policies (merge accounts, append the audit log, keep current credentials), and readable without PostgreSQL tools. A dump restores everything or nothing.
+
+**Why does a CrewAI flow run a backup that calls no model?** It's the site's one scheduler, with run history, logs and email reports. The work stays in the web app, so the backup doesn't depend on the agent.
+
+**Can I restore only the posts?** Not from this screen. The choice is database, files, or both. For moving posts between sites, the CMS has a separate content export.

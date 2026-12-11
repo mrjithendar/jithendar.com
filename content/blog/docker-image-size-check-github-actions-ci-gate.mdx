@@ -1,0 +1,297 @@
+---
+title: "Docker Image Size Check in GitHub Actions: A CI Gate That Fails at +15%"
+slug: docker-image-size-check-github-actions-ci-gate
+description: "A 65-line Bash script and a committed baseline that fail a GitHub Actions build when a Docker image grows more than 15%, and what it caught in my repos."
+seoTitle: "Docker Image Size Check in GitHub Actions: Fail at +15%"
+seoDescription: "Fail a GitHub Actions build when a Docker image grows over 15%: a baseline JSON, docker image inspect and docker save sizes, and the runner trap I hit."
+author: jithendar-dharmapuri
+category: devops-sre
+tags: [Docker, GitHub Actions, CI/CD, Container Images, Image Size, DevOps, CrewAI, Bash]
+contentType: tutorial
+status: draft
+related:
+  - blog/moks-sre-github-actions-ci-cd-pipeline
+  - blog/multi-arch-docker-images-github-actions-native-runners
+  - blog/crewai-flows-crews-jithendar-com-seo-agent
+  - blog/github-actions-runners-k3s-arc-terraform
+sources:
+  - title: "moks-seo-agent: scripts/image-size.sh"
+    url: https://github.com/mrjithendar/moks-seo-agent/blob/master/scripts/image-size.sh
+    publisher: GitHub (mrjithendar)
+  - title: "moks-seo-agent: image-size-baseline.json"
+    url: https://github.com/mrjithendar/moks-seo-agent/blob/master/image-size-baseline.json
+    publisher: GitHub (mrjithendar)
+  - title: "moks-cms: .github/workflows/ci-moks-cms.yml"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/.github/workflows/ci-moks-cms.yml
+    publisher: GitHub (mrjithendar)
+  - title: "newsroom: .github/workflows/ci.yml"
+    url: https://github.com/mrjithendar/newsroom/blob/master/.github/workflows/ci.yml
+    publisher: GitHub (mrjithendar)
+  - title: "Workflow commands for GitHub Actions (job summaries, error and warning annotations)"
+    url: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands
+    publisher: GitHub Docs
+  - title: "docker inspect"
+    url: https://docs.docker.com/reference/cli/docker/inspect/
+    publisher: Docker Docs
+  - title: "docker image save"
+    url: https://docs.docker.com/reference/cli/docker/image/save/
+    publisher: Docker Docs
+  - title: "Engine API: ImageInspect schema (Size)"
+    url: https://docs.docker.com/reference/api/engine/version/v1.57/schemas/ImageInspect/
+    publisher: Docker Docs
+  - title: "containerd image store"
+    url: https://docs.docker.com/engine/storage/containerd/
+    publisher: Docker Docs
+---
+
+<Todo>Drafted 2026-12-11 by Claude from the mrjithendar/moks-cms, mrjithendar/moks-seo-agent and mrjithendar/newsroom code (scripts/image-size.sh, image-size-baseline.json, the CI workflows, moks-cms docs/seo/DECISIONS.md D-68, D-91 and D-117, docs/seo/PROGRESS.md) and official docs; nothing was run.
+
+Target keyword: docker image size check github actions. Secondary: fail build if docker image too large; docker image size regression ci; docker save gzip image size; docker image inspect size containerd.
+
+Before publishing:
+1. [YOUR DETAIL: paste the job summary table from a recent seo-agent CI run that built the image] (the "Image size" step).
+2. The seo-agent baseline was measured on the mk4 runner scale set; ci.yml now says it runs on GitHub's hosted `ubuntu-24.04-arm`. [YOUR DETAIL: has the image been built on the hosted arm64 runner since, and what did "uncompressed" read there?] Rewrite "The trap" section's last paragraph with the answer.
+3. Arm the two empty baselines (moks-cms website image, newsroom news-agent image) from their next CI run, or keep the text saying they are not armed. Re-check before publishing.
+4. Re-check that `docker image inspect --format '{{.Size}}'` and the containerd image store page still say what is quoted here (Docker Engine 29 docs, read December 2026).
+5. Confirm the moks-cms "release crews" job still has no size step; if you add one, update "What I'd do next".
+6. Add a diagram: PR build, size step, smoke test, push, with the baseline file on the side.
+7. Confirm moks-cms, moks-seo-agent and newsroom are public on GitHub (I couldn't check); drop the github.com source links for any that aren't.</Todo>
+
+My SEO agent image is a CrewAI service with ONNX models and a stack of ML wheels in it. It has grown without anyone noticing more than once, because a Docker image doesn't complain when it gets bigger: it just pulls slower, fills node disks faster, and makes every cold start a little worse. By the time you notice, nobody remembers which pull request did it.
+
+So three of my repositories carry the same small Bash script that measures the image CI just built, compares it with a baseline committed to the repo, and fails the job when it grew more than 15%. This post walks through that script, the GitHub Actions steps that call it, the one time it fired for real, and the trap where the "size" changed by a factor of four while the image didn't change at all.
+
+It's for anyone who builds images in GitHub Actions and wants a size budget without adding a service or an action from the marketplace. Everything below is in the public repos, and I say which parts are what the repos do and which are my recommendations.
+
+::toc
+
+## Why a size gate, and why 15%
+
+The decision is written down in moks-cms as D-68: report two sizes in the job summary and fail above +15% of a committed `image-size-baseline.json`. The reasons, as I see them:
+
+- **Growth is cheap to add and expensive to find later.** A new Python dependency can pull in 100 MB of wheels. In the diff it's one line in `pyproject.toml`.
+- **A committed baseline makes growth a decision.** If the image is meant to grow, the same pull request raises the number in the baseline file, with the reason in the commit message. The reviewer sees it.
+- **15% is loose enough to ignore noise.** Base image patches and lockfile bumps move an image by a few percent. 15% catches a new library, not a security update.
+
+The 15% isn't magic. It's the script's default (`MAX_GROWTH=0.15`) and you can set the environment variable per job.
+
+## The pieces
+
+| Piece | Where | What it does |
+|---|---|---|
+| `scripts/image-size.sh` | moks-cms, moks-seo-agent, newsroom | Measures two sizes, compares with the baseline, writes a table to the job summary, exits 1 above the limit |
+| `image-size-baseline.json` | each repo's root | The accepted sizes, when and at which commit they were measured, and a note |
+| CI step "Image size" | `ci.yml` (seo-agent, newsroom), `ci-moks-cms.yml` (website image) | Runs the script on the image the job just built, before the smoke test and the push |
+| `GITHUB_STEP_SUMMARY` | GitHub Actions | Shows the size table on the run's summary page |
+
+The three copies of the script are nearly identical. The moks-cms one uses `pigz` when the runner has it and falls back to `gzip`.
+
+## The two sizes, and what each one means
+
+The script reports two numbers because each answers a different question (from the header of `scripts/image-size.sh`):
+
+```bash
+# - uncompressed: `docker image inspect .Size` (what the node's disk holds once pulled)
+# - compressed:   the image saved and gzipped (close to the registry/pull size; layers are gzip-compressed there too)
+```
+
+And the measurement itself is two lines:
+
+```bash
+uncompressed="$(docker image inspect --format '{{.Size}}' "$IMAGE")"
+compressor="$(command -v pigz >/dev/null 2>&1 && echo pigz || echo gzip)"
+compressed="$(docker save "$IMAGE" | "$compressor" -c | wc -c | tr -d ' ')"
+```
+
+`docker save` writes the image as a tar archive, and piping it through gzip gives a number close to what a node downloads, because registry layers are gzip-compressed too. It isn't exact (layer boundaries and compression levels differ), but it moves when the image moves, which is all a gate needs.
+
+`docker image inspect .Size` is the number people usually quote. Docker's Engine API describes it as the "total size of the image variant, including all layers it is composed of", and adds that with the containerd image store it includes locally present image content and unpacked snapshot data. Keep that last part in mind for the trap section.
+
+## The baseline file
+
+This is the seo-agent's baseline today (`moks-seo-agent/image-size-baseline.json`, note shortened):
+
+```json
+{
+  "image": "<registry>/jithendar/seo-agent:latest (linux/arm64, built by ci.yml on the mk4 runner scale set)",
+  "uncompressed_bytes": 1981543239,
+  "compressed_bytes": 480937987,
+  "measured": "2026-11-21",
+  "commit": "fc00bf1",
+  "note": "From CI run 44891396979 (manual run on master after PR #16). Re-measured, not grown: ..."
+}
+```
+
+That's about 1.98 GB unpacked (1,889.7 MiB) and about 481 MB compressed (458.7 MiB). So the "2 GB CrewAI image" is true for what sits on a node's disk; what a node pulls is under half a gigabyte. With 15% on top, this gate fails above 2,278,774,724 bytes unpacked or 553,078,685 bytes compressed.
+
+The `measured`, `commit` and `note` fields aren't read by the script. They're for the next person who wonders where the number came from, and they've been worth it, as you'll see.
+
+A baseline with `null` sizes is allowed on purpose. The script then reports the sizes, prints a warning and skips the gate. D-68 explains why: the machine the change was written on had no container runtime, so no size was invented. You arm the gate by copying the first CI numbers into the file.
+
+## The comparison
+
+The core of the script reads the baseline with a few lines of Python (so a missing or broken file reads as zero), then compares each size in awk (trimmed from `scripts/image-size.sh`):
+
+```bash
+MAX_GROWTH="${MAX_GROWTH:-0.15}"
+SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+
+for kind in uncompressed compressed; do
+  now="${!kind}"
+  base="$([[ $kind == uncompressed ]] && echo "$base_u" || echo "$base_c")"
+  if [[ "$base" -gt 0 ]]; then
+    change="$(awk -v n="$now" -v b="$base" 'BEGIN { printf "%+.1f %%", (n - b) * 100 / b }')"
+    over="$(awk -v n="$now" -v b="$base" -v g="$MAX_GROWTH" 'BEGIN { print (n > b * (1 + g)) ? 1 : 0 }')"
+    [[ "$over" == 1 ]] && status=1
+    echo "| $kind | $(mib "$now") ($now B) | $(mib "$base") | $change |"
+  else
+    echo "| $kind | $(mib "$now") ($now B) | none recorded | n/a |"
+  fi
+done
+```
+
+Two details I like here:
+
+- **Either size can fail the build.** A change that adds compressible text and one that adds already-compressed model files move the two numbers differently.
+- **It only fails on growth.** A smaller image prints a negative change and passes. If you want to notice shrinking too (it's often a broken build that left something out), that's a separate check.
+
+At the end, the script turns the result into GitHub annotations, so the failure shows on the run page and points at the baseline file:
+
+```bash
+if [[ "$status" -ne 0 ]]; then
+  [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::error file=$BASELINE::$IMAGE grew more than $MAX_GROWTH over the baseline"
+fi
+exit "$status"
+```
+
+`::error file=...::message` and `::warning` are standard workflow commands, and the table goes to `GITHUB_STEP_SUMMARY`, which GitHub renders as Markdown on the summary page (GitHub's docs cap each step's summary at 1 MiB, far more than this table needs).
+
+## Wiring it into GitHub Actions
+
+### The seo-agent and the news agent: on pull requests
+
+In moks-seo-agent and newsroom, `ci.yml` builds the image only when a pull request touches something that goes into it. The list includes the baseline and the script themselves, so raising the baseline also rebuilds and re-measures:
+
+```yaml
+- name: Build the image or not
+  id: image
+  run: |
+    set -euo pipefail
+    build=true
+    if [[ "$MERGED" == true ]]; then
+      build="$RELEASE"
+    elif [[ "$EVENT" == pull_request ]] && git diff --quiet HEAD^1 HEAD -- \
+        Dockerfile .dockerignore pyproject.toml uv.lock image-size-baseline.json scripts/image-size.sh \
+        scripts/smoke-image.sh .github/workflows/ci.yml; then
+      build=false
+    fi
+    echo "build=$build" >> "$GITHUB_OUTPUT"
+- name: Build the image
+  if: steps.image.outputs.build == 'true'
+  run: docker build --platform linux/arm64 --provenance=false -t "$IMAGE" .
+- name: Image size (summary; fails above +15 % of the stored baseline)
+  if: steps.image.outputs.build == 'true' && env.MERGED != 'true'
+  run: scripts/image-size.sh "$IMAGE" image-size-baseline.json
+```
+
+The size step runs on the pull request's build and not on the merge build (`env.MERGED != 'true'`). The pull request is where a reviewer can still say no, and the merge build already passed the same check on the same inputs. The smoke test comes right after, so a failed size step also skips the smoke test and nothing gets pushed.
+
+### The moks-cms website image: at release, per architecture
+
+The moks-cms website image is only built at release, so its gate runs there, once per architecture, before the smoke test and the push (`ci-moks-cms.yml`, job `release-website`, trimmed):
+
+```yaml
+strategy:
+  fail-fast: false
+  matrix:
+    include:
+      - arch: arm64
+        runner: ubuntu-24.04-arm
+      - arch: amd64
+        runner: ubuntu-24.04
+steps:
+  - name: Build the website image (web app, Dockerfile)
+    run: >-
+      docker buildx build --load --platform "linux/$ARCH" --provenance=false
+      -t "$REGISTRY_IMAGE:$PR_TAG-$ARCH" .
+  - name: Website image size (summary; fails above +15 % of the stored baseline)
+    run: scripts/image-size.sh "$REGISTRY_IMAGE:$PR_TAG-$ARCH" image-size-baseline.json
+  - name: Smoke-test the website image as the site
+    run: scripts/smoke-site-image.sh "$REGISTRY_IMAGE:$PR_TAG-$ARCH" "$RELEASE_SHA"
+```
+
+Both architectures are checked against one baseline. That's fine while arm64 and amd64 builds are within a few percent of each other, and it stops working the day they aren't.
+
+:::callout{type="warning" title="Two of the three gates aren't armed yet"}
+As of 11 December 2026, the moks-cms website baseline and the newsroom baseline both hold `null` sizes, so those jobs report and warn but can't fail. The moks-cms website image was rebuilt as "web app only" on 1 December (D-117; it was 488 MB compressed on amd64 while it still carried the agent), and its new size hasn't been recorded. Only the seo-agent gate is live.
+:::
+
+## The one time it fired
+
+On 17 November I added LanceDB to the seo-agent (moks-cms D-91, pull request #121, when the agent still lived in moks-cms). Adding `lancedb` and `pyarrow` took the image from 381,485,288 to 491,626,546 bytes as stored: +105 MiB, +28.9%.
+
+The gate failed, as it should. The fix wasn't to raise the limit. The PROGRESS entry records it: the baseline was raised in the commit that added the entry, with the reason, and the smoke test, which had been skipped behind the failed gate, ran on the new baseline.
+
+That's the workflow I wanted: growth didn't sneak in, it was approved in the same pull request with a number next to it. LanceDB was removed again on 26 November (D-103), which is its own story.
+
+## The trap: the size changed four times over and the image didn't
+
+The seo-agent's earlier baseline, measured 17 November on a GitHub-hosted amd64 runner, had both numbers nearly equal: 491,626,546 uncompressed and 489,574,089 compressed. Then the build moved to my own arm64 runners (pull request #15) and the next measurement said 1,981,543,239 uncompressed. That's four times bigger, and it would have failed any gate.
+
+It wasn't growth. The baseline note explains it: the self-hosted runner's Docker daemon used the classic `overlay2` store, so `docker image inspect .Size` was the unpacked filesystem. The hosted runner used the containerd image store, which reported layer sizes as stored, already compressed. The compressed number, measured the same way on both, went from 489,574,089 to 480,937,987 bytes: -1.8%, on a different architecture's build. The image hadn't grown.
+
+Docker's own docs back this up: with the containerd image store, the `Size` field covers locally present content and unpacked snapshot data, and the containerd store keeps layers both compressed and uncompressed. Since Docker Engine 29.0 it's the default for fresh installs, while upgraded hosts keep `overlay2` until you opt in. So the same `docker image inspect` on two runners can give very different numbers for the same image.
+
+What I take from it:
+
+- **The compressed number is the stable one across runners.** It's computed from `docker save`, not from how a daemon stores layers.
+- **Write down where a baseline was measured.** The `image` and `note` fields are why this took minutes to explain and not an afternoon.
+- **Re-measure after any runner change, before reading a jump as growth.** The seo-agent's `ci.yml` now says it runs on GitHub's hosted `ubuntu-24.04-arm`, while the baseline says "mk4 runner scale set". [YOUR DETAIL: what the uncompressed size reads on the hosted arm64 runner, and whether the baseline was re-measured there.]
+
+## Verify it works
+
+Locally, with Docker running, you can run the script against any image. Outside Actions it writes the table to stdout:
+
+```bash
+docker pull python:3.12-slim
+echo '{"uncompressed_bytes": 1, "compressed_bytes": 1}' > /tmp/baseline.json
+scripts/image-size.sh python:3.12-slim /tmp/baseline.json; echo "exit=$?"
+```
+
+With a baseline of 1 byte, it should print both sizes with a huge positive change and exit 1. Then set the baseline to the printed numbers and run it again: it should exit 0. [YOUR DETAIL: paste the output of both runs.]
+
+In CI, the step's summary is on the run page under the job. [YOUR DETAIL: paste a summary table from a real seo-agent run.]
+
+## Common problems
+
+- **"No baseline recorded; gate skipped" forever.** A null baseline is a deliberate soft start, which means it's easy to forget. Put arming it in the same pull request's checklist, or fail after a date.
+- **A huge jump right after a runner change.** See the trap above. Compare the compressed numbers first.
+- **The step is slow on big images.** `docker save | gzip` reads the whole image. moks-cms uses `pigz` when the runner has it for that reason.
+- **A multi-arch build compared against one baseline.** Works while the architectures are close in size. Split the baseline per architecture when they drift.
+- **Bash differences.** The script uses `${!kind}` (indirect expansion) and `read ... < <(...)`, so it needs Bash, not `sh`. The moks-cms repo runs `shellcheck -x` on it in `ci-repo.yml`.
+
+## What I'd do next
+
+These are recommendations, not what the repos do today:
+
+1. **Arm the two empty gates** from the next website and news-agent builds.
+2. **Add the gate to the moks-cms crews image.** Since D-117 the agent ships as `moks-cms-runner` from the `release-crews` job, and that job builds and smoke-tests the image but has no size step. That's the image that carries CrewAI and the models.
+3. **One baseline per architecture** for the website image, keyed by `$ARCH`.
+4. **Track the numbers over time.** The job summary is easy to read once and hard to chart. Writing both sizes to a metric would show slow growth that stays under 15% per pull request but adds up.
+
+## Summary
+
+- A committed `image-size-baseline.json` plus a short Bash script is enough for an image size budget in GitHub Actions.
+- Measure two sizes: `docker image inspect .Size` for disk, `docker save | gzip` for roughly what nodes pull. Fail on either.
+- Run it on the pull request build, before the smoke test and the push, so a reviewer sees the number.
+- Expected growth goes through the same pull request: raise the baseline, give the reason.
+- `docker image inspect` depends on the daemon's storage backend. Record where a baseline was measured and re-measure after a runner change.
+- My seo-agent image is about 1.98 GB on disk and about 481 MB compressed; the gate caught +28.9% once, and two of my three gates still need their first baseline.
+
+## FAQ
+
+**Why not use a marketplace action for this?** This needs `docker`, `gzip`, `awk` and a JSON file. A 65-line script I can read beats a dependency I'd have to pin and audit.
+
+**Why not a fixed limit in megabytes?** A fixed limit says nothing about a pull request that adds 100 MB to a 200 MB image until it's too late. A relative limit against the last accepted size catches each jump when it happens.
+
+**Does the compressed size equal what the registry shows?** Close, not equal. The registry stores each layer's own gzip; this compresses the whole saved archive. Use it for trends, not invoices.
