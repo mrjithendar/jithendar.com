@@ -62,13 +62,15 @@ sources:
 ---
 <Todo>Drafted 2026-11-20 from moks-tech/kubernetes b74771b, mrjithendar/moks-sre 7e09449, mrjithendar/roboshop-ai 6f3a341 and read-only kubectl/helm on mk4 at about 13:45 UTC. Before publishing: (1) decide whether to keep "What went wrong" as written (it names real incidents and PR numbers); (2) if the two leftover PeerAuthentications have been deleted, or MK4_DEPLOY has been switched on, update "Where this stands" and Step 8; (3) the 16 to 19 November InvalidSpecError comes from the 19 November session notes, not from a log; (4) set status to published with a publishedAt time.</Todo>
 
-Every workload I run on mk4, my k3s cluster on Hetzner, gets there one of three ways: Terraform, Argo CD, or one GitHub Actions job running `kubectl`. This article is about the middle one. Argo CD deploys two of my systems: **MOKS**, my AI SRE portal, and **RoboShop AI**, a microservices demo shop. That is 26 Argo CD Applications and 110 Kubernetes objects, and nobody runs `kubectl apply` on any of them.
+:::callout{type="info" title="Update, December 2026"}
+jithendar.com now runs on a k3s cluster at Contabo, not on mk4, the Hetzner cluster this post describes. I've kept the post as a record of how Argo CD ran on mk4 on 20 November. How I built the new cluster: [Building a Contabo k3s cluster with Terraform, Ansible and GitHub Actions](/blog/contabo-k3s-terraform-ansible-github-actions). How the databases moved: [the PostgreSQL cutover](/blog/k3s-cluster-migration-postgres-cutover).
+
+Before the move, on 29 November, I took MOKS off mk4: `moks-root` and the eight Applications it wrote were deleted, and the 17 RoboShop Applications stayed. I left the MOKS files in Git as they are, so the app of apps in Step 4 still shows the pattern exactly as it ran. Since 2 December `/argocd` is behind Cloudflare Access.
+:::
+
+Every workload I ran on mk4, my k3s cluster on Hetzner, got there one of three ways: Terraform, Argo CD, or one GitHub Actions job running `kubectl`. This article is about the middle one. Argo CD deployed two of my systems: **MOKS**, my AI SRE portal, and **RoboShop AI**, a microservices demo shop. That was 26 Argo CD Applications and 110 Kubernetes objects, and nobody ran `kubectl apply` on any of them.
 
 Everything below is taken from the three repositories involved and from the live cluster on 20 November 2026. Every YAML snippet is a copy of a committed file, with `...` where I cut lines (and a few comments trimmed). Where something went wrong, I say when, and how I found out.
-
-:::callout{type="info" title="Update, 3 December 2026"}
-On 29 November I took MOKS off mk4: `moks-root` and the eight Applications it wrote were deleted. The 17 RoboShop Applications are still there. I left the MOKS files in Git as they are, so the app of apps in Step 4 still shows the pattern exactly as it ran. Since 2 December `/argocd` is behind Cloudflare Access, and the site has moved to a k3s cluster at Contabo.
-:::
 
 :::callout{type="info" title="Where this stood (20 November 2026, about 13:45 UTC)"}
 Argo CD v3.5.5 (Helm chart `argo-cd` 10.10.5) runs 26 Applications in three projects. 25 are Synced and Healthy. `moks-foundation` is OutOfSync on purpose: two objects that Git no longer has are waiting for a prune that my sync policy never runs. The CI job that can sync and restart MOKS through Argo CD exists, but it is switched off, so new MOKS images still need a `rollout restart`.
@@ -86,7 +88,7 @@ Argo CD v3.5.5 (Helm chart `argo-cd` 10.10.5) runs 26 Applications in three proj
 | **Argo CD** | MOKS (namespace `moks-sre`), RoboShop (namespace `roboshop-ai`) | `mrjithendar/moks-sre`, `mrjithendar/roboshop-ai`, branch `master` | Many components that change often; `selfHeal` keeps each one equal to Git. |
 | **GitHub Actions + kubectl** | jithendar.com and seo-agent (namespace `jithendar`) | `moks-tech/jithendar.com` | The site's own repository applies its manifests and restarts its Deployments in one workflow (`deploy-kubernetes.yml`); it was never moved to Argo CD. |
 
-The cluster add-ons were once Argo CD Applications too; the kubernetes repository's test fixtures still contain them (metrics-server, cert-manager, Grafana, Prometheus, Loki, the OpenTelemetry Collector, Jaeger). The catalog code (`scripts/argocd/deploy.py`, `validate.py`) and an AppProject `mk-platform` remain, but the catalog's `kustomization.yaml` lists only that project, and its README says why: the add-ons are Terraform Helm releases now. On mk4 that project is not even applied; nothing uses it.
+The cluster add-ons were once Argo CD Applications too; the kubernetes repository's test fixtures still contain them (metrics-server, cert-manager, Grafana, Prometheus, Loki, the OpenTelemetry Collector, Jaeger). The catalog code (`scripts/argocd/deploy.py`, `validate.py`) and an AppProject `mk-platform` remain, but the catalog's `kustomization.yaml` lists only that project, and its README says why: the add-ons are Terraform Helm releases now. On mk4 that project was not even applied; nothing used it.
 
 The rule I ended up with: **Terraform for the platform, Argo CD for the applications.** The rest of this article is the second half.
 
@@ -96,7 +98,7 @@ You need, on the cluster:
 
 - **Argo CD installed** in namespace `argocd` (Step 1).
 - **The namespaces' prerequisites that Argo CD will not create.** My projects deny Secrets, so every Secret an app reads exists before its first sync (Step 7).
-- **Images the nodes can run.** mk4 is all arm64; an amd64-only image fails with `exec format error` no matter how green Argo CD looks.
+- **Images the nodes can run.** mk4 was all arm64; an amd64-only image fails with `exec format error` no matter how green Argo CD looks.
 
 And on your machine: `kubectl` with admin on the cluster, and the `argocd` CLI if you want `argocd app diff` (CI pins v3.5.6 by checksum). Everything in Steps 2 to 5 is plain YAML applied with `kubectl`; the CLI is optional.
 
@@ -438,7 +440,7 @@ Every one of the 26 Applications uses the same policy. This table is the most im
 | `CreateNamespace=true` | Creates the destination namespace | MOKS: only on `moks-foundation`. RoboShop: on all apps except `mesh`. |
 | `targetRevision: master` | Track the branch head | No release tags yet: master is what I deploy. |
 
-How fast is "automatic"? Argo CD checks Git every `timeout.reconciliation`, which on mk4 is the default **120 s plus up to 60 s of jitter**, so a merge reaches the cluster within about three minutes. You can see it in the history: `moks-foundation` synced at least five revisions on 20 November alone.
+How fast is "automatic"? Argo CD checks Git every `timeout.reconciliation`, which on mk4 was the default **120 s plus up to 60 s of jitter**, so a merge reaches the cluster within about three minutes. You can see it in the history: `moks-foundation` synced at least five revisions on 20 November alone.
 
 The price of `prune: false` is visible right now. When moks-sre#91 removed the OpenSearch backend on 20 November, `moks-foundation` synced at 10:27 UTC and went OutOfSync: two PeerAuthentications (`moks-opensearch-edge`, `moks-opensearch-dashboards-edge`) are marked `requiresPruning` and will stay until someone deletes them. Find them with:
 
@@ -603,9 +605,9 @@ Besides today's two PeerAuthentications, the OpenSearch retirement on 19 Novembe
 
 **My repositories** (the files quoted above):
 
-- [moks-tech/kubernetes](https://github.com/mrjithendar/k8s-deployments): `minikube-infrastructure/argocd.tf`, `deploy/minikube/argocd/values.yaml`, `deploy/minikube/applications/`, `scripts/argocd/`
-- [mrjithendar/moks-sre](https://github.com/mrjithendar/moks-sre-agent): `deploy/argocd/`, `deploy/helm/moks/templates/_helpers.tpl`, `scripts/deploy-hetzner.sh`, `scripts/setup-argocd-ci.sh`, `docs/ARGOCD_APP_SPLIT.md`, `.github/workflows/ci.yml`; pull requests #40, #56, #75, #77, #85, #90, #91
-- [mrjithendar/roboshop-ai](https://github.com/mrjithendar/roboshop-ai-app): `argocd-k3s/`
+- [mrjithendar/k8s-deployments](https://github.com/mrjithendar/k8s-deployments) (formerly moks-tech/kubernetes): `minikube-infrastructure/argocd.tf`, `deploy/minikube/argocd/values.yaml`, `deploy/minikube/applications/`, `scripts/argocd/`
+- [mrjithendar/moks-sre-agent](https://github.com/mrjithendar/moks-sre-agent) (formerly moks-sre): `deploy/argocd/`, `deploy/helm/moks/templates/_helpers.tpl`, `scripts/deploy-hetzner.sh`, `scripts/setup-argocd-ci.sh`, `docs/ARGOCD_APP_SPLIT.md`, `.github/workflows/ci.yml`; pull requests #40, #56, #75, #77, #85, #90, #91
+- [mrjithendar/roboshop-ai-app](https://github.com/mrjithendar/roboshop-ai-app) (formerly roboshop-ai): `argocd-k3s/`
 
 **Argo CD documentation:**
 

@@ -2,7 +2,7 @@
 title: "GitHub Actions CI/CD Explained: 12 Jobs, 5 Images and What Really Gates a Release"
 slug: moks-sre-github-actions-ci-cd-pipeline
 description: "How the GitHub Actions workflow behind MOKS, my AI SRE portal, tests, builds and releases five arm64 images, measured over 22 runs on master."
-seoTitle: "GitHub Actions CI/CD Explained: needs Graph and Real Run Times"
+seoTitle: "GitHub Actions CI/CD Explained: Job Graph and Real Run Times"
 seoDescription: "A real GitHub Actions ci.yml, job by job: the needs graph, an amd64 and arm64 matrix, image releases, an Argo CD deploy job, and what 22 runs showed."
 author: jithendar-dharmapuri
 corrections:
@@ -268,6 +268,20 @@ Two things move MOKS on mk4 today. The Argo CD Applications auto-sync from Git (
 [#67](https://github.com/mrjithendar/moks-sre-agent/pull/67) changed both the chart (switch search to PostgreSQL) and the code (add the pgvector column on the next index build). Argo CD applied the chart about two minutes after the merge. The pod-template change restarted the pods, and they pulled `latest`, which still pointed at the previous build, `5b1e709`. [Run #225](https://github.com/mrjithendar/moks-sre-agent/actions/runs/44515576861) pushed the new image seven minutes later, and nothing restarted the pods again. The result was a new chart running old code: *Rebuild index* failed with "pgvector is not installed" because the old build had no `enable_vector()`, and I only found it the next day.
 
 The `deploy` job exists for exactly this: it syncs and restarts *after* the image is pushed, then checks the running commit. Switching it on is the single change that would have prevented this.
+
+## How it runs in practice
+
+The timings above come from 22 runs on `master` in November. For a longer view, I read the workflow's run history from the GitHub Actions API on 11 December 2026:
+
+| | |
+|---|---|
+| CI runs | 316 |
+| Runs that succeeded | 41% |
+| Median run time | 9.6 minutes |
+
+These runs cover more than the 22 on `master` above, so the success rate isn't the same measure as the 14 green runs out of 22 there. [YOUR DETAIL: say which branches, pull requests and dates the 316 runs cover]
+
+What fails most: [YOUR DETAIL: what fails most, by job and step, and whether it's the code or the pipeline]
 
 ## What broke on master, and which job caught it
 

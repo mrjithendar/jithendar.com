@@ -2,7 +2,7 @@
 title: "Postmortem: Gatekeeper's Admission Policies Locked My k3s Server in a Restart Loop"
 slug: k3s-restart-loop-gatekeeper-validatingadmissionpolicy-postmortem
 description: "On 1 December 2026 a k3s restart became 84 crashes in 13 minutes: Gatekeeper's generated admission policies refused k3s's own writes while it started."
-seoTitle: "k3s Restart Loop from Gatekeeper ValidatingAdmissionPolicy: Postmortem"
+seoTitle: "k3s Restart Loop from Gatekeeper ValidatingAdmissionPolicy"
 seoDescription: "Gatekeeper's ValidatingAdmissionPolicies, with failurePolicy Fail and CRD parameters, kept my k3s API server from starting. How I broke the loop and fixed it."
 author: jithendar-dharmapuri
 category: devops-sre

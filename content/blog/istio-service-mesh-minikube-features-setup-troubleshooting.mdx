@@ -80,14 +80,18 @@ sources:
 ---
 <Todo>Updated on 2026-11-14 for k3s on Hetzner Cloud: mk4's description, versions, the CNI paths and the front door (a Hetzner load balancer instead of HAProxy). The lab still uses Minikube on a laptop, which is a reader's sandbox, not mk4. The figures and measurements from 9 November are from Minikube and say so; re-check the edge hostnames (db.jithendar.com, postgres.jithendar.com) before publishing.</Todo>
 
+:::callout{type="info" title="Update, December 2026"}
+jithendar.com now runs on a k3s cluster at Contabo, not on `mk4`, the Hetzner cluster in the "on my cluster" notes below. Istio is still the mesh there, and its ingress gateway still terminates TLS, with HAProxy on the workers in front of it instead of a Hetzner load balancer. I've kept the mk4 notes as they were. How I built the new cluster: [Building a Contabo k3s cluster with Terraform, Ansible and GitHub Actions](/blog/contabo-k3s-terraform-ansible-github-actions). How the databases moved: [the PostgreSQL cutover](/blog/k3s-cluster-migration-postgres-cutover).
+:::
+
 A service mesh moves the network plumbing (encryption, identity, retries, timeouts, traffic splitting, telemetry) out of your application code and into a proxy next to every workload. Istio is the most widely used open-source mesh, and Minikube is a cheap, safe place to learn it.
 
 This guide is for DevOps and SRE engineers who know Kubernetes basics and are new to service mesh. It has two tracks:
 
 - **The lab track.** A single-node Minikube cluster on a laptop. Every command is copy-pasteable, and you delete the cluster when you are done.
-- **The "on my cluster" notes.** How Istio runs on `mk4`, the k3s cluster on Hetzner Cloud (one control-plane node and three Arm workers) that hosts this website, the MOKS SRE portal, RoboShop AI, Harbor and my tooling. On `mk4` the Istio ingress gateway is now the **only** way in, and every meshed namespace runs STRICT mutual TLS. The notes come from my `kubernetes` repository (formerly `miniKube`) and from read-only `kubectl` and `istioctl` checks on 9 November 2026, when mk4 was still a Minikube cluster on one server; they were updated for k3s on 14 November 2026.
+- **The "on my cluster" notes.** How Istio ran on `mk4`, the k3s cluster on Hetzner Cloud (one control-plane node and three Arm workers) that hosted this website, the MOKS SRE portal, RoboShop AI, Harbor and my tooling. On `mk4` the Istio ingress gateway was the **only** way in, and every meshed namespace ran STRICT mutual TLS. The notes come from my `kubernetes` repository (formerly `miniKube`) and from read-only `kubectl` and `istioctl` checks on 9 November 2026, when mk4 was still a Minikube cluster on one server; they were updated for k3s on 14 November 2026.
 
-Versions quoted here (Istio 1.30.7, Kiali 2.34.0, k3s v1.37.2+k3s1) are what `mk4` runs, not recommendations. Istio's [supported releases page](https://istio.io/latest/docs/releases/supported-releases/) lists Kubernetes 1.32 to 1.36 for Istio 1.30, so `mk4` is one Kubernetes minor ahead of its mesh; Istio 1.31 adds 1.37. Check that table before you pick versions.
+Versions quoted here (Istio 1.30.7, Kiali 2.34.0, k3s v1.37.2+k3s1) are what `mk4` ran, not recommendations. Istio's [supported releases page](https://istio.io/latest/docs/releases/supported-releases/) lists Kubernetes 1.32 to 1.36 for Istio 1.30, so `mk4` was one Kubernetes minor ahead of its mesh; Istio 1.31 adds 1.37. Check that table before you pick versions.
 
 ## 1. What a service mesh is, and why Istio
 
@@ -292,7 +296,7 @@ Why bother: if several VirtualServices bind the same host, Istio merges them in 
 
 Until 8 November 2026, Traefik was `mk4`'s edge and Istio only handled east–west traffic. Traefik sent requests to pod IPs with the public `Host: jithendar.com`, so its sidecar could not match a mesh service and passed them through as plain TCP. That kept three namespaces on PERMISSIVE mTLS and showed every caller in Kiali as `unknown`. Now Traefik is uninstalled, and the Istio ingress gateway terminates all public traffic.
 
-The figure shows mk4 on 9 November 2026, still on Minikube, where HAProxy on the server forwarded ports 80 and 443. Since 10 November mk4 runs on k3s on Hetzner Cloud, and the front door is a Hetzner load balancer, `mk4-edge` (LB11), which Hetzner's cloud controller creates for the gateway's `LoadBalancer` Service. It forwards 80 and 443 over the private network to the gateway's NodePorts (31080 and 31443) with a PROXY protocol header, which the gateway still requires. Everything after the front door is unchanged.
+The figure shows mk4 on 9 November 2026, still on Minikube, where HAProxy on the server forwarded ports 80 and 443. From 10 November mk4 ran on k3s on Hetzner Cloud, and the front door was a Hetzner load balancer, `mk4-edge` (LB11), which Hetzner's cloud controller created for the gateway's `LoadBalancer` Service. It forwarded 80 and 443 over the private network to the gateway's NodePorts (31080 and 31443) with a PROXY protocol header, which the gateway still required. Everything after the front door is unchanged.
 
 ![How a request reaches an application on mk4 since 10 November 2026. A visitor looks up the name in Cloudflare DNS, which does no proxying, and connects on port 80 or 443 to the Hetzner load balancer mk4-edge (LB11), which Hetzner's cloud controller created for the gateway's LoadBalancer Service. It forwards TCP with a PROXY protocol header to NodePorts 31080 and 31443 on the nodes' private addresses. In namespace istio-ingress the istio-ingressgateway requires the PROXY header for the client address, terminates TLS with the wildcard certificate and applies logins and IP allowlists by path; the Gateway public and the root VirtualService pick one route per path prefix, own hostnames by SNI, and the site last. Delegates lead to meshed namespaces with STRICT mTLS: jithendar, moks, roboshop-ai and monitoring. On Minikube, until then, HAProxy on the one server forwarded to the same NodePorts.](/images/mk4-k3s/mk4-k3s-request-path.svg)
 
@@ -554,8 +558,8 @@ spec:
     - hosts: ["./*", "istio-system/*"]
 ```
 
-- **Upgrade with revisions.** Install the new istiod with `--set revision=1-31-0`, move one namespace at a time (`istio.io/rev=1-31-0`, restart), then remove the old one. `mk4` needs this next: Istio 1.31 is the first release that lists Kubernetes 1.37.
-- **Back up Istio objects and the root CA.** A Velero backup of the Istio CRDs and the `istio-ca-secret` in `istio-system` gives a point-in-time restore; losing the root CA means every workload must restart for new certificates. mk4 has no Velero (on Minikube a `velero` namespace existed without the server), so this is still a plan.
+- **Upgrade with revisions.** Install the new istiod with `--set revision=1-31-0`, move one namespace at a time (`istio.io/rev=1-31-0`, restart), then remove the old one. `mk4` needed this next: Istio 1.31 is the first release that lists Kubernetes 1.37.
+- **Back up Istio objects and the root CA.** A Velero backup of the Istio CRDs and the `istio-ca-secret` in `istio-system` gives a point-in-time restore; losing the root CA means every workload must restart for new certificates. mk4 had no Velero (on Minikube a `velero` namespace existed without the server), so on mk4 this stayed a plan.
 
 ## Conclusion
 

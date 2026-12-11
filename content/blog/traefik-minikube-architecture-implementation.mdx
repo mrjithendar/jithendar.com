@@ -15,6 +15,7 @@ featuredImage:
   width: 1800
   height: 1440
 related:
+  - blog/istio-service-mesh-minikube-features-setup-troubleshooting
   - blog/logging-tracing-observability-jithendar-com
   - blog/github-actions-authenticate-minikube
 sources:
@@ -54,7 +55,11 @@ sources:
 ---
 <Todo>Updated on 2026-11-14: Traefik is retired and mk4 runs on k3s on Hetzner Cloud, so this article is kept as a dated record with a note on today's setup at the top. Decide whether to publish it as history or fold its general Traefik parts into another article.</Todo>
 
-> **Retired.** This article describes `mk4` as it was on 5 and 6 November 2026: a Minikube profile on one Hetzner server, with Traefik as the only way in. Traefik was uninstalled on 8 November, when the Istio ingress gateway became the edge ([Istio as the only edge](/blog/istio-service-mesh-minikube-features-setup-troubleshooting)), and on 10 November mk4 moved to k3s on Hetzner Cloud: one control-plane node and three Arm workers behind a Hetzner load balancer. Today a request takes this path:
+:::callout{type="info" title="What replaced Traefik"}
+The Istio ingress gateway replaced Traefik as the cluster's edge on 8 November 2026: [how Istio works as the only edge](/blog/istio-service-mesh-minikube-features-setup-troubleshooting). It's still the edge today, on the k3s cluster at Contabo where the site now runs ([how that cluster was built](/blog/contabo-k3s-terraform-ansible-github-actions)). I've planned a move of the edge to Kong Gateway, but it isn't built: the site's traffic still goes through the Istio gateway.
+:::
+
+> **Retired.** This article describes `mk4` as it was on 5 and 6 November 2026: a Minikube profile on one Hetzner server, with Traefik as the only way in. Traefik was uninstalled on 8 November, when the Istio ingress gateway became the edge ([Istio as the only edge](/blog/istio-service-mesh-minikube-features-setup-troubleshooting)), and on 10 November mk4 moved to k3s on Hetzner Cloud: one control-plane node and three Arm workers behind a Hetzner load balancer. From then until the move to Contabo in early December, a request took this path:
 
 ![How a request reaches an application on mk4 since 10 November 2026. A visitor looks up the name in Cloudflare DNS, which does no proxying, and connects on port 80 or 443 to the Hetzner load balancer mk4-edge (LB11), which Hetzner's cloud controller created for the gateway's LoadBalancer Service. It forwards TCP with a PROXY protocol header to NodePorts 31080 and 31443 on the nodes' private addresses. In namespace istio-ingress the istio-ingressgateway requires the PROXY header for the client address, terminates TLS with the wildcard certificate and applies logins and IP allowlists by path; the Gateway public and the root VirtualService pick one route per path prefix, own hostnames by SNI, and the site last. Delegates lead to meshed namespaces with STRICT mTLS: jithendar, moks, roboshop-ai and monitoring. On Minikube, until then, HAProxy on the one server forwarded to the same NodePorts.](/images/mk4-k3s/mk4-k3s-request-path.svg)
 

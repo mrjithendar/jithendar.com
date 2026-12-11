@@ -311,7 +311,7 @@ Everything so far has been **push**: the control machine reaches out to the serv
 With **`ansible-pull`**, a single server downloads the repository from GitHub and runs the playbook on itself. There's no inventory to tag it, so it's told which component it is on the command line:
 
 ```bash
-ansible-pull -U https://github.com/moks-tech/ansible.git -i localhost, \
+ansible-pull -U https://github.com/mrjithendar/ansible.git -i localhost, \
   roboshop.yml -e roboshop_component=cart --ask-vault-pass
 ```
 
