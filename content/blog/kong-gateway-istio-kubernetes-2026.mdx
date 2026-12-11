@@ -1,0 +1,565 @@
+---
+title: "Kong Gateway with Istio on Kubernetes in 2026: Replacing the Edge, Keeping the Mesh"
+slug: kong-gateway-istio-kubernetes-2026
+description: "How Kong Gateway takes over the edge of a k3s cluster from the Istio ingress gateway while Istio stays the service mesh: versions, sidecar settings, Gateway API, PostgreSQL, Kong Manager, PROXY protocol and the cutover."
+seoTitle: "Kong Gateway Istio Setup: Edge and Mesh on Kubernetes"
+seoDescription: "Run Kong Gateway at the edge and keep Istio as the mesh: sidecar settings, Kong Ingress Controller with Gateway API, PostgreSQL, PROXY protocol, cutover."
+author: jithendar-dharmapuri
+category: kubernetes
+tags: [Kong Gateway, Istio, Kubernetes, k3s, Gateway API, Kong Ingress Controller, PostgreSQL, CloudNativePG, cert-manager, HAProxy]
+contentType: tutorial
+status: draft
+related:
+  - blog/istio-service-mesh-minikube-features-setup-troubleshooting
+  - blog/traefik-minikube-architecture-implementation
+  - blog/cloudnativepg-postgres-cluster-minikube-terraform
+  - blog/lets-encrypt-k3s-cert-manager-automatic-renewal
+sources:
+  - title: "Kong Gateway changelog"
+    url: https://developer.konghq.com/gateway/changelog/
+    publisher: Kong
+  - title: "Kong Gateway breaking changes, deprecations, and known issues"
+    url: https://developer.konghq.com/gateway/breaking-changes/
+    publisher: Kong
+  - title: "Kong Gateway license entity (expired license behaviour)"
+    url: https://developer.konghq.com/gateway/entities/license/
+    publisher: Kong
+  - title: "Docker official image definition for kong"
+    url: https://github.com/docker-library/official-images/blob/master/library/kong
+    publisher: Docker Library
+  - title: "Install Kong Ingress Controller"
+    url: https://developer.konghq.com/kubernetes-ingress-controller/install/
+    publisher: Kong
+  - title: "Kong Ingress Controller: Gateway API"
+    url: https://developer.konghq.com/kubernetes-ingress-controller/gateway-api/
+    publisher: Kong
+  - title: "Kong Ingress Controller: annotation reference"
+    url: https://developer.konghq.com/kubernetes-ingress-controller/reference/annotations/
+    publisher: Kong
+  - title: "Kong Ingress Controller: database-backed deployments"
+    url: https://developer.konghq.com/kubernetes-ingress-controller/deployment-topologies/db-backed/
+    publisher: Kong
+  - title: "Kong Ingress Controller: preserve client IP"
+    url: https://developer.konghq.com/kubernetes-ingress-controller/preserve-client-ip/
+    publisher: Kong
+  - title: "Kong Ingress Controller version support policy"
+    url: https://developer.konghq.com/kubernetes-ingress-controller/support/
+    publisher: Kong
+  - title: "Kong Gateway configuration reference"
+    url: https://developer.konghq.com/gateway/configuration/
+    publisher: Kong
+  - title: "Kong Gateway 3.9 third-party dependencies"
+    url: https://docs.jp.konghq.com/gateway/3.9.x/support/third-party/
+    publisher: Kong
+  - title: "Kong Helm charts (kong and ingress)"
+    url: https://github.com/Kong/charts
+    publisher: Kong
+  - title: "Kong Manager OSS"
+    url: https://github.com/Kong/kong-manager
+    publisher: Kong
+  - title: "Rate Limiting plugin"
+    url: https://developer.konghq.com/plugins/rate-limiting/
+    publisher: Kong
+  - title: "IP Restriction plugin"
+    url: https://developer.konghq.com/plugins/ip-restriction/
+    publisher: Kong
+  - title: "Third Party Load Balancers"
+    url: https://istio.io/latest/docs/ops/integrations/loadbalancers/
+    publisher: Istio
+  - title: "Resource annotations"
+    url: https://istio.io/latest/docs/reference/config/annotations/
+    publisher: Istio
+  - title: "PeerAuthentication"
+    url: https://istio.io/docs/reference/config/security/peer_authentication
+    publisher: Istio
+  - title: "Ambient mode: use Layer 4 security policy"
+    url: https://istio.io/latest/docs/ambient/usage/l4-policy/
+    publisher: Istio
+  - title: "cert-manager: Annotated Gateway resource"
+    url: https://cert-manager.io/docs/usage/gateway/
+    publisher: cert-manager
+  - title: "Cloudflare HTTP headers"
+    url: https://developers.cloudflare.com/fundamentals/reference/http-headers/
+    publisher: Cloudflare
+  - title: "Ingress2gateway"
+    url: https://github.com/kubernetes-sigs/ingress2gateway
+    publisher: Kubernetes SIG Network
+---
+
+<Todo>Drafted 2026-12-11 by Claude from official docs only; nothing was run on the cluster. Target keyword: kong gateway istio. Secondary: kong ingress controller istio sidecar; kong gateway api; kong manager oss; kong postgres; kong proxy protocol. Before publishing: (1) fill every [ASK JITHENDAR] blank in the text: migration status and date, why Kong (the reason in "Why change the edge at all"), sidecar or ambient, DB-less or DB-backed with KIC, chart and release names, NodePort numbers, the CloudNativePG entry for kong, Kong Manager access, the AuthorizationPolicies that name the Istio gateway, the cutover date and results; (2) run `helm template` with the values in Step 3 against kong/ingress 0.24.0 and check that the init-migrations Job, the KONG_PG_* variables from the Secret and KONG_PROXY_LISTEN with proxy_protocol all render; (3) Kong 3.9's docs list PostgreSQL 12 to 16 as tested and the cluster runs PostgreSQL 18: test `kong migrations bootstrap` against it and say what happened; (4) run the commands under "Verify it works" and paste real output; (5) re-check on publish day: newest Kong OSS tag (3.9.5 on 11 Dec), Kong Enterprise (3.16.0.4), KIC 3.5.x, kong/ingress chart 0.24.0, kong/kong chart 3.4.1, Istio 1.32.1, Gateway API v1.7.0, cert-manager v1.21.3, and whether Kong has said anything new about OSS releases after 3.9; (6) confirm that admin_gui_api_url accepts a value with the scheme (`https://localhost:8444`) on 3.9, and that Kong Manager loads through the port-forward; confirm the Kong service and Deployment names (`kubectl -n kong get svc,deploy`) and the service account name used in the AuthorizationPolicy; (7) confirm which source address Kong sees from HAProxy through the NodePort, so trusted_ips is right; (8) add a diagram: Cloudflare, HAProxy on each worker, Kong proxy pods with a sidecar (inbound off, outbound on), app pods in the mesh, istiod, and the CloudNativePG database outside the mesh.</Todo>
+
+My cluster's edge has changed twice this year: Traefik went first, then the Istio ingress gateway took over. Now I'm moving the edge to Kong Gateway and keeping Istio for everything behind it. Most "Kong with Istio" guides are from 2020 and Kong 2.x, written before Gateway API, before ambient mode and before Kong changed how it ships its open-source build.
+
+This post covers why the edge and the mesh are different jobs, what the current Kong releases are, the three decisions that shape the install, the Helm values, the Gateway API resources, PROXY protocol behind Cloudflare and HAProxy, and a cutover from the Istio ingress gateway with a way back.
+
+It's for people who already run Istio and want an API gateway at the edge without giving up the mesh. Versions and settings come from the official docs, checked on 11 December 2026. What runs on my cluster is marked as such.
+
+::toc
+
+## Why change the edge at all
+
+The cluster behind jithendar.com is k3s v1.37.2+k3s1 on Contabo, one control plane and three workers. Requests go from Cloudflare (proxied) to HAProxy on each worker, which sends PROXY protocol v2 to the Istio ingress gateway's NodePort, where TLS ends with a cert-manager wildcard certificate. Behind it, Istio is the mesh, Argo CD deploys the apps and CloudNativePG runs one shared PostgreSQL 18 cluster.
+
+That works. So why change it? [ASK JITHENDAR: the honest reason in one or two sentences, for example wanting a real API gateway with plugins and a UI at the edge, learning Kong properly, and preparing for Kong's AI gateway.] Where the move stands today: [ASK JITHENDAR: migration status in one line, for example Kong running beside the Istio gateway, or cut over on a date].
+
+The split that makes this work is old but still right:
+
+- **North-south traffic** comes from the internet. It needs public TLS, client IP handling, rate limits, allow lists, auth plugins and a place to see all of that. That's an API gateway's job.
+- **East-west traffic** goes between services. It needs workload identity, mTLS, retries and telemetry for every hop. That's the mesh's job.
+
+Istio's ingress gateway can do the edge, but each tool is better at its own half. The question is only how they meet.
+
+## What's current in December 2026
+
+The picture changed with Kong 3.10, so check it before copying an older guide. These are the versions I checked on 11 December 2026.
+
+| Piece | Version | Note |
+| --- | --- | --- |
+| Kong Gateway OSS | 3.9.5 | Newest tag in Kong/kong, and the newest tag (`kong:3.9.5`, also `3.9` and `latest`) of the Docker official image |
+| Kong Gateway Enterprise | 3.16.0.4 (30 Nov 2026) | The `kong/kong-gateway` image that Kong's own install guide uses |
+| Kong Ingress Controller (KIC) | 3.5.x (3.5.15) | LTS, supported until 18 December 2027 |
+| Helm chart `kong/ingress` | 0.24.0 | Deploys KIC and Kong as two releases of the `kong` chart (3.2.0) |
+| Helm chart `kong/kong` | 3.4.1 | Default image `kong` tag `3.9`, KIC image tag `3.5` |
+| Istio | 1.32.1 | |
+| Gateway API | v1.7.0 | k3s v1.37 bundles the CRDs through its `gateway-api-crd` chart |
+| cert-manager | v1.21.3 | |
+
+The part that matters most: **there is no open-source Kong Gateway release after 3.9.x.** From 3.10 on, Kong's releases are Enterprise releases, and its breaking-changes page says "free mode" (the Enterprise image without a license) is deprecated and will be removed, after which no license behaves like an expired one. The license page lists what that means: entity configuration becomes read-only, traffic keeps flowing on the existing configuration, new nodes can't start in DB-less mode, and restarts break in DB-less mode and with KIC.
+
+So a self-hosted, unlicensed setup runs the OSS `kong:3.9` image, which is also the `kong/ingress` chart's default. I'm on [ASK JITHENDAR: `kong:3.9.5` OSS, or something else]. Careful: Kong's current KIC install guide sets the gateway image to `kong/kong-gateway` 3.16 with Konnect settings. Copy that values file as it is and you're running Enterprise.
+
+## Architecture
+
+| Piece | Where | Role |
+| --- | --- | --- |
+| Cloudflare | Proxied DNS for jithendar.com | TLS to visitors, then Full (strict) TLS to the origin |
+| HAProxy | Every worker, ports 80 and 443 | Sends PROXY protocol v2 to a NodePort |
+| Kong proxy pods | Namespace `kong` | TLS termination, routing, plugins |
+| Kong Ingress Controller | Namespace `kong` | Turns Gateway API and Kong CRDs into Kong configuration |
+| PostgreSQL | CloudNativePG cluster, namespace `postgres-db` | Kong's database, if DB-backed |
+| Istio | istiod plus sidecars in app namespaces | mTLS and policy for every hop after Kong |
+| cert-manager | ClusterIssuer `letsencrypt-dns` | Certificate for the Kong listeners |
+
+The only change on the path is the box after HAProxy: today it's the Istio ingress gateway, after the cutover it's Kong.
+
+## Three decisions before you install
+
+### 1. Kong inside the mesh, or not
+
+Without a sidecar, Kong talks plain HTTP to your apps, and with `PeerAuthentication` set to STRICT they refuse it. Istio's page on third-party load balancers says what to do: add a sidecar, **disable inbound redirection** (which also keeps the client IP), and **send requests to Services, not pod IPs**, because "Istio sidecars can only properly function when requests are sent to Services, not to specific pod IPs."
+
+Both map to Kong settings:
+
+- The `kong` chart already puts `traffic.sidecar.istio.io/includeInboundPorts: ""` on Kong pods. An empty list "will disable all inbound redirection", says Istio's annotation reference. HAProxy reaches Kong directly, and Kong's calls to your apps leave through the sidecar with mTLS.
+- The Service annotation `ingress.kubernetes.io/service-upstream: "true"` makes Kong send to the Service's address instead of pod IPs, so the sidecar load balances. Put it on every Service behind Kong.
+
+The `kong/ingress` chart also sets `traffic.sidecar.istio.io/excludeOutboundPorts: "8444"` on the controller, so its calls to Kong's Admin API skip its sidecar. Keep it.
+
+**Ambient mode** is the alternative: the label `istio.io/dataplane-mode=ambient` and ztunnel instead of a sidecar. The catch, from Istio's docs: with STRICT, ambient "pods will only accept mTLS-encrypted traffic", so HAProxy's plain connections to Kong would be refused, and ambient doesn't support DISABLE even per port. The Kong namespace would have to stay PERMISSIVE (ambient's default). I haven't tested Kong in ambient.
+
+My mesh runs in [ASK JITHENDAR: sidecar mode or ambient mode], so the rest of this post uses [ASK JITHENDAR: sidecar / ambient]. Is mesh-wide mTLS STRICT on the cluster? [ASK JITHENDAR: yes or no].
+
+### 2. DB-less or PostgreSQL
+
+Kong's advice is clear: "Database backed deployments should only be used in a small set of circumstances"; new projects should use DB-less with gateway discovery. I still chose PostgreSQL, for three things:
+
+- **Kong Manager OSS can edit.** It's bundled with Kong 3.4 and later; without a database there's nowhere to save edits.
+- **The `cluster` rate-limiting policy.** Kong 3.9's plugin schema only offers it when a database is configured.
+- **Configuration that survives a restart** without KIC pushing it again.
+
+The cost is migrations on every upgrade and one more database to back up. With CloudNativePG already running, that's one more entry in a list.
+
+One real risk: Kong 3.9's third-party support page lists PostgreSQL 16, 15, 14, 13 and 12. My cluster runs PostgreSQL 18. [ASK JITHENDAR: did `kong migrations bootstrap` and normal operation work on PostgreSQL 18, and anything odd you saw.]
+
+With KIC on a DB-backed Kong, Kubernetes is the source of truth for whatever KIC manages. Treat those as read-only in Kong Manager, or the controller overwrites your edits. My split is [ASK JITHENDAR: what KIC manages (Gateway API routes) and what, if anything, you create in Kong Manager or with Terraform/decK].
+
+### 3. Gateway API or Kong's own resources
+
+KIC reads Ingress, Gateway API and Kong's CRDs (KongPlugin, KongConsumer and more). I use Gateway API for routing and KongPlugin only for what Gateway API can't express, so routes stay portable. The [ingress-to-Gateway-API migration post](/blog/migrate-ingress-to-gateway-api-k3s-ingress2gateway) is the other half of this series.
+
+Kong doesn't provision Gateways itself. KIC only reconciles a GatewayClass that carries the annotation `konghq.com/gatewayclass-unmanaged: "true"` and uses `controllerName: konghq.com/kic-gateway-controller`. Without Kong Operator, every Gateway on that controller merges into one configuration on every Kong pod. One Gateway is the simple choice.
+
+## Step 1: the database
+
+My CloudNativePG setup creates one role and one database per application from a Terraform map, and writes a `postgres-db-credentials` Secret into the application's namespace (described in my [CloudNativePG post](/blog/cloudnativepg-postgres-cluster-minikube-terraform)). Kong is one more entry:
+
+```hcl
+postgres_databases = {
+  # ...existing applications
+  kong = { namespace = "kong" }
+}
+```
+
+[ASK JITHENDAR: confirm the entry and the host Kong uses: the PgBouncer pooler `postgres-cluster-pooler-rw.postgres-db.svc` or the primary.]
+
+The database namespace isn't in the mesh. A sidecar on the Kong pod sends plain TCP to it, since Istio's automatic mTLS sees no sidecar at the other end.
+
+## Step 2: Gateway API CRDs
+
+KIC only reconciles Gateway API resources if the CRDs exist **before** it starts. k3s v1.37 installs the standard CRDs itself through the `gateway-api-crd` system chart, so on k3s check before you apply anything:
+
+```bash
+kubectl get crd gateways.gateway.networking.k8s.io \
+  -o jsonpath='{.metadata.annotations.gateway\.networking\.k8s\.io/bundle-version}{"\n"}'
+kubectl -n kube-system get helmchart gateway-api-crd
+```
+
+If they're there, don't also apply the upstream YAML. Two owners for the same CRDs will fight. On a cluster without them:
+
+```bash
+kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml
+```
+
+Kong's KIC install guide uses v1.6.2. [ASK JITHENDAR: paste the bundle-version from the cluster.]
+
+## Step 3: install Kong and the controller
+
+The chart is `kong/ingress`:
+
+```bash
+helm repo add kong https://charts.konghq.com
+helm repo update
+kubectl create namespace kong
+kubectl label namespace kong istio-injection=enabled   # sidecar mode only
+helm upgrade --install kong kong/ingress -n kong --version 0.24.0 --values values.yaml
+```
+
+In my setup Argo CD renders the same chart and values from Git instead of `helm upgrade`. [ASK JITHENDAR: the Argo CD Application or Terraform resource, shortened.]
+
+The values that matter, with the reason for each (shortened, placeholders where only my cluster knows the answer):
+
+```yaml
+controller:
+  ingressController:
+    ingressClass: kong
+  # The chart already sets traffic.sidecar.istio.io/excludeOutboundPorts: "8444" here.
+
+gateway:
+  image:
+    repository: kong          # OSS image, not kong/kong-gateway
+    tag: "3.9.5"
+  replicaCount: 2
+  env:
+    role: traditional
+    database: postgres
+    pg_host: postgres-cluster-pooler-rw.postgres-db.svc
+    pg_port: "5432"
+    pg_database: kong
+    pg_user:
+      valueFrom:
+        secretKeyRef:
+          name: postgres-db-credentials
+          key: username
+    pg_password:
+      valueFrom:
+        secretKeyRef:
+          name: postgres-db-credentials
+          key: password
+    # Client IP from the PROXY protocol header, trusted only from inside the cluster.
+    real_ip_header: proxy_protocol
+    trusted_ips: "REPLACE_ME_POD_CIDR,REPLACE_ME_NODE_PRIVATE_CIDR"
+    # Kong Manager is reached through a port-forward (Step 6).
+    admin_gui_url: http://localhost:8002
+    admin_gui_api_url: https://localhost:8444
+  proxy:
+    type: NodePort
+    http:
+      nodePort: REPLACE_ME_HTTP_NODEPORT
+      parameters: [proxy_protocol]
+    tls:
+      nodePort: REPLACE_ME_HTTPS_NODEPORT
+      parameters: [http2, proxy_protocol]
+  manager:
+    enabled: true
+    type: ClusterIP           # the kong chart's default is NodePort
+  # The kong chart already sets these pod annotations:
+  #   traffic.sidecar.istio.io/includeInboundPorts: ""
+  #   kuma.io/gateway: enabled
+  # and sidecar.istio.io/inject: false on the migrations Jobs.
+```
+
+Why each part:
+
+- **`env`** becomes `KONG_*` variables. Entries with `valueFrom` read a Secret, so the password stays out of Git.
+- **`parameters: [proxy_protocol]`** adds the flag to `KONG_PROXY_LISTEN`. HAProxy sends a PROXY v2 header on every connection, and a listener without the flag sees a broken request. Kong's client-IP docs show the same as `KONG_PROXY_LISTEN="0.0.0.0:8000 proxy_protocol, 0.0.0.0:8443 ssl proxy_protocol"` and `KONG_REAL_IP_HEADER=proxy_protocol`.
+- **`trusted_ips`** decides whose PROXY header Kong believes. Kong checks it against the address of the connection it receives, which is the node or pod address that kube-proxy hands over after the NodePort, not HAProxy's public address. The k3s default pod CIDR is `10.42.0.0/16`. [ASK JITHENDAR: the pod CIDR and the private network CIDR on the Contabo cluster.] Never use `0.0.0.0/0,::/0` on an edge.
+- **`manager.type: ClusterIP`**, because Kong Manager OSS has no login and the chart's default is NodePort.
+- **The migrations Jobs** get no sidecar by default, which matters: a Job with a sidecar never completes.
+
+### What the client IP will be
+
+With `real_ip_header: proxy_protocol`, Kong's client address is the one HAProxy received the connection from: behind Cloudflare, a **Cloudflare** address. The visitor is in `CF-Connecting-IP`, which Cloudflare sets to "the client IP address connecting to Cloudflare". So you choose:
+
+- Keep `proxy_protocol` as the real IP and the client IP is Cloudflare's. You can then allow only Cloudflare's ranges with the IP Restriction plugin (Step 5), the same origin lock the Istio gateway enforces today. Log `CF-Connecting-IP` for the visitor's address.
+- Or set `real_ip_header: X-Forwarded-For` with `real_ip_recursive: "on"` and Cloudflare's ranges in `trusted_ips`. The client IP is then the visitor's, but an IP allow list can no longer tell Cloudflare apart from a direct connection.
+
+I use [ASK JITHENDAR: which one, and why].
+
+## Step 4: GatewayClass, Gateway and the certificate
+
+The certificate comes from my existing DNS-01 ClusterIssuer. Without a ReferenceGrant a Gateway only reads Secrets in its own namespace, so the Certificate goes in `kong`:
+
+```yaml
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: jithendar-com
+  namespace: kong
+spec:
+  secretName: jithendar-com-kong-tls
+  dnsNames:
+    - jithendar.com
+    - "*.jithendar.com"
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-dns
+```
+
+Let's Encrypt allows five certificates a week for the same set of names, so experiment with the staging issuer. cert-manager can also create the Certificate from Gateway annotations (`config.gatewayAPI.enabled: true` in cert-manager 1.21, `config.enableGatewayAPI: true` in 1.20). For one wildcard I prefer the explicit resource.
+
+Then the class and the Gateway:
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: kong
+  annotations:
+    konghq.com/gatewayclass-unmanaged: "true"
+spec:
+  controllerName: konghq.com/kic-gateway-controller
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: kong
+  namespace: kong
+spec:
+  gatewayClassName: kong
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+      allowedRoutes:
+        namespaces:
+          from: All
+    - name: https
+      port: 443
+      protocol: HTTPS
+      hostname: "*.jithendar.com"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: jithendar-com-kong-tls
+      allowedRoutes:
+        namespaces:
+          from: All
+    - name: https-apex
+      port: 443
+      protocol: HTTPS
+      hostname: jithendar.com
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: jithendar-com-kong-tls
+      allowedRoutes:
+        namespaces:
+          from: All
+```
+
+Listener ports are the proxy **Service** ports, which map to Kong's 8000 and 8443. Without a matching Kong listen, the Gateway's status says `PortUnavailable`.
+
+## Step 5: routes and plugins
+
+An HTTPRoute for the site, in the app's namespace, attached to the HTTPS listeners:
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: jithendar-com
+  namespace: jithendar
+  annotations:
+    konghq.com/plugins: cloudflare-only,site-rate-limit
+spec:
+  parentRefs:
+    - name: kong
+      namespace: kong
+      sectionName: https-apex
+    - name: kong
+      namespace: kong
+      sectionName: https
+  hostnames:
+    - jithendar.com
+    - www.jithendar.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: REPLACE_ME_SITE_SERVICE
+          port: 80
+```
+
+And a second one on the `http` listener that only redirects to HTTPS:
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: jithendar-com-redirect
+  namespace: jithendar
+spec:
+  parentRefs:
+    - name: kong
+      namespace: kong
+      sectionName: http
+  hostnames:
+    - jithendar.com
+    - www.jithendar.com
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+```
+
+The Service it points at needs the mesh annotation from decision 1:
+
+```bash
+kubectl -n jithendar annotate service REPLACE_ME_SITE_SERVICE ingress.kubernetes.io/service-upstream=true
+```
+
+(In Git, of course, not with `kubectl annotate`.)
+
+The two plugins are KongPlugin resources in the same namespace as the route. `konghq.com/plugins` is the one Kong annotation that its reference lists for HTTPRoute:
+
+```yaml
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: cloudflare-only
+  namespace: jithendar
+plugin: ip-restriction
+config:
+  allow:
+    - REPLACE_ME_CLOUDFLARE_RANGES   # every range from Cloudflare's published IPv4 and IPv6 lists
+  status: 403
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: site-rate-limit
+  namespace: jithendar
+plugin: rate-limiting
+config:
+  minute: REPLACE_ME
+  policy: local
+```
+
+Both plugins are in Kong OSS 3.9. `policy: local` keeps counters in each Kong pod's memory, so with two pods the real limit is up to twice the number. `cluster` keeps them in PostgreSQL and is exact, at the cost of database writes on every request. `redis` would use a Redis-compatible store, which on my cluster means Valkey with Sentinel. I use [ASK JITHENDAR: which policy and limits].
+
+### Bringing the Istio routes across
+
+Today every route is an Istio VirtualService bound to the Istio Gateway. [ingress2gateway](https://github.com/kubernetes-sigs/ingress2gateway) has an `istio` provider that reads Istio Gateways and VirtualServices and writes Gateway API resources, including ReferenceGrants for cross-namespace references:
+
+```bash
+ingress2gateway print --providers=istio -A > from-istio.yaml
+```
+
+Then change every `parentRefs` to the Kong Gateway and drop the generated Gateway. Read the warnings it prints: fields with no Gateway API equivalent are logged and skipped. How I review that output is in the [migration post](/blog/migrate-ingress-to-gateway-api-k3s-ingress2gateway). [ASK JITHENDAR: how many VirtualServices you moved, and which ones needed hand edits.]
+
+## Step 6: Kong Manager OSS
+
+Kong Manager OSS's README calls it "intended to be a local testing tool". It has no login, and neither does the OSS Admin API behind it. So I don't publish it and use a port-forward:
+
+```bash
+kubectl -n kong port-forward deploy/kong-gateway 8002:8002 8444:8444
+```
+
+Open `http://localhost:8002`. It calls the Admin API at `admin_gui_api_url`, so accept Kong's self-signed certificate on `https://localhost:8444` once.
+
+Port 8444 is open on every Kong pod for the controller, so any pod that reaches it can reconfigure the edge. A NetworkPolicy that admits only the controller closes that. [ASK JITHENDAR: do you run that NetworkPolicy, or another way of exposing Kong Manager, such as behind Cloudflare Access.]
+
+## Step 7: cut over from the Istio ingress gateway
+
+The cutover is one value in Ansible: the NodePort that HAProxy on each worker sends traffic to. Today port 80 goes to NodePort 31080 and 443 to 31443, both on the Istio ingress gateway.
+
+1. **Run both.** Kong listens on its own NodePorts while the Istio gateway still serves the site.
+2. **Test Kong from a worker.** Kong expects a PROXY header, and curl can send one:
+
+   ```bash
+   curl -sk --haproxy-protocol \
+     --resolve jithendar.com:REPLACE_ME_HTTPS_NODEPORT:REPLACE_ME_NODE_PRIVATE_IP \
+     -o /dev/null -w '%{http_code}\n' \
+     https://jithendar.com:REPLACE_ME_HTTPS_NODEPORT/
+   ```
+
+   That's a PROXY v1 header, which the listener accepts too. The IP restriction should answer 403, since the node isn't Cloudflare. To check the page itself, use a test hostname without that plugin.
+3. **Move the authorization policies.** Any Istio `AuthorizationPolicy` that allows traffic from the Istio gateway's identity has to allow Kong's identity instead, `cluster.local/ns/kong/sa/REPLACE_ME_KONG_SERVICE_ACCOUNT`. [ASK JITHENDAR: which policies named the ingress gateway.]
+4. **Switch HAProxy** to Kong's NodePorts in the Ansible edge template and run the edge playbook. Cloudflare doesn't change.
+5. **Watch** Kong's access logs, the 5xx rate in Grafana and Kiali.
+
+**Rollback** is the reverse: put 31080 and 31443 back and run the playbook. Leave the Istio ingress gateway running until Kong has carried the site for [ASK JITHENDAR: how long you waited], then remove it.
+
+I cut over on [ASK JITHENDAR: date], and [ASK JITHENDAR: what happened].
+
+## Verify it works
+
+<Todo>Run these on the cluster and paste the real output before publishing.</Todo>
+
+```bash
+# Controller and gateway pods, with sidecars (2/2 in sidecar mode)
+kubectl -n kong get pods
+# The class is accepted and the Gateway is programmed
+kubectl get gatewayclass kong
+kubectl -n kong get gateway kong
+# Every route accepted, every backend resolved
+kubectl get httproute -A
+kubectl -n jithendar describe httproute jithendar-com
+# The certificate
+kubectl -n kong get certificate jithendar-com
+# What the internet sees
+curl -sI https://jithendar.com | head -5
+```
+
+[ASK JITHENDAR: paste the output of the commands above from the cluster.]
+
+Two more checks that are easy to forget:
+
+- **mTLS to the apps.** In Kiali, the edge from the Kong workload to the site should show the padlock. `istioctl proxy-status` should list the Kong pods. [ASK JITHENDAR: paste or describe.]
+- **The real client IP.** Compare `CF-Connecting-IP` in Kong's access log with your own public address. [ASK JITHENDAR: what the log shows.]
+
+## Common problems
+
+These come from the docs, not from my cluster.
+
+- **Broken-header errors on every request.** `proxy_protocol` is missing on the listener while HAProxy sends PROXY v2, or the reverse.
+- **The client IP is a 10.x address.** `trusted_ips` lacks the address Kong receives connections from, so the PROXY header is ignored.
+- **Apps answer 503, or STRICT mTLS rejects Kong.** No sidecar, or Kong sends to pod IPs. Check the namespace label and `ingress.kubernetes.io/service-upstream`.
+- **Requests leave Kong without mTLS.** A sidecar matches HTTP by host. Check the Host header Kong sends upstream (`konghq.com/host-header` on the Service).
+- **Routes are ignored.** The CRDs arrived after KIC started. Restart the controller.
+- **Edits in Kong Manager disappear.** KIC owns those entities and wrote its version back.
+
+What went wrong for me: [ASK JITHENDAR: the real problems, with error messages.]
+
+## What I'd do next
+
+These are plans, not things running today.
+
+- **Kong's AI gateway** for the model calls LiteLLM handles today, compared in [LiteLLM vs Kong AI Gateway vs Envoy AI Gateway](/blog/litellm-vs-kong-ai-gateway-vs-envoy-ai-gateway). First check which AI plugins are in OSS 3.9.
+- **A decision on 3.9.** With no OSS release after 3.9.x, the 2027 choice is 3.9 patches, Enterprise, or another gateway. I want it decided before an upgrade forces it.
+- **The Kong configuration in Git as well**, for anything KIC doesn't own. [ASK JITHENDAR: decK or Terraform, if planned.]
+
+## Summary
+
+- Kong takes north-south, Istio keeps east-west. They meet at Kong's sidecar: inbound off, outbound on, traffic sent to Services.
+- Open-source Kong Gateway is 3.9.x in December 2026. Kong's install guide defaults to Enterprise, so set the image yourself.
+- KIC needs an unmanaged GatewayClass and Gateway API CRDs before it starts. k3s ships them.
+- PostgreSQL buys an editable Kong Manager and `cluster` rate limiting, against Kong's advice for new installs and outside 3.9's tested PostgreSQL versions.
+- Behind Cloudflare and HAProxy, PROXY protocol gives Kong Cloudflare's address: good for an origin lock, not for per-visitor limits.
+- Cut over by changing HAProxy's NodePort, and keep the old gateway until you're sure.
+

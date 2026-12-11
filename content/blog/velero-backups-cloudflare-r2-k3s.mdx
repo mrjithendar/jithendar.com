@@ -1,0 +1,507 @@
+---
+title: "Velero Backups to Cloudflare R2 on k3s: Setup, Schedules and a Real Restore"
+slug: velero-backups-cloudflare-r2-k3s
+description: "How to back up a k3s cluster to Cloudflare R2 with Velero and the AWS plugin: a scoped R2 token, the BackupStorageLocation, file system backup for local-path volumes, schedules and a restore test."
+seoTitle: "Velero and Cloudflare R2 on k3s: Setup and Restore"
+seoDescription: "Velero to Cloudflare R2 on k3s: scoped token, BackupStorageLocation, Kopia file system backup for local-path, schedules with TTL and a tested restore."
+author: jithendar-dharmapuri
+category: kubernetes
+tags: [Velero, Cloudflare R2, k3s, Kubernetes, Backup, Disaster Recovery, Kopia, Object Storage, DevOps, SRE]
+contentType: tutorial
+status: draft
+related:
+  - blog/15-essential-kubernetes-tools-devops-engineers-2026-part-2
+  - blog/contabo-k3s-terraform-ansible-github-actions
+  - blog/cloudnativepg-postgres-cluster-minikube-terraform
+  - blog/lancedb-cloudflare-r2-seo-agent-admin-browser
+sources:
+  - title: "Velero v1.19 documentation: File System Backup"
+    url: https://velero.io/docs/v1.19/file-system-backup/
+    publisher: Velero
+  - title: "Velero v1.19 documentation: Restore Reference"
+    url: https://velero.io/docs/v1.19/restore-reference/
+    publisher: Velero
+  - title: "Velero v1.19 documentation: Resource filtering and resource policies"
+    url: https://velero.io/docs/v1.19/resource-filtering/
+    publisher: Velero
+  - title: "Velero v1.19 documentation: Schedule API type"
+    url: https://velero.io/docs/v1.19/api-types/schedule/
+    publisher: Velero
+  - title: "Velero v1.19 documentation: How Velero works"
+    url: https://velero.io/docs/v1.19/how-velero-works/
+    publisher: Velero
+  - title: "Velero v1.19 documentation: Customize installation"
+    url: https://velero.io/docs/v1.19/customize-installation/
+    publisher: Velero
+  - title: "Velero releases"
+    url: https://github.com/velero-io/velero/releases
+    publisher: GitHub
+  - title: "Velero plugin for AWS: README and compatibility table"
+    url: https://github.com/velero-io/velero-plugin-for-aws
+    publisher: GitHub
+  - title: "Velero plugin for AWS: BackupStorageLocation reference"
+    url: https://github.com/velero-io/velero-plugin-for-aws/blob/main/backupstoragelocation.md
+    publisher: GitHub
+  - title: "Velero Helm chart"
+    url: https://github.com/vmware-tanzu/helm-charts/tree/main/charts/velero
+    publisher: GitHub
+  - title: "Cloudflare R2: S3 API compatibility"
+    url: https://developers.cloudflare.com/r2/api/s3/api/
+    publisher: Cloudflare
+  - title: "Cloudflare R2: Authentication and API tokens"
+    url: https://developers.cloudflare.com/r2/api/tokens/
+    publisher: Cloudflare
+  - title: "Cloudflare R2: Pricing"
+    url: https://developers.cloudflare.com/r2/pricing/
+    publisher: Cloudflare
+  - title: "Cloudflare R2: Object lifecycles"
+    url: https://developers.cloudflare.com/r2/buckets/object-lifecycles/
+    publisher: Cloudflare
+  - title: "Cloudflare R2: Data security"
+    url: https://developers.cloudflare.com/r2/reference/data-security/
+    publisher: Cloudflare
+  - title: "Cloudflare status: AWS S3 SDK compatibility inconsistencies with R2"
+    url: https://www.cloudflarestatus.com/incidents/t5nrjmpxc1cj
+    publisher: Cloudflare
+  - title: "rancher/local-path-provisioner"
+    url: https://github.com/rancher/local-path-provisioner
+    publisher: GitHub
+---
+<Todo>Drafted 2026-12-11 by Claude from official docs only; nothing was run on the cluster.
+
+Target keyword: velero cloudflare r2. Secondary: velero s3 compatible storage; velero k3s; velero restore test; r2 no egress fees; velero local-path.
+
+Before publishing:
+1. IMPORTANT, check first: are the cluster's local-path PVs of type hostPath or local? Run the command in Step 2. Velero's file system backup skips hostPath PVs (it logs a warning and moves on), and local-path-provisioner creates hostPath by default. If yours are hostPath, existing backups may hold no volume data. Rewrite Step 2 with what you found.
+2. [ASK JITHENDAR] blanks in the text: the bucket name and whether it is EU-jurisdiction; whether Velero was installed with the CLI, the Helm chart or Argo CD; whether you set checksumAlgorithm; the real Schedule (name, cron, TTL, excluded namespaces); the CloudNativePG namespace and cluster name; which namespace you used for the restore test and its data size; backup size in R2 and monthly cost; backup and restore timings; the reclaim policy of local-path on Contabo; anything that went wrong.
+3. Paste real output from the cluster for: velero version, velero backup-location get, velero schedule get, velero backup describe --details, velero restore describe --details, kubectl -n velero get podvolumerestores, and the marker-file check.
+4. Re-check versions on the day you publish: Velero v1.19.0 and velero-plugin-for-aws v1.15.0 (Docker Hub tag seen; confirm the GitHub release page), Helm chart velero 12.2.5 with appVersion 1.18.2 (read from Chart.yaml on main; run helm search repo vmware-tanzu/velero --versions to confirm it is published), the CLI tarball URL pattern, and Velero 1.19 support for Kubernetes 1.37 in the compatibility matrix.
+5. Confirm the CloudNativePG PVC label used in the volume policy (kubectl get pvc -n the-namespace --show-labels).
+6. Confirm the kubelet directory on a worker is /var/lib/kubelet (ls /var/lib/kubelet/pods on worker-1); the text says no node-agent change is needed on k3s.
+7. The two sibling links (/blog/cloudnativepg-backups-cloudflare-r2-barman-cloud-plugin and /blog/kubernetes-disaster-recovery-test-k3s-restore-r2) are drafts too: publish all three together or remove the links.
+8. Add a diagram: cluster (Velero server, node-agent per worker, local-path volumes) to R2 bucket (backups/ and kopia/ prefixes), with the scoped token.</Todo>
+
+Velero is the usual answer to "how do I back up a Kubernetes cluster", and its docs walk you through AWS, Azure and GCP. Cloudflare R2 isn't on that list, even though it speaks the S3 API and has one property that matters a lot for backups: **no egress fees**. Every restore, every restore test and every "let me just check what's in that backup" downloads data, and on R2 none of that costs bandwidth.
+
+This is the setup I use on my k3s cluster: Velero with the AWS plugin pointed at an R2 bucket, file system backup for the volumes, a schedule with a TTL, and a restore into a scratch namespace to prove the backups actually hold data. I first set Velero up against R2 for my MOKS cluster, and the same setup now covers the k3s cluster at Contabo that runs this site.
+
+It's for anyone running k3s, or any cluster without a cloud snapshot API, who wants off-cluster backups without paying to read them back. Commands follow the Velero 1.19 and R2 docs as of 11 December 2026.
+
+::toc
+
+## Why R2, and what Velero needs from it
+
+Velero writes two kinds of data to object storage:
+
+- **Resource backups**: a tarball of the Kubernetes objects (Deployments, Secrets, ConfigMaps, CRs) plus metadata, under `backups/` in the bucket.
+- **Volume data**: with file system backup, Velero's node-agent copies the files inside each pod volume into a Kopia repository in the same bucket.
+
+The AWS plugin talks plain S3, so R2 works with three settings: a custom endpoint, the region `auto`, and path-style addressing.
+
+The cost model is the other reason. R2 charges for storage and operations, not for data leaving it, and a restore test reads everything back every time you run it. More on cost at the end.
+
+## The pieces
+
+| Piece | What it is | Version I checked on 11 December 2026 |
+| --- | --- | --- |
+| R2 bucket | Private bucket for Velero only | [ASK JITHENDAR: bucket name, and whether it's in the EU jurisdiction] |
+| R2 API token | Object Read & Write, scoped to that one bucket | n/a |
+| Velero server | Deployment in namespace `velero` | v1.19.0 |
+| AWS plugin | `velero/velero-plugin-for-aws`, the S3 object store plugin | v1.15.0 (the plugin line for Velero 1.19.x) |
+| node-agent | DaemonSet that reads pod volumes from `/var/lib/kubelet/pods` | same as Velero |
+| Kopia | Uploader inside node-agent, deduplicated and incremental | bundled (Kopia 0.23.1 in Velero 1.19) |
+| Storage | `local-path` StorageClass, folders on each worker's disk | installed by my platform stack |
+| Cluster | k3s v1.37.2+k3s1, one control plane and three workers | from [the Contabo build](/blog/contabo-k3s-terraform-ansible-github-actions) |
+
+Two version notes. Velero 1.19 moved its code to `github.com/velero-io/velero`; the `velero/velero` images didn't change. And 1.19 **removed the Restic path**: Kopia is the only uploader, and Restic backups can't be restored after the upgrade.
+
+## Step 1: the R2 bucket and a scoped token
+
+Create a bucket for Velero alone, in the dashboard (R2 object storage, Create bucket) or with Wrangler:
+
+```bash
+npx wrangler r2 bucket create REPLACE_ME_BUCKET
+```
+
+Then create the S3 credentials. In the dashboard: **R2 object storage → Overview → Account Details → Manage (API Tokens)**. Choose **Create Account API token**, so the token isn't tied to your own user, and pick:
+
+- **Permission: Object Read & Write.** Velero reads, writes, lists and deletes objects. It never needs to create buckets or change bucket settings, so the Admin permissions are more than it needs.
+- **Specify bucket(s): only the Velero bucket.** Bucket scoping is only available with the Object permissions, which is one more reason to use them.
+
+You get an **Access Key ID** and a **Secret Access Key**. The secret is shown once. Put both in a credentials file in the format the AWS plugin expects, and keep it out of Git:
+
+```ini
+# credentials-r2
+[default]
+aws_access_key_id=REPLACE_ME
+aws_secret_access_key=REPLACE_ME
+```
+
+Your account ID is in the dashboard too; the endpoint is `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`. If you created the bucket in a jurisdiction, the endpoint changes: an EU bucket is only reachable at `https://<ACCOUNT_ID>.eu.r2.cloudflarestorage.com`.
+
+:::callout{type="warning" title="Treat this bucket like your Secrets"}
+The resource tarballs contain every Secret Velero backs up, base64-encoded but not encrypted by Velero. R2 encrypts all objects at rest (AES-256), but anyone holding the token can read them. Velero's docs also say plainly that Kopia uses a static, common encryption key, so anyone with access to the bucket can decrypt the volume data. Scope the token to this bucket, keep it in a password manager, and give it to nothing else.
+:::
+
+## Step 2: check what kind of volumes you have (the k3s trap)
+
+This is the part no generic guide covers, and it decides whether your volume backups contain anything.
+
+k3s ships with `local-path-provisioner`, and on my Contabo cluster the platform stack installs its own `local-path` StorageClass instead. Either way it's the same provisioner, and it can create two kinds of PersistentVolume: `hostPath` or `local`. **The default is `hostPath`.**
+
+Velero's docs say it plainly: "hostPath volumes are not supported. Local persistent volumes are supported." A hostPath volume isn't mounted under `/var/lib/kubelet/pods`, so the node-agent can't find it. Velero checks the PV behind every PVC, logs `is a hostPath volume which is not supported for pod volume backup, skipping`, and the backup still completes. You find out when you restore an empty folder.
+
+Check your PVs:
+
+```bash
+kubectl get pv -o custom-columns='NAME:.metadata.name,CLASS:.spec.storageClassName,HOSTPATH:.spec.hostPath.path,LOCAL:.spec.local.path,RECLAIM:.spec.persistentVolumeReclaimPolicy'
+```
+
+[ASK JITHENDAR: paste the output of this command from the Contabo cluster, and say whether the local-path PVs show a HOSTPATH or a LOCAL path]
+
+If they're hostPath, switch the StorageClass to create `local` volumes. The provisioner reads an annotation on the StorageClass, `defaultVolumeType: local`; in its Helm chart that's one value:
+
+```yaml
+# values for the local-path-provisioner chart
+storageClass:
+  name: local-path
+  defaultVolumeType: local
+```
+
+This only affects **new** PVs. To move a workload, copy its data out, recreate the PVC as a `local` PV and copy it back. For a database, use its own backup tool instead (Step 5).
+
+[ASK JITHENDAR: what you found and what you changed, if anything]
+
+## Step 3: install Velero
+
+There are two supported ways: the `velero install` CLI command and the Helm chart from `vmware-tanzu/helm-charts`. I show the CLI in full, because on 11 December 2026 it's the only one that installs the current release; the chart follows below.
+
+[ASK JITHENDAR: which of the two you used on the Contabo cluster, and whether Argo CD or Terraform manages it]
+
+### The CLI path
+
+Get the client from the release page:
+
+```bash
+VELERO_VERSION=v1.19.0
+curl -fsSLO "https://github.com/velero-io/velero/releases/download/${VELERO_VERSION}/velero-${VELERO_VERSION}-linux-amd64.tar.gz"
+tar -xzf "velero-${VELERO_VERSION}-linux-amd64.tar.gz"
+sudo install "velero-${VELERO_VERSION}-linux-amd64/velero" /usr/local/bin/velero
+velero version --client-only
+```
+
+Then install the server, pointed at R2:
+
+```bash
+velero install \
+  --provider aws \
+  --plugins velero/velero-plugin-for-aws:v1.15.0 \
+  --bucket REPLACE_ME_BUCKET \
+  --secret-file ./credentials-r2 \
+  --backup-location-config region=auto,s3ForcePathStyle="true",s3Url=https://REPLACE_ME_ACCOUNT_ID.r2.cloudflarestorage.com \
+  --use-volume-snapshots=false \
+  --use-node-agent \
+  --default-volumes-to-fs-backup \
+  --wait
+```
+
+What each flag is for:
+
+- `--provider aws` and the plugin image: plugin v1.15.x is the line for Velero 1.19.x.
+- `--secret-file`: becomes the Secret `cloud-credentials` (key `cloud`) in the `velero` namespace.
+- `--backup-location-config`: the three R2 settings, explained in Step 4.
+- `--use-volume-snapshots=false`: no snapshot provider on k3s, so no VolumeSnapshotLocation.
+- `--use-node-agent`: installs the node-agent DaemonSet that does file system backup.
+- `--default-volumes-to-fs-backup`: back up every pod volume with file system backup unless excluded (the "opt-out" approach). Without it, you annotate each pod with `backup.velero.io/backup-volumes=<volume>`.
+
+For GitOps, add `--dry-run -o yaml > velero.yaml` to get the manifests instead (leave the credentials Secret out of Git). k3s uses the standard `/var/lib/kubelet`, the node-agent's default path, and since my control plane runs no workloads, node-agent on the three workers is enough.
+
+### The Helm path
+
+The chart is `vmware-tanzu/velero`. When I checked on 11 December 2026, the newest chart in the repository's main branch was 12.2.5, which installs Velero **1.18.2** by default, so it pairs with plugin line v1.14.x. The values that matter for R2:
+
+```yaml
+initContainers:
+  - name: velero-plugin-for-aws
+    image: velero/velero-plugin-for-aws:v1.14.5
+    volumeMounts:
+      - mountPath: /target
+        name: plugins
+
+configuration:
+  backupStorageLocation:
+    - name: default
+      provider: aws
+      bucket: REPLACE_ME_BUCKET
+      default: true
+      config:
+        region: auto
+        s3ForcePathStyle: "true"
+        s3Url: https://REPLACE_ME_ACCOUNT_ID.r2.cloudflarestorage.com
+  defaultVolumesToFsBackup: true
+
+credentials:
+  existingSecret: cloud-credentials   # key "cloud", created outside Git
+
+snapshotsEnabled: false
+deployNodeAgent: true
+```
+
+```bash
+helm repo add vmware-tanzu https://vmware-tanzu.github.io/helm-charts
+helm upgrade --install velero vmware-tanzu/velero --version 12.2.5 \
+  --namespace velero --create-namespace -f velero-values.yaml
+```
+
+When a chart release ships Velero 1.19, move the plugin to v1.15.x in the same change.
+
+## Step 4: the BackupStorageLocation for R2
+
+Whichever way you install, you end up with one BackupStorageLocation (BSL). This is what it should look like:
+
+```yaml
+apiVersion: velero.io/v1
+kind: BackupStorageLocation
+metadata:
+  name: default
+  namespace: velero
+spec:
+  provider: aws
+  default: true
+  objectStorage:
+    bucket: REPLACE_ME_BUCKET
+  config:
+    region: auto
+    s3ForcePathStyle: "true"
+    s3Url: https://REPLACE_ME_ACCOUNT_ID.r2.cloudflarestorage.com
+    # checksumAlgorithm: ""   # only if uploads fail with a checksum error, see below
+```
+
+Field by field:
+
+- **`s3Url`**: your account's R2 endpoint. Without it the plugin builds an AWS URL.
+- **`region: auto`**: R2's only region; the SDK needs one even though R2 ignores it. The plugin requires `region` when path style is on.
+- **`s3ForcePathStyle: "true"`**: put the bucket in the path, not the hostname. Config values are strings, so quote it.
+- **`checksumAlgorithm`**: the plugin sends a `CRC32` checksum by default. In January 2025 R2 rejected those (`Header 'x-amz-checksum-algorithm' with value 'CRC32' not implemented`); Cloudflare marked it fixed on 3 February 2025, and R2's compatibility page now lists CRC32. So the default should work. If uploads fail with that error or `XAmzContentSHA256Mismatch`, set `checksumAlgorithm: ""` (no checksum), the plugin README's workaround for Ceph and Backblaze B2.
+
+[ASK JITHENDAR: did you need checksumAlgorithm: "" on R2, and if so, which error did you see?]
+
+Check that Velero can reach the bucket:
+
+```bash
+velero backup-location get
+```
+
+[ASK JITHENDAR: paste the output; the PHASE column should read Available]
+
+If it says `Unavailable`, `kubectl -n velero logs deploy/velero | grep -i backup-location` shows the S3 error. A 403 is almost always the token (wrong bucket in its scope) or a jurisdiction endpoint mismatch.
+
+## Step 5: volumes on k3s, file system backup vs CSI snapshots
+
+Velero can save volume data in two ways:
+
+1. **CSI snapshots**: ask the storage driver for a snapshot, optionally move the data to object storage with the data mover. This needs a CSI driver with snapshot support and a VolumeSnapshotClass.
+2. **File System Backup (FSB)**: the node-agent on the pod's node reads the files from the mounted volume and uploads them with Kopia.
+
+On k3s with `local-path` there's no choice: local-path-provisioner isn't a CSI driver, so there are no snapshots. FSB it is. From Velero's docs: FSB only backs up volumes **mounted by a running pod**; it's a file copy of a live volume, not a point-in-time snapshot; there's one Kopia repository per namespace, so after the first copy backups are incremental; and restores add a `restore-wait` init container that holds each pod until its data is back.
+
+The live-copy point rules out databases. Copying PostgreSQL's data directory while it runs doesn't give you a backup you can trust. My PostgreSQL 18 runs on CloudNativePG, which has its own backups to R2 (base backups plus WAL archive through the Barman Cloud plugin), covered in the [sibling article on CloudNativePG backups to R2](/blog/cloudnativepg-backups-cloudflare-r2-barman-cloud-plugin). So Velero skips those volumes, with a resource policy:
+
+```yaml
+# volume-policy.yaml
+version: v1
+volumePolicies:
+  - conditions:
+      pvcLabels:
+        cnpg.io/cluster: REPLACE_ME_CNPG_CLUSTER
+    action:
+      type: skip
+```
+
+```bash
+kubectl -n velero create configmap velero-volume-policy --from-file=volume-policy.yaml
+```
+
+The `skip` action keeps the PVC and PV objects in the backup but not their data. CloudNativePG labels the PVCs it creates with `cnpg.io/cluster`, which is what the condition matches.
+
+[ASK JITHENDAR: the CloudNativePG cluster name and namespace, and whether Valkey's volumes are in the backup or skipped too]
+
+## Step 6: schedules, TTL and excluded namespaces
+
+A Schedule is a cron expression plus a backup template. I keep it as YAML so it lives in Git:
+
+```yaml
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: daily
+  namespace: velero
+spec:
+  schedule: "CRON_TZ=Asia/Singapore 0 3 * * *"
+  useOwnerReferencesInBackup: false
+  template:
+    includedNamespaces: ["*"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - kube-node-lease
+      - velero
+    defaultVolumesToFsBackup: true
+    snapshotVolumes: false
+    resourcePolicy:
+      kind: configmap
+      name: velero-volume-policy
+    storageLocation: default
+    ttl: 720h0m0s
+```
+
+[ASK JITHENDAR: your real schedule: name, cron and time zone, TTL, excluded namespaces, and whether there is a second, more frequent schedule for some namespaces]
+
+The choices, and why:
+
+- **`CRON_TZ=`**: the cron runs in the Velero server's time zone unless you prefix one. Velero's docs warn that jobs scheduled inside a daylight-saving jump don't run.
+- **`ttl`**: how long each backup is kept. The default is 30 days. Velero's garbage collector checks expired backups every hour and deletes them, including their snapshot in the Kopia repository.
+- **`excludedNamespaces`**: k3s recreates `kube-system` itself, and in a rebuild Velero is installed before anything is restored, so its own namespace stays out.
+- **`useOwnerReferencesInBackup: false`**: with `true`, deleting the schedule deletes its Backup objects while Velero's sync recreates them. The docs advise against it.
+
+Run one now instead of waiting for 3 AM:
+
+```bash
+velero backup create --from-schedule daily --wait
+velero backup describe daily-REPLACE_ME --details
+velero backup logs daily-REPLACE_ME | grep -iE "warn|error|skipping"
+```
+
+Scheduled backups are named `<schedule>-<YYYYMMDDhhmmss>`. In `describe --details`, every volume you expect should be listed as completed; the `grep` for `skipping` catches the hostPath problem.
+
+[ASK JITHENDAR: paste the trimmed output of velero backup describe --details for one scheduled backup, with its size in R2 and how long it took]
+
+## Step 7: a real restore into a scratch namespace
+
+A backup you haven't restored is a hope. The cheapest real test is to restore one namespace under a new name, on the same cluster, and compare the data.
+
+Pick a namespace with a small stateful app of its own, not one that talks to the shared PostgreSQL: a restored copy would happily write to the production database with production credentials.
+
+[ASK JITHENDAR: which namespace you used for the test and why]
+
+First write a marker into the volume, so there's something exact to compare:
+
+```bash
+NS=REPLACE_ME
+kubectl -n "$NS" exec deploy/REPLACE_ME -- sh -c 'date -u > /REPLACE_ME_MOUNT_PATH/velero-restore-marker'
+velero backup create restore-test-src --include-namespaces "$NS" --wait
+```
+
+Then restore it under a new name:
+
+```bash
+velero restore create restore-test \
+  --from-backup restore-test-src \
+  --include-namespaces "$NS" \
+  --namespace-mappings "$NS:$NS-restore-test" \
+  --exclude-resources virtualservices.networking.istio.io,gateways.networking.istio.io,certificates.cert-manager.io,cronjobs.batch,scaledobjects.keda.sh \
+  --wait
+```
+
+The exclusions keep the test away from production: a second VirtualService for the same hostname would take real traffic, a second Certificate counts against Let's Encrypt's weekly limit, a CronJob in the copy would run against whatever its config points at, and KEDA would scale the copy on production metrics.
+
+With namespace mappings, Velero creates the target namespace and rewrites the PVC's namespace. Because the volume was backed up with FSB, Velero doesn't restore the old PV object at all: it lets the PVC provision a fresh `local-path` volume, then the node-agent fills it before the pod starts.
+
+Check the restore and the data:
+
+```bash
+velero restore describe restore-test --details
+kubectl -n velero get podvolumerestores -l velero.io/restore-name=restore-test
+kubectl -n "$NS-restore-test" get pods,pvc
+kubectl -n "$NS-restore-test" exec deploy/REPLACE_ME -- cat /REPLACE_ME_MOUNT_PATH/velero-restore-marker
+```
+
+The marker in the copy should match the one you wrote. Then check the app itself: port-forward to it and look at its data, not just at "Running".
+
+[ASK JITHENDAR: paste the trimmed output of velero restore describe and the podvolumerestores, how long the restore took from create to pod Ready, and the size of the restored volume]
+
+Clean up afterwards:
+
+```bash
+kubectl delete namespace "$NS-restore-test"
+kubectl get pv | grep "$NS-restore-test"
+```
+
+If your `local-path` class uses the `Retain` reclaim policy, the PV stays as `Released` and its folder stays on the worker's disk. Delete the PV and the folder under the provisioner's path on that node.
+
+[ASK JITHENDAR: the reclaim policy of local-path on the Contabo cluster]
+
+## Verify it works
+
+What I check after any change to the setup:
+
+```bash
+velero version                                   # client and server match
+velero backup-location get                       # Available
+velero schedule get                              # schedule enabled, LAST BACKUP recent
+velero backup get                                # Completed, not PartiallyFailed
+velero repo get                                  # one Kopia repository per backed-up namespace
+kubectl -n velero get pods -o wide               # velero plus one node-agent per worker
+```
+
+[ASK JITHENDAR: paste the output of these from the Contabo cluster]
+
+Watch for `PartiallyFailed`: some items or volumes failed, and a dashboard that only counts backups still looks healthy.
+
+## R2 lifecycle and cost notes
+
+**Don't let R2 delete Velero's objects.** Velero decides when backups expire (the TTL), and Kopia's maintenance decides when unused volume data can go. An R2 lifecycle rule that expires objects under `kopia/` would delete chunks that newer, still-valid backups depend on. Leave expiry to Velero. Every R2 bucket already has a default rule that aborts incomplete multipart uploads after seven days, and that one is useful as is.
+
+**Deleting a backup doesn't shrink the bucket at once.** Deleting removes the backup's snapshot from the Kopia repository right away, but the data only goes when repository maintenance runs. Velero's docs say deletion needs extra space for a while. Look at the bucket size a day after a TTL change, not a minute after.
+
+**Infrequent Access isn't a fit.** It's cheaper per GB, but has a 30-day minimum and a retrieval fee, and Kopia maintenance and every restore test read the data.
+
+**The numbers**, from R2's pricing page on 11 December 2026:
+
+| Item | Standard storage |
+| --- | --- |
+| Storage | $0.015 per GB-month today; $0.0185 from 1 January 2027 (existing pay-as-you-go accounts keep $0.015 until 15 March 2027) |
+| Class A operations (PutObject, ListObjects, multipart) | $4.50 per million |
+| Class B operations (GetObject, HeadObject) | $0.36 per million |
+| Egress | Free |
+| Free tier | 10 GB-month, 1 million Class A, 10 million Class B per month |
+
+Listing is a Class A operation, and Velero syncs its backup list from the bucket every minute by default. One list request a minute is about 43,000 a month, well inside the free million. The rest of the bill is mostly storage.
+
+[ASK JITHENDAR: total bucket size, number of backups kept, and what R2 charged last month]
+
+## Common problems
+
+These come from Velero's and Cloudflare's docs and issue trackers, not from my cluster:
+
+- **A PVC with no running pod isn't backed up.** FSB only sees mounted volumes. Scaled-to-zero apps lose their volume data from the backup.
+- **`PartiallyFailed` after a node-agent restart.** A PodVolumeBackup that was running when its node-agent pod restarted fails rather than resumes. Find out why the node-agent restarted (often memory) and give it requests and limits.
+- **Restored pods stuck in `Init`.** The `restore-wait` init container waits for every volume. If a PVC can't bind (for example, no capacity on the node the scheduler picked), the pod waits forever. Look at `kubectl get pvc` in the target namespace and at the PodVolumeRestores.
+
+## What went wrong on my cluster
+
+[ASK JITHENDAR: anything that failed while setting this up for MOKS or for the Contabo cluster, with the real error text and the fix]
+
+## What I'd do next
+
+These are recommendations, not things running today.
+
+- **Alert on backup age.** Velero exposes Prometheus metrics; an alert on the time since the last successful backup of each schedule catches a schedule that silently stopped.
+- **A monthly restore test on a timer.** The scratch-namespace restore above takes minutes. Running it on a calendar turns "I think backups work" into a dated fact.
+- **A bucket lock.** R2 bucket locks block deletion for a retention period, which protects backups from a leaked token. But Velero's TTL and Kopia maintenance need to delete, so test it before relying on it.
+- **The full rebuild drill.** A namespace restore proves the data. Rebuilding the whole cluster from Terraform, Ansible and these backups proves the process. That's the [restore drill article](/blog/kubernetes-disaster-recovery-test-k3s-restore-r2).
+
+## Summary
+
+- R2 works with Velero through the AWS plugin: endpoint in `s3Url`, `region: auto`, `s3ForcePathStyle: "true"`.
+- Scope the R2 token to Object Read & Write on the one bucket; the bucket holds every Secret and decryptable volume data.
+- On k3s there are no snapshots for `local-path`, so volumes go through file system backup with Kopia, and **hostPath PVs are skipped**: check your PV type first.
+- Leave databases to their own backup tool and skip their volumes with a resource policy.
+- Keep the Schedule in Git with a TTL, and let Velero, not R2 lifecycle rules, decide what gets deleted.
+- Restore into a scratch namespace with namespace mappings, excluding routing, certificates and CronJobs, and compare a marker file. R2's free egress makes this cheap enough to do often.
+
+## FAQ
+
+**Can I use CSI snapshots on k3s?** Not with `local-path`; it isn't a CSI driver. You'd need a CSI driver with snapshot support, such as Longhorn, and then Velero's CSI snapshot data mover.
+
+**What does a restore cost on R2?** No egress fee. You pay Class B operations for the reads, at $0.36 per million.

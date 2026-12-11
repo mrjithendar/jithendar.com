@@ -1,0 +1,496 @@
+---
+title: "Migrating from Ingress to Gateway API on k3s with ingress2gateway"
+slug: migrate-ingress-to-gateway-api-k3s-ingress2gateway
+description: "A step-by-step migration from Ingress to Gateway API on a small k3s cluster: the bundled CRDs and Traefik, ingress2gateway 1.x, reviewing its output, cert-manager, running both side by side, cutover and rollback."
+seoTitle: "Migrate Ingress to Gateway API on k3s with ingress2gateway"
+seoDescription: "Migrate Ingress to Gateway API on k3s: bundled CRDs, Traefik's Gateway provider, ingress2gateway, what won't translate, cert-manager, cutover, rollback."
+author: jithendar-dharmapuri
+category: kubernetes
+tags: [Gateway API, Kubernetes, k3s, ingress2gateway, Traefik, Ingress, cert-manager, ingress-nginx]
+contentType: tutorial
+status: draft
+related:
+  - blog/traefik-minikube-architecture-implementation
+  - blog/lets-encrypt-k3s-cert-manager-automatic-renewal
+  - blog/contabo-k3s-terraform-ansible-github-actions
+  - blog/argocd-gitops-deploy-k3s-app-of-apps
+sources:
+  - title: "Ingress NGINX Retirement: What You Need to Know"
+    url: https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/
+    publisher: Kubernetes
+  - title: "Ingress NGINX: Statement from the Kubernetes Steering and Security Response Committees"
+    url: https://kubernetes.io/blog/2026/01/29/ingress-nginx-statement/
+    publisher: Kubernetes
+  - title: "Announcing Ingress2Gateway 1.0: Your Path to Gateway API"
+    url: https://kubernetes.io/blog/2026/03/20/ingress2gateway-1-0-release/
+    publisher: Kubernetes
+  - title: "ingress2gateway (README, releases, providers)"
+    url: https://github.com/kubernetes-sigs/ingress2gateway
+    publisher: Kubernetes SIG Network
+  - title: "ingress2gateway: Traefik provider"
+    url: https://github.com/kubernetes-sigs/ingress2gateway/blob/main/pkg/i2gw/providers/traefik/README.md
+    publisher: Kubernetes SIG Network
+  - title: "ingress2gateway: Ingress NGINX provider"
+    url: https://github.com/kubernetes-sigs/ingress2gateway/blob/main/pkg/i2gw/providers/ingressnginx/README.md
+    publisher: Kubernetes SIG Network
+  - title: "Gateway API: Getting started"
+    url: https://gateway-api.sigs.k8s.io/guides/getting-started/
+    publisher: Kubernetes SIG Network
+  - title: "Gateway API: Migrating from Ingress"
+    url: https://gateway-api.sigs.k8s.io/guides/getting-started/migrating-from-ingress/
+    publisher: Kubernetes SIG Network
+  - title: "Gateway API v1.7 changelog"
+    url: https://github.com/kubernetes-sigs/gateway-api/blob/main/CHANGELOG/1.7-CHANGELOG.md
+    publisher: Kubernetes SIG Network
+  - title: "K3s: Networking services (Traefik and Gateway API)"
+    url: https://docs.k3s.io/networking/networking-services
+    publisher: K3s
+  - title: "K3s v1.37.X release notes"
+    url: https://docs.k3s.io/release-notes/v1.37.X
+    publisher: K3s
+  - title: "Traefik: Kubernetes Gateway API routing (v3.7)"
+    url: https://doc.traefik.io/traefik/v3.7/reference/routing-configuration/kubernetes/gateway-api/
+    publisher: Traefik Labs
+  - title: "Traefik Helm chart"
+    url: https://github.com/traefik/traefik-helm-chart
+    publisher: Traefik Labs
+  - title: "cert-manager: Annotated Gateway resource"
+    url: https://cert-manager.io/docs/usage/gateway/
+    publisher: cert-manager
+---
+
+<Todo>Drafted 2026-12-11 by Claude from official docs only; nothing was run on the cluster. Target keyword: migrate ingress to gateway api. Secondary: ingress2gateway; k3s gateway api; traefik gateway api k3s; ingress-nginx retirement; cert-manager gateway api. Before publishing: (1) fill the [ASK JITHENDAR] blanks: which Ingress objects are still on the Contabo cluster and which controller serves them, whether the gateway-api-crd chart is active there (Traefik is disabled), and your own results; (2) run ingress2gateway v1.2.0 on the example Ingress in Step 5 and replace the abridged output with the real one, including the notifications it prints; (3) run the inventory and verify commands and paste real output; (4) check on a test cluster that cert-manager's ingress-shim Certificate is deleted with its Ingress (the "Before you delete the Ingress" warning), and that two Gateways from different namespaces can share Traefik's 8000/8443 entrypoints; (5) re-check versions on publish day: ingress2gateway v1.2.0, Gateway API v1.7.0, k3s v1.37.3+k3s1 with Traefik 3.7.19 and gateway-api-crd chart 1.7.1, cert-manager v1.21.3; (6) add a diagram: Ingress plus annotations on the left, ingress2gateway in the middle (provider, intermediate representation, emitter), Gateway, HTTPRoutes and the redirect route on the right, with the parts you add by hand marked.</Todo>
+
+The community ingress-nginx controller is retired. The Kubernetes blog announced it in November 2025: best-effort maintenance until March 2026, then no more releases, no bug fixes and no fixes for new security vulnerabilities. A later statement from the Steering and Security Response Committees described it as critical infrastructure for about half of cloud-native environments. Existing installs keep working, so a lot of teams are migrating now, slowly, cluster by cluster.
+
+On k3s you probably never ran ingress-nginx. k3s ships Traefik, and your Ingress objects carry `traefik.ingress.kubernetes.io/*` annotations. The question is the same, though. The retirement post points everyone to Gateway API, "the modern replacement for Ingress", and that's where new routing features land. This post walks through the move on a small k3s cluster, with the tool SIG Network built for it: ingress2gateway.
+
+You'll get the CRDs (k3s already ships them), Traefik's Gateway API provider, ingress2gateway with the right provider flags, a line-by-line review of what it generates, what never translates, TLS with cert-manager, running old and new side by side, cutover, rollback and verification. If you come from ingress-nginx on any other cluster, everything except the Traefik parts applies to you too.
+
+::toc
+
+## Why Gateway API, and why now
+
+Ingress has one resource and a pile of controller-specific annotations. The annotations are the problem: every behaviour beyond host-and-path routing (redirects, rewrites, timeouts, header changes, canaries) lives in a string that only one controller understands. Moving controllers means rewriting them.
+
+Gateway API splits the same job into typed resources with owners:
+
+| Resource | Owned by | Replaces |
+| --- | --- | --- |
+| GatewayClass | The platform (one per implementation) | IngressClass |
+| Gateway | Cluster operator | The controller's listeners and the `tls` block |
+| HTTPRoute (also GRPCRoute, TLSRoute) | Application team | Ingress rules and most annotations |
+| ReferenceGrant | Owner of the target namespace | Nothing; cross-namespace references were not possible |
+
+Redirects, header changes, weighted backends and timeouts are fields, not annotations, and they work the same on every conformant implementation. The Gateway API project's own migration guide notes the one thing Ingress has that Gateway API doesn't: a default backend. "It is necessary to define such a routing rule explicitly."
+
+## What you need
+
+The versions I checked on 11 December 2026:
+
+| Piece | Version | Note |
+| --- | --- | --- |
+| k3s | v1.37.3+k3s1 (2 December 2026) | Ships Traefik 3.7.19 and the `gateway-api-crd` chart 1.7.1 |
+| Gateway API | v1.7.0 | Standard channel. v1.7 promotes HTTPRoute retries to standard |
+| Traefik | 3.7.19 in k3s (3.8.x upstream) | Gateway API provider is off by default |
+| ingress2gateway | v1.2.0 | 1.0 was announced on 20 March 2026; 1.1 added the Traefik provider |
+| cert-manager | v1.21.3 | Gateway API support has to be switched on |
+
+ingress2gateway 1.0's headline was coverage: the kubernetes.io announcement says it went from three supported ingress-nginx annotations to over 30 (CORS, backend TLS, regex matching, path rewrite and more), each tested by applying the translated output to real Gateway API controllers and checking they behave like ingress-nginx. It's a migration assistant. It translates what it can and tells you what it couldn't.
+
+My own cluster is a slightly different case. Traefik ran its edge until earlier this year ([that setup, now retired](/blog/traefik-minikube-architecture-implementation)). Today it runs k3s v1.37.2+k3s1 with Traefik disabled at install (`--disable=traefik`), and the edge is moving from the Istio ingress gateway to Kong, which I cover in [Kong Gateway with Istio on Kubernetes](/blog/kong-gateway-istio-kubernetes-2026). The steps below are the default k3s path. Where my cluster differs, I say so. [ASK JITHENDAR: which Ingress objects are still on the Contabo cluster, and which controller serves them.]
+
+## Step 1: take an inventory
+
+Before converting anything, know what you have. Three commands:
+
+```bash
+# Which controllers serve Ingress
+kubectl get ingressclass
+
+# Every Ingress, its class and hosts
+kubectl get ingress -A \
+  -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,CLASS:.spec.ingressClassName,HOSTS:.spec.rules[*].host
+
+# Every annotation in use, most common first
+kubectl get ingress -A -o json \
+  | jq -r '.items[].metadata.annotations // {} | keys[]' | sort | uniq -c | sort -rn
+```
+
+The last list is your migration plan. Each annotation is either translated by ingress2gateway, replaced by a Gateway API field you write yourself, or kept through an implementation-specific extension. [ASK JITHENDAR: paste the output from the cluster.]
+
+## Step 2: the Gateway API CRDs
+
+Gateway API is CRDs plus a controller. On k3s you usually don't install the CRDs yourself: the k3s docs say "the gateway API is natively bundled into K3s", through a system chart called `gateway-api-crd` that installs the standard-channel CRDs. Check what's there:
+
+```bash
+kubectl -n kube-system get helmchart gateway-api-crd
+kubectl get crd | grep gateway.networking.k8s.io
+kubectl get crd gateways.gateway.networking.k8s.io \
+  -o jsonpath='{.metadata.annotations.gateway\.networking\.k8s\.io/bundle-version}{"\n"}'
+```
+
+If k3s manages them, don't apply the upstream YAML on top: two owners of the same CRDs will undo each other. To manage them yourself instead, set `disable: gateway-api-crd` in the k3s config on the server nodes, then install the release you want:
+
+```bash
+kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml
+```
+
+Two k3s details from the docs worth knowing:
+
+- TCPRoute and other experimental resources aren't in the bundle. They need the experimental CRDs and Traefik's `experimentalChannel` option.
+- On k3s releases before the April 2026 patches (v1.33.11+k3s1, v1.34.7+k3s1, v1.35.4+k3s1), the Gateway API CRDs were removed when Traefik was disabled after having been enabled. If you're on an older patch and have Gateway API resources, don't disable Traefik until you upgrade.
+
+On my cluster: [ASK JITHENDAR: paste the bundle-version, and say whether gateway-api-crd is active with Traefik disabled].
+
+## Step 3: pick the implementation
+
+Gateway API is only a spec. Something has to implement it, and on k3s the obvious choice is the Traefik you already run: it serves your Ingress objects today and can serve Gateway API from the same pods. That makes the cutover a routing change inside one proxy, not a swap of proxies.
+
+Other reasonable choices, if you're changing the edge anyway: Istio (its own Gateway API support, if you already run the mesh), Kong (my choice, see the [Kong post](/blog/kong-gateway-istio-kubernetes-2026)), Envoy Gateway, kgateway and NGINX Gateway Fabric. ingress2gateway has dedicated emitters for several of these. The default `standard` emitter writes plain Gateway API that any of them can read.
+
+To turn on Traefik's Gateway API provider in k3s, add a HelmChartConfig. The k3s docs use this path and name:
+
+```yaml
+# /var/lib/rancher/k3s/server/manifests/k3s-traefik-config.yaml
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    providers:
+      kubernetesGateway:
+        enabled: true
+```
+
+k3s re-renders the Traefik chart. With the provider on, the chart creates a GatewayClass named `traefik` (controller `traefik.io/gateway-controller`) and a default Gateway named `traefik-gateway` in `kube-system`, with one HTTP listener on port 8000.
+
+```bash
+kubectl get gatewayclass
+kubectl -n kube-system get gateway traefik-gateway
+```
+
+Remember that port 8000. It comes back in Step 6.
+
+## Step 4: install ingress2gateway
+
+Two ways from the project's README:
+
+```bash
+go install github.com/kubernetes-sigs/ingress2gateway@v1.2.0
+# or
+brew install ingress2gateway
+```
+
+`go install` puts the binary in `$(go env GOPATH)/bin`. Prebuilt binaries are on the GitHub releases page.
+
+## Step 5: run it on a real-looking Ingress
+
+Here's a typical k3s Ingress: HTTPS only, a cert-manager annotation, and a Traefik Middleware that strips `/api` before the request reaches the API service.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: notes
+  namespace: apps
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-dns
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: apps-strip-api@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [notes.example.com]
+      secretName: notes-example-com-tls
+  rules:
+    - host: notes.example.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: notes-api
+                port:
+                  number: 8080
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: notes-web
+                port:
+                  number: 80
+```
+
+Convert it from the file, the way you'd do it from a Git repository:
+
+```bash
+ingress2gateway print --providers=traefik --input-file=notes-ingress.yaml \
+  > notes-gateway.yaml 2> notes-report.txt
+```
+
+Or straight from the cluster, every namespace:
+
+```bash
+ingress2gateway print --providers=traefik -A > gateway-api.yaml 2> report.txt
+```
+
+The generated resources go to standard output and the report of what it couldn't translate goes to standard error, so split them as above and read the report. Other flags worth knowing: `-n` for one namespace, `-o json` or `-o kyaml` for other formats, `--emitter` for an implementation-specific emitter, and `--allow-experimental-gw-api` to allow experimental fields. Coming from ingress-nginx, the provider is `ingress-nginx` and `--ingress-nginx-ingress-class` picks the class (default `nginx`).
+
+Following the Traefik provider's documented rules, the output for this Ingress has this shape (abridged):
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: traefik
+  namespace: apps
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: notes-example-com-http
+      hostname: notes.example.com
+      port: 80
+      protocol: HTTP
+    - name: notes-example-com-https
+      hostname: notes.example.com
+      port: 443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: notes-example-com-tls
+---
+# notes-notes-example-com-http: a 301 redirect to HTTPS on the HTTP listener
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: notes-notes-example-com
+  namespace: apps
+spec:
+  parentRefs:
+    - name: traefik
+  hostnames: [notes.example.com]
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /api}
+      backendRefs:
+        - name: notes-api
+          port: 8080
+    - matches:
+        - path: {type: PathPrefix, value: /}
+      backendRefs:
+        - name: notes-web
+          port: 80
+```
+
+[ASK JITHENDAR: run the command and replace this with the real output and the real report text.]
+
+The `websecure` entrypoint plus a `tls` block is why there's a redirect route: the provider keeps the HTTP listener and adds a 301 to HTTPS, which mirrors what Traefik did for the Ingress. `ImplementationSpecific` paths, if you have them, become `PathPrefix`, which is Traefik's own behaviour.
+
+## Step 6: review the output before you apply it
+
+This is the part that takes the time. ingress2gateway produces valid Gateway API. It doesn't know how your implementation is deployed or how you want to organise Gateways. Go through it with this list.
+
+**1. Listener ports.** The generated listeners use 80 and 443. Traefik's docs say "Gateway listener ports must match the configured EntryPoint ports of the Traefik deployment", and in the Helm chart k3s uses, those are 8000 (`web`) and 8443 (`websecure`), with the Service mapping 80 and 443 to them. Change the ports, or the listener is rejected with an error in the Gateway's status. Other implementations differ: Kong, for example, wants the Service ports.
+
+**2. One Gateway per namespace.** The tool names the Gateway after the class and puts it in each Ingress's namespace. Ten namespaces give you ten Gateways called `traefik`. I'd rather run one shared Gateway owned by the platform, with routes attached from any namespace:
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: public
+  namespace: gateway
+spec:
+  gatewayClassName: traefik
+  listeners:
+    - name: http
+      port: 8000
+      protocol: HTTP
+      allowedRoutes:
+        namespaces:
+          from: All
+    - name: https
+      port: 8443
+      protocol: HTTPS
+      hostname: "*.example.com"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: wildcard-example-com-tls
+      allowedRoutes:
+        namespaces:
+          from: All
+```
+
+Then every HTTPRoute's `parentRefs` points at it, with a `sectionName` for the listener:
+
+```yaml
+  parentRefs:
+    - name: public
+      namespace: gateway
+      sectionName: https
+```
+
+`from: All` lets any namespace attach a route. If that's too open, use `from: Selector` with a namespace label.
+
+**3. Annotations it skipped.** The README is explicit: ingress2gateway "is not intended to copy annotations from Ingress to Gateway API". For the Traefik provider, only `router.tls` and `router.entrypoints` are converted. Every other `traefik.ingress.kubernetes.io/` annotation produces a warning. In the example that's the Middleware, and the `cert-manager.io/cluster-issuer` annotation is simply gone.
+
+For Traefik Middlewares there's a clean replacement: Traefik accepts its own Middleware as an `ExtensionRef` filter on an HTTPRoute rule (the Kubernetes CRD provider must be on, which it is in k3s's default config). The API rule becomes:
+
+```yaml
+    - matches:
+        - path: {type: PathPrefix, value: /api}
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: traefik.io
+            kind: Middleware
+            name: strip-api
+      backendRefs:
+        - name: notes-api
+          port: 8080
+```
+
+For ingress-nginx users, the provider's README lists what is translated and what is "recognized but not converted". The second group includes `custom-headers`, `canary-by-cookie`, `canary-by-header-pattern`, `proxy-redirect-from` and `proxy-redirect-to`, `proxy-ssl-verify-depth` and `proxy-ssl-protocols`, and `rewrite-target` with capture groups such as `$1`. Each needs a decision by hand.
+
+**4. Secrets and namespaces.** A listener can only use a Secret in the Gateway's own namespace unless a ReferenceGrant in the Secret's namespace allows it. The same applies to a route pointing at a Service in another namespace. With a shared Gateway, the simplest fix is a wildcard certificate in the Gateway's namespace (next step).
+
+**5. Placeholders.** With `router.tls: "true"` and no `tls` block, the provider invents a secret name from the hostname (`notes-example-com-tls` style) and tells you to create it. Make sure every `certificateRefs` name exists before you apply.
+
+## Step 7: TLS with cert-manager
+
+Two ways to get certificates onto Gateway listeners.
+
+**An explicit Certificate** in the Gateway's namespace. This is how my cluster's wildcard works today, with DNS-01 at Cloudflare (described in my [cert-manager post](/blog/lets-encrypt-k3s-cert-manager-automatic-renewal)):
+
+```yaml
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: wildcard-example-com
+  namespace: gateway
+spec:
+  secretName: wildcard-example-com-tls
+  dnsNames:
+    - example.com
+    - "*.example.com"
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-dns
+```
+
+**Annotations on the Gateway**, the Gateway API version of the old Ingress annotation. Put `cert-manager.io/cluster-issuer: letsencrypt-dns` on the Gateway and cert-manager creates a Certificate for each HTTPS listener with a hostname, `tls.mode: Terminate` and a `certificateRefs` name. It only works in the Gateway's own namespace. It's off by default, and the Helm value changed between releases:
+
+```yaml
+# cert-manager 1.21 (the old field is deprecated)
+config:
+  apiVersion: controller.config.cert-manager.io/v1alpha1
+  kind: ControllerConfiguration
+  gatewayAPI:
+    enabled: true
+---
+# cert-manager 1.20
+config:
+  apiVersion: controller.config.cert-manager.io/v1alpha1
+  kind: ControllerConfiguration
+  enableGatewayAPI: true
+```
+
+cert-manager's docs add that the Gateway API CRDs must exist when cert-manager starts, or you restart it afterwards: `kubectl rollout restart deployment cert-manager -n cert-manager`.
+
+:::callout{type="warning" title="Before you delete the Ingress"}
+If cert-manager created the certificate from the Ingress's `cert-manager.io/cluster-issuer` annotation, that Certificate belongs to the Ingress. Delete the Ingress and the Certificate goes with it. The Secret may stay and keep serving, but nothing renews it. Create the new Certificate first and check it's Ready.
+:::
+
+## Step 8: run both side by side
+
+With Traefik serving both, old and new can live together. One rule: **don't give an Ingress and an HTTPRoute the same host and path on the same Traefik at the same time.** Both become routers on the same entrypoint, and which one wins isn't something to rely on.
+
+So test on a second hostname. Apply the Gateway and the HTTPRoute with a test host such as `notes-gw.example.com` (and a DNS record or a `--resolve`), keep the Ingress on `notes.example.com`, and compare:
+
+```bash
+NODE=REPLACE_ME_NODE_IP
+for h in notes.example.com notes-gw.example.com; do
+  for p in / /api/health; do
+    printf '%s%s ' "$h" "$p"
+    curl -sk -o /dev/null -w '%{http_code}\n' --resolve "$h:443:$NODE" "https://$h$p"
+  done
+done
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' --resolve "notes-gw.example.com:80:$NODE" http://notes-gw.example.com/
+```
+
+Same status codes on both hosts, and a 301 to HTTPS on port 80. Check the things your annotations did, like the stripped prefix: the API's access log should show `/health`, not `/api/health`.
+
+## Step 9: cut over, and how to roll back
+
+When the test host behaves, the cutover is one Git commit:
+
+1. Add `notes.example.com` to the HTTPRoute's `hostnames` and remove the test host.
+2. Delete the Ingress in the same commit.
+3. Let Argo CD (or whatever applies your manifests) sync, and watch.
+
+Doing both in one commit keeps the window where two routers share a host as short as a sync. Rollback is `git revert` of that commit: the Ingress comes back and the HTTPRoute loses the host. Keep the Middleware and the Certificate until everything is moved, since both are used either way.
+
+Move one application at a time, quietest first. When the last Ingress is gone, remove the HelmChartConfig change only if you're also leaving Traefik.
+
+For my cluster the routes go to Kong instead of Traefik, so the cutover is at the HAProxy edge rather than per Ingress. [ASK JITHENDAR: how many routes you moved this way, and the date.]
+
+## Verify it works
+
+```bash
+kubectl get gateway -A
+kubectl get httproute -A
+kubectl -n apps describe httproute notes-notes-example-com
+kubectl -n gateway get certificate
+```
+
+What to look for in the status:
+
+- The Gateway is `Programmed=True`, and every listener shows its attached route count.
+- Each HTTPRoute's parent status is `Accepted=True` and `ResolvedRefs=True`. `ResolvedRefs=False` means a missing Service, a missing ReferenceGrant or an unknown filter.
+- The Certificate is `Ready=True`.
+
+[ASK JITHENDAR: paste the output from the cluster.]
+
+## Common problems
+
+From the docs and the tool's notes, not from my cluster:
+
+- **Listener rejected.** The port doesn't match a Traefik entrypoint. Use 8000 and 8443 with k3s's Traefik.
+- **Routes not attached.** `allowedRoutes` defaults to the Gateway's own namespace. Set `from: All` or a selector.
+- **`ResolvedRefs=False` on a filter.** The ExtensionRef points at a Middleware in another namespace, or Traefik's CRD provider is off.
+- **No Gateway API resources picked up at all.** The provider isn't enabled, or the CRDs arrived after Traefik started.
+- **TCPRoute does nothing.** It's experimental and not in the bundled CRDs.
+- **The certificate stopped renewing after cutover.** The old ingress-shim Certificate went away with the Ingress.
+
+What went wrong for me: [ASK JITHENDAR: the real problems, with error messages.]
+
+## What I'd do next
+
+- **Retries and timeouts as fields.** Gateway API v1.7 promoted HTTPRoute retries (`codes`, `attempts`, `backoff`) to the standard channel. Check that your implementation supports them before you rely on it.
+- **Policy attachment instead of extensions.** Implementation-specific filters (ExtensionRef, Kong plugins) are the part that doesn't move between controllers. Keep them few and documented.
+- **A lint step in CI** that fails on new Ingress objects, so nothing slips back.
+
+## Summary
+
+- ingress-nginx is retired: no releases or security fixes after March 2026. Ingress itself still works, but Gateway API is where things move.
+- k3s v1.37 ships the Gateway API CRDs and Traefik 3.7. One HelmChartConfig turns on Traefik's Gateway API provider.
+- ingress2gateway v1.2.0 translates Ingress plus `traefik` or `ingress-nginx` annotations. Resources go to stdout, the report of what it skipped goes to stderr.
+- Review every output: listener ports, one shared Gateway, skipped annotations, Secrets across namespaces.
+- Make the new Certificate before deleting the old Ingress.
+- Test on a second hostname, cut over in one commit, roll back with `git revert`.
+
+## FAQ
+
+**Do I have to leave Traefik?** No. On k3s, moving to Gateway API with the same Traefik is the lowest-risk path, since the proxy doesn't change.
+
+**Will ingress2gateway apply anything?** No. `print` only reads Ingress objects (from the cluster or files) and writes YAML. Applying is up to you.
+
+**Is Ingress being removed from Kubernetes?** The retirement is of the ingress-nginx controller, not the Ingress API. Other controllers still serve Ingress.

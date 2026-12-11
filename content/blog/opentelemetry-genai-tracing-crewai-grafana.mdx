@@ -1,0 +1,599 @@
+---
+title: "OpenTelemetry GenAI Tracing for CrewAI Agents: gen_ai Spans in Jaeger, Tempo and Grafana"
+slug: opentelemetry-genai-tracing-crewai-grafana
+description: "How I trace CrewAI agents with the OpenTelemetry GenAI semantic conventions: chat, invoke_agent and execute_tool spans, an OTel Collector on k3s, Jaeger or Tempo, and a Grafana dashboard for tokens, latency and cost."
+seoTitle: "OpenTelemetry GenAI Tracing for CrewAI Agents in Grafana"
+seoDescription: "Trace CrewAI agents with OpenTelemetry GenAI conventions: gen_ai spans, which instrumentors follow them, an OTel Collector, TraceQL and Grafana."
+author: jithendar-dharmapuri
+category: ai-agents
+tags: [OpenTelemetry, CrewAI, AI Agents, Observability, Grafana, Tempo, Jaeger, LiteLLM, Kubernetes, LLMOps]
+contentType: tutorial
+status: draft
+related:
+  - blog/crewai-flows-crews-jithendar-com-seo-agent
+  - blog/logging-tracing-observability-jithendar-com
+  - blog/public-grafana-read-only-dashboards-k3s-cloudflare
+  - blog/moks-observability-logging-tracing-ai-agent-monitoring
+sources:
+  - title: "Inside the LLM Call: GenAI Observability with OpenTelemetry"
+    url: https://opentelemetry.io/blog/2026/genai-observability/
+    publisher: OpenTelemetry
+  - title: "Semantic conventions for generative AI systems (GenAI semantic conventions repository)"
+    url: https://github.com/open-telemetry/semantic-conventions-genai
+    publisher: OpenTelemetry
+  - title: "Client inference spans"
+    url: https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/client-inference.md
+    publisher: OpenTelemetry
+  - title: "Agent spans"
+    url: https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-agent-spans.md
+    publisher: OpenTelemetry
+  - title: "Execute tool spans"
+    url: https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/execute-tool.md
+    publisher: OpenTelemetry
+  - title: "Capturing instructions, inputs, and outputs"
+    url: https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-spans.md
+    publisher: OpenTelemetry
+  - title: "GenAI spans in semantic conventions v1.40.0 (OTEL_SEMCONV_STABILITY_OPT_IN transition note)"
+    url: https://github.com/open-telemetry/semantic-conventions/blob/v1.40.0/docs/gen-ai/gen-ai-spans.md
+    publisher: OpenTelemetry
+  - title: "OpenTelemetry Python GenAI Instrumentations"
+    url: https://github.com/open-telemetry/opentelemetry-python-genai
+    publisher: OpenTelemetry
+  - title: "OpenTelemetry Anthropic Instrumentation"
+    url: https://github.com/open-telemetry/opentelemetry-python-genai/tree/main/instrumentation/opentelemetry-instrumentation-genai-anthropic
+    publisher: OpenTelemetry
+  - title: "Set up OpenTelemetry with the Claude SDK"
+    url: https://platform.claude.com/docs/en/manage-claude/opentelemetry/sdk
+    publisher: Anthropic
+  - title: "OpenTelemetry span reference"
+    url: https://platform.claude.com/docs/en/api/opentelemetry/spans
+    publisher: Anthropic
+  - title: "Telemetry"
+    url: https://docs.crewai.com/en/telemetry
+    publisher: CrewAI
+  - title: "openinference-instrumentation-crewai"
+    url: https://pypi.org/project/openinference-instrumentation-crewai/
+    publisher: Arize AI
+  - title: "OpenInference semantic conventions"
+    url: https://github.com/Arize-ai/openinference/blob/main/spec/semantic_conventions.md
+    publisher: Arize AI
+  - title: "opentelemetry-instrumentation-crewai (OpenLLMetry)"
+    url: https://pypi.org/project/opentelemetry-instrumentation-crewai/
+    publisher: Traceloop
+  - title: "OpenLIT"
+    url: https://pypi.org/project/openlit/
+    publisher: OpenLIT
+  - title: "OpenTelemetry integration"
+    url: https://docs.litellm.ai/docs/observability/opentelemetry_integration
+    publisher: LiteLLM
+  - title: "OpenTelemetry Collector Helm chart"
+    url: https://github.com/open-telemetry/opentelemetry-helm-charts/tree/main/charts/opentelemetry-collector
+    publisher: OpenTelemetry
+  - title: "Batch processor (deprecation notice)"
+    url: https://github.com/open-telemetry/opentelemetry-collector/blob/main/processor/batchprocessor/README.md
+    publisher: OpenTelemetry
+  - title: "Span Metrics Connector"
+    url: https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/connector/spanmetricsconnector/README.md
+    publisher: OpenTelemetry
+  - title: "Using Prometheus as your OpenTelemetry backend"
+    url: https://prometheus.io/docs/guides/opentelemetry/
+    publisher: Prometheus
+  - title: "Getting started"
+    url: https://www.jaegertracing.io/docs/latest/getting-started/
+    publisher: Jaeger
+  - title: "tempo Helm chart"
+    url: https://github.com/grafana-community/helm-charts/tree/main/charts/tempo
+    publisher: Grafana Community
+  - title: "TraceQL metrics functions"
+    url: https://grafana.com/docs/tempo/latest/traceql/metrics-queries/functions/
+    publisher: Grafana Labs
+  - title: "asyncio.to_thread"
+    url: https://docs.python.org/3/library/asyncio-task.html#asyncio.to_thread
+    publisher: Python Software Foundation
+---
+
+<Todo>Drafted 2026-12-11 by Claude from official docs only; nothing was run on the cluster.
+
+Target keyword: opentelemetry genai tracing agents. Secondary: crewai opentelemetry, gen_ai semantic conventions, llm tracing grafana tempo, agent observability.
+
+Before publishing:
+1. [ASK JITHENDAR: does seo-agent still call Claude through its own Anthropic client (ClaudeCrewLLM, as in the 16 November post), or does it go through LiteLLM now?] The "What emits what" table assumes the November design.
+2. [ASK JITHENDAR: which anthropic SDK version seo-agent pins today (the November post says 2.3.0), and whether its built-in OpenTelemetry spans already show up in Jaeger under the flow.* spans.] Claude's docs say the SDK's tracing is on by default once a tracer provider is registered.
+3. [ASK JITHENDAR: where seo-agent and the other apps send spans today: straight to Jaeger, or through a Collector? Namespace and Service names of Jaeger, Prometheus and Grafana.] Fill the endpoints in the Collector values.
+4. [ASK JITHENDAR: Jaeger version on the cluster (v1 or v2), and its storage backend.]
+5. [ASK JITHENDAR: is Prometheus started with --web.enable-otlp-receiver? If not, decide whether to enable it or use the contrib Collector image with a Prometheus exporter.]
+6. Run every command in "Verify it works" and paste real output. Replace every screenshot blank.
+7. Re-check versions on the day you publish: Collector chart 0.184.3 (collector 0.166.0), otelcol-k8s 0.167.0 manifest, Tempo chart 3.2.2 (Tempo 3.1.2), Jaeger 2.23.0, crewai 1.15.51, litellm 1.113.2, opentelemetry-instrumentation-genai-anthropic 1.3b0, openinference-instrumentation-crewai 1.1.33, opentelemetry-instrumentation-crewai 0.64.0, openlit 1.45.0. The GenAI conventions repo had no tagged release when I checked: confirm.
+8. Confirm the metric names that Prometheus actually stores for the spanmetrics connector (unit ms vs s, translation strategy) before keeping the PromQL in the dashboard table.
+9. Check OpenLIT's CrewAI output against the conventions yourself; I only had its README's claim.
+10. Add a diagram: apps to Collector to Jaeger/Tempo and Prometheus, then Grafana.
+11. The cost panel needs the real name of seo-agent's usage table and columns.</Todo>
+
+My AI jobs already produce traces. Every CrewAI flow step in seo-agent opens a span named `flow.<flow>.<step>`, and those spans land in Jaeger next to the rest of the cluster. What they don't tell me is what happened inside a crew: which agent made which model call, how many tokens it used, which tool was slow, and what a run cost.
+
+OpenTelemetry now has a vocabulary for exactly that. The GenAI semantic conventions define spans such as `chat`, `invoke_agent` and `execute_tool`, and attributes such as `gen_ai.request.model` and `gen_ai.usage.input_tokens`. If every layer uses the same names, one Grafana dashboard can answer "which agent burns the tokens" without caring which SDK or gateway produced the span.
+
+This post is the plan I'm following on my k3s cluster: where the conventions stand in December 2026, which CrewAI instrumentors follow them, an OTel Collector, Jaeger with Tempo as an option, queries, and keeping prompts out of traces. It's for anyone who runs agents and already has Grafana.
+
+::toc
+
+## Why GenAI conventions
+
+Without a shared convention, every library invents its own names (`llm.token_count.prompt` in one, `gen_ai.usage.input_tokens` in another), and dashboards break when you swap a library. The GenAI conventions fix the names:
+
+| Operation | `gen_ai.operation.name` | Span name (SHOULD) | Span kind |
+| --- | --- | --- | --- |
+| Model call | `chat` (also `generate_content`, others) | `{gen_ai.operation.name} {gen_ai.request.model}`, e.g. `chat claude-sonnet-5-5` | `CLIENT` |
+| Agent run (LLM drives the control flow) | `invoke_agent` | `invoke_agent {gen_ai.agent.name}` | `INTERNAL` |
+| Workflow (your code drives the control flow) | `invoke_workflow` | `invoke_workflow {gen_ai.agent.name}` | `INTERNAL` |
+| Tool call | `execute_tool` | `execute_tool {gen_ai.tool.name}` | `INTERNAL` |
+
+The agent-spans document names CrewAI directly: a CrewAI `Agent` is `invoke_agent`, and a CrewAI `Crew` is `invoke_workflow`, because in a crew the application defines the control flow.
+
+The attributes I rely on:
+
+| Attribute | Where | Why I want it |
+| --- | --- | --- |
+| `gen_ai.provider.name` | every GenAI span | `anthropic`, `aws.bedrock`, ... |
+| `gen_ai.request.model`, `gen_ai.response.model` | inference spans | latency and tokens per model |
+| `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens` | inference spans | tokens per agent and per run |
+| `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_write.input_tokens` | inference spans | is prompt caching working |
+| `gen_ai.agent.name` | agent, tool and inference spans | "which agent", low cardinality |
+| `gen_ai.tool.name` | tool spans | slow or failing tools |
+| `gen_ai.conversation.id` | when available | join calls of one run |
+| `error.type` | on failure | error rates |
+
+## Where the conventions stand in December 2026
+
+Three facts matter before you build anything on them.
+
+**They are still in Development.** Every GenAI document I read on 11 December 2026 says `Status: Development`, which is OpenTelemetry's word for "not stable yet". Names can still change.
+
+**They moved.** Since semantic conventions v1.42.0, the GenAI pages in the main repository say "GenAI semantic conventions have moved" and point to [open-telemetry/semantic-conventions-genai](https://github.com/open-telemetry/semantic-conventions-genai). The pages on opentelemetry.io (semconv 1.45.0) are now stubs. When I checked, the new repository's changelog had only an "Unreleased" section, so there is no versioned GenAI release to pin yet.
+
+**`OTEL_SEMCONV_STABILITY_OPT_IN` is a transition switch, not a stability flag.** Before the move (I checked the spans page in semconv v1.38.0 and v1.40.0), the conventions told instrumentations that emitted v1.36.0 or older to keep doing so by default, and to emit the latest experimental conventions only when `OTEL_SEMCONV_STABILITY_OPT_IN` contains `gen_ai_latest_experimental`. That's why some libraries still need it:
+
+- the deprecated `opentelemetry-instrumentation-openai-v2` package stays on semconv v1.30.0 unless you set it;
+- LiteLLM's OTel callback renames its LLM span to `{operation} {model}` and adds `gen_ai.provider.name` only with it.
+
+The newer [opentelemetry-python-genai](https://github.com/open-telemetry/opentelemetry-python-genai) packages emit the GenAI conventions and their READMEs don't mention the flag. My rule: set it wherever a library documents it.
+
+:::callout{type="info" title="One more naming wrinkle"}
+The spec says a content-capture setting given by environment variable MUST be called `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT`. The Python GenAI packages, LiteLLM and Agent Router document `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` instead. Use the name your library documents, and check again when you upgrade.
+:::
+
+## What emits what in my stack
+
+Here's the honest inventory. The left column is what runs; the right column is what I'm adding.
+
+| Layer | What runs today | GenAI spans? |
+| --- | --- | --- |
+| seo-agent flows | My `self.step(name)` opens `flow.<flow>.<step>` spans | My own names, no `gen_ai.*` |
+| CrewAI crews | Built with `tracing=False`; CrewAI telemetry off (`CREWAI_DISABLE_TELEMETRY`, `CREWAI_TRACING_ENABLED=false`) | None |
+| Model calls | `ClaudeCrewLLM`, a CrewAI `BaseLLM` over the Anthropic Python SDK | Yes, if the SDK's built-in tracing is on (see below) |
+| `rag` namespace | LiteLLM in front of Claude, for rag-api and Ask the Blog | Only if I enable its `otel` callback |
+| Backend | Jaeger, Grafana, Prometheus | n/a |
+
+CrewAI's own telemetry sends anonymous usage data to CrewAI, and its tracing goes to CrewAI AMP, their hosted platform. I keep both off, so CrewAI itself emits nothing I can use.
+
+### Who follows the GenAI conventions
+
+I looked at each option's own docs or source on 11 December 2026:
+
+| Option | Version I checked | Follows GenAI conventions? | Content captured by default? |
+| --- | --- | --- | --- |
+| Anthropic Python SDK, built-in tracing (beta) | SDK 2.x | `gen_ai.*` attributes, but the span name is `anthropic.messages.create`, not `chat {model}` | No (`metadata_only`) |
+| `opentelemetry-instrumentation-genai-anthropic` | 1.3b0 | Yes, plus GenAI metrics | No (`NO_CONTENT`) |
+| `opentelemetry-instrumentation-genai-crewai` | 1.4b0.dev, unreleased | Listed as "skeleton": no CrewAI operations instrumented yet | n/a |
+| OpenInference `openinference-instrumentation-crewai` | 1.1.33 | No. Own conventions (`openinference.span.kind`, `llm.token_count.prompt`) | Yes |
+| OpenLLMetry `opentelemetry-instrumentation-crewai` | 0.64.0 | Partly: `gen_ai.*` attributes, but its own span names (`crewai.workflow`, `{model}.llm`) and `traceloop.*` kinds | Yes, until `TRACELOOP_TRACE_CONTENT=false` |
+| OpenLIT | 1.45.0 | Its README says it follows the GenAI conventions | Check before use |
+| LiteLLM `otel` callback | 1.113.2 | Only with `OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental` | Yes, until you turn it off |
+
+Two details shaped my design:
+
+- The Anthropic SDK and `opentelemetry-instrumentation-genai-anthropic` trace the same call. The package's README says to keep one: uninstall it on SDK 2.x, or set `ANTHROPIC_OPEN_TELEMETRY=false` and keep it (it also emits metrics).
+- OpenLLMetry wraps `crewai.llm.LLM.call`. My calls go through a custom `BaseLLM`, so its chat spans would never fire. Read what an instrumentor wraps before you install it.
+
+So: model-call spans from the Anthropic SDK, workflow and tool spans from my own code, and a Collector that makes it safe and queryable.
+
+## Architecture
+
+| Piece | Role | Status |
+| --- | --- | --- |
+| seo-agent (CrewAI Flows + Crews) | Emits flow, workflow, tool and model-call spans over OTLP | Runs; GenAI spans are the change |
+| LiteLLM (`rag` namespace) | Emits gateway spans with tokens and `gen_ai.cost.total_cost` | Runs; callback to add |
+| OTel Collector (Deployment) | OTLP in, drop prompt content, batch, export; spanmetrics to Prometheus | Recommendation, to deploy |
+| Jaeger | Trace store and UI | Runs |
+| Grafana Tempo | Optional trace store with TraceQL and TraceQL metrics | Recommendation |
+| Prometheus | Stores the span metrics | Runs |
+| Grafana | Dashboards: Jaeger or Tempo, Prometheus, PostgreSQL | Runs |
+
+[ASK JITHENDAR: screenshot or diagram of the trace path once it runs]
+
+## Step 1: Deploy the OTel Collector
+
+I use the official chart in `deployment` mode with the Kubernetes distribution of the Collector. The chart I checked on 11 December 2026 is `opentelemetry-collector` 0.184.3, which ships Collector 0.166.0. Its README requires both `mode` and `image.repository`:
+
+```bash
+helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts
+helm repo update
+helm upgrade --install otel-collector open-telemetry/opentelemetry-collector \
+  --version 0.184.3 \
+  --namespace observability --create-namespace \
+  -f otel-collector-values.yaml
+```
+
+The values. Endpoints are placeholders until I confirm the real Service names:
+
+```yaml
+mode: deployment
+image:
+  repository: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector-k8s
+command:
+  name: otelcol-k8s
+
+presets:
+  kubernetesAttributes:
+    enabled: true        # adds k8s.namespace.name, k8s.pod.name, ... to every span
+
+resources:
+  limits:
+    memory: 512Mi        # memory_limiter defaults to 80% of this
+
+config:
+  processors:
+    # Safety net: never store prompt or completion content, whatever an SDK sends.
+    transform/drop-genai-content:
+      error_mode: ignore
+      trace_statements:
+        - context: span
+          statements:
+            - delete_key(attributes, "gen_ai.input.messages")
+            - delete_key(attributes, "gen_ai.output.messages")
+            - delete_key(attributes, "gen_ai.system_instructions")
+            - delete_key(attributes, "gen_ai.tool.call.arguments")
+            - delete_key(attributes, "gen_ai.tool.call.result")
+            - delete_matching_keys(attributes, "^gen_ai\\.(prompt|completion)\\..*")
+
+  connectors:
+    spanmetrics:
+      dimensions:
+        - name: gen_ai.operation.name
+        - name: gen_ai.request.model
+        - name: gen_ai.agent.name
+        - name: gen_ai.tool.name
+
+  exporters:
+    otlp/jaeger:
+      endpoint: REPLACE_ME_JAEGER_SERVICE.REPLACE_ME_NAMESPACE.svc.cluster.local:4317
+      tls:
+        insecure: true   # in-cluster, inside the Istio mesh
+      sending_queue:
+        batch: {}
+    otlphttp/prometheus:
+      endpoint: http://REPLACE_ME_PROMETHEUS_SERVICE.REPLACE_ME_NAMESPACE.svc.cluster.local:9090/api/v1/otlp
+      sending_queue:
+        batch: {}
+
+  service:
+    pipelines:
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, k8sattributes, transform/drop-genai-content]
+        exporters: [otlp/jaeger, spanmetrics]
+      metrics/spanmetrics:
+        receivers: [spanmetrics]
+        exporters: [otlphttp/prometheus]
+```
+
+Why each part is there:
+
+- **No `batch` processor.** It's deprecated for all signals as of Collector v0.167.0, and the migration note says to batch in the exporter with `sending_queue.batch`. The chart's default logs and metrics pipelines still list it, which is harmless on 0.166.0.
+- **The transform processor is a second lock.** If one library ships with content capture on, this deletes the attributes before storage. The last line covers older `gen_ai.prompt.*` attributes.
+- **spanmetrics** turns spans into Prometheus metrics with GenAI attributes as labels. The spec says `gen_ai.agent.name` MUST have low cardinality; never add a run id here.
+- **Prometheus receives OTLP directly**, because the Kubernetes distribution has no Prometheus exporter. That needs `--web.enable-otlp-receiver` ([ASK JITHENDAR: is it set?]).
+
+The spanmetrics README says the component type is being renamed from `spanmetrics` to `span_metrics`, and the old name keeps working. I use the old name because it works on both sides of the rename.
+
+## Step 2: Point seo-agent at the Collector
+
+seo-agent already has an OpenTelemetry tracer provider, since it emits `flow.*` spans. It needs the standard SDK variables pointed at the Collector:
+
+```yaml
+env:
+  - name: OTEL_SERVICE_NAME
+    value: seo-agent
+  - name: OTEL_EXPORTER_OTLP_ENDPOINT
+    value: http://otel-collector-opentelemetry-collector.observability.svc.cluster.local:4317
+  - name: OTEL_EXPORTER_OTLP_PROTOCOL
+    value: grpc
+  # Anthropic SDK: spans on, content off (both are the defaults; I set them so nobody has to remember)
+  - name: ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE
+    value: metadata_only
+```
+
+The Service name follows the chart's naming for a release called `otel-collector`; [ASK JITHENDAR: confirm with `kubectl -n observability get svc`].
+
+With a tracer provider registered, Claude's Python SDK emits one `anthropic.messages.create` span per request (kind `CLIENT`) with `gen_ai.operation.name=chat`, `gen_ai.provider.name=anthropic`, `gen_ai.request.model`, `gen_ai.response.model`, input, output and cache tokens, and `anthropic.message.stop_reason`. Its docs label the feature beta and say the span schema can change, so pin the SDK version.
+
+### The context trap
+
+Here's the problem I expect to hit first. seo-agent runs `crew.kickoff` in a thread:
+
+```python
+fut = loop.run_in_executor(None, crew.kickoff)
+```
+
+`loop.run_in_executor` does not copy `contextvars` into the worker thread, and OpenTelemetry keeps the current span in a `contextvar`. So the SDK spans start with no parent, and every model call becomes its own one-span trace instead of a child of `flow.new_article_flow.draft`. `asyncio.to_thread` propagates the current context, and so does running the function inside a copied context:
+
+```python
+import contextvars
+
+ctx = contextvars.copy_context()
+fut = loop.run_in_executor(None, ctx.run, crew.kickoff)
+```
+
+[ASK JITHENDAR: check in Jaeger whether today's anthropic spans, if any, are orphan traces; paste a screenshot before and after this change]
+
+## Step 3: Add the spans CrewAI doesn't give you
+
+The official CrewAI instrumentation is still a skeleton, and the third-party ones either use other conventions or wrap code I don't run. Since I own the crew runner, the tool builder and the model client, I add the three missing pieces myself. This is a recommendation, not code that runs yet.
+
+**The crew as a workflow.** Around `crew.kickoff`, one span per crew:
+
+```python
+from opentelemetry import trace
+
+tracer = trace.get_tracer("seo-agent.genai")
+
+with tracer.start_as_current_span(
+    f"invoke_workflow {crew_name}",
+    kind=trace.SpanKind.INTERNAL,
+    attributes={
+        "gen_ai.operation.name": "invoke_workflow",
+        "gen_ai.agent.name": crew_name,   # e.g. "editorial_crew", low cardinality
+    },
+):
+    output = crew.kickoff()
+```
+
+**Tools.** Every tool goes through `build_tools`, which only accepts names from an allowlist. That's the one place to wrap them:
+
+```python
+def traced_tool(name: str, fn):
+    def run(*args, **kwargs):
+        with tracer.start_as_current_span(
+            f"execute_tool {name}",
+            kind=trace.SpanKind.INTERNAL,
+            attributes={
+                "gen_ai.operation.name": "execute_tool",
+                "gen_ai.tool.name": name,
+                "gen_ai.tool.type": "function",
+            },
+        ):
+            return fn(*args, **kwargs)
+    return run
+```
+
+No arguments, no results: `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result` are Opt-In in the spec, and my tools read articles and Search Console data.
+
+**The agent name on model calls.** The spec says an inference span carries `gen_ai.agent.name`, the innermost agent active for that request, and the conventions describe passing the agent name down through the OpenTelemetry context. `ClaudeCrewLLM` already knows its agent key. It can put it in the context, and a span processor can copy it onto the SDK's span:
+
+```python
+from opentelemetry import context
+from opentelemetry.sdk.trace import SpanProcessor
+
+AGENT_KEY = context.create_key("seo_agent.agent_name")
+
+class AgentNameProcessor(SpanProcessor):
+    def on_start(self, span, parent_context=None):
+        name = context.get_value(AGENT_KEY, parent_context)
+        if name and span.name.startswith(("anthropic.messages", "execute_tool ")):
+            span.set_attribute("gen_ai.agent.name", name)
+
+# at start-up:  provider.add_span_processor(AgentNameProcessor())
+
+# in ClaudeCrewLLM.call(), around the SDK call:
+token = context.attach(context.set_value(AGENT_KEY, self._agent))
+try:
+    ...  # existing code that calls the Anthropic client
+finally:
+    context.detach(token)
+```
+
+That gives a trace shaped like this (illustrative names, not a real trace):
+
+```text
+flow.new_article_flow.draft
+└── invoke_workflow editorial_crew
+    ├── anthropic.messages.create      gen_ai.agent.name=researcher
+    ├── execute_tool read_article      gen_ai.agent.name=researcher
+    ├── anthropic.messages.create      gen_ai.agent.name=technical_writer
+    └── ...
+```
+
+[ASK JITHENDAR: paste a real trace screenshot from Jaeger, and the agent keys as they appear]
+
+I'm not adding `invoke_agent` spans per CrewAI agent yet: that means CrewAI's event bus or patching its internals, and the agent name on every model and tool span already answers my main questions.
+
+## Step 4: LiteLLM's OTel callback
+
+LiteLLM in the `rag` namespace fronts Claude for rag-api. Its proxy config turns on the callback:
+
+```yaml
+litellm_settings:
+  callbacks: ["otel"]
+  turn_off_message_logging: true
+```
+
+And the environment on the LiteLLM Deployment:
+
+```yaml
+env:
+  - name: OTEL_EXPORTER
+    value: otlp_grpc
+  - name: OTEL_ENDPOINT
+    value: http://otel-collector-opentelemetry-collector.observability.svc.cluster.local:4317
+  - name: OTEL_SERVICE_NAME
+    value: litellm
+  - name: OTEL_SEMCONV_STABILITY_OPT_IN
+    value: gen_ai_latest_experimental
+  - name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT
+    value: NO_CONTENT
+```
+
+Per LiteLLM's docs:
+
+- `turn_off_message_logging` matters: the legacy `message_logging` flag defaults to true, so prompts go into spans unless you turn it off.
+- With the opt-in flag, the LLM span is `{operation} {model}`, kind `CLIENT`, with `gen_ai.provider.name`.
+- It honours an incoming `traceparent`, so rag-api's span becomes the parent of LiteLLM's spans.
+- LLM spans carry LiteLLM's own `gen_ai.cost.total_cost`, not in the spec but the easiest cost signal I have.
+- OTLP gRPC needs `grpcio` in the image (`litellm[grpc]`). [ASK JITHENDAR: check the image tag LiteLLM runs and whether it has grpcio, or use `otlp_http` on port 4318]
+
+## Step 5: Jaeger today, Tempo as an option
+
+**Jaeger stays.** Jaeger v2 (2.23 when I checked) accepts OTLP on 4317 and 4318, and Grafana's Jaeger data source supports tag search. It can't aggregate across traces.
+
+**Tempo is what I'd add for agents**, because TraceQL can filter and compute metrics on any `gen_ai.*` attribute. The chart now lives in the Grafana community repository; I checked chart 3.2.2 (Tempo 3.1.2) on 11 December 2026:
+
+```bash
+helm repo add grafana-community https://grafana-community.github.io/helm-charts
+helm repo update
+helm upgrade --install tempo grafana-community/tempo \
+  --version 3.2.2 \
+  --namespace observability \
+  --set persistence.enabled=true \
+  --set tempo.retention=72h
+```
+
+Its default receivers include OTLP. Storage is `local` with persistence off by default, and `tempo.retention` defaults to 24h (enforced since chart 3.2.0). Adding Tempo is one more Collector exporter, so Jaeger and Tempo can run side by side during a trial.
+
+[ASK JITHENDAR: decide Jaeger only, Tempo only, or both for a trial; retention and PVC size]
+
+## Queries I use
+
+**Jaeger** (UI or Grafana's Jaeger data source), service `seo-agent`, tags field:
+
+```text
+gen_ai.operation.name=chat gen_ai.agent.name=technical_writer
+gen_ai.operation.name=execute_tool error=true
+```
+
+**TraceQL**, if Tempo is in place:
+
+```traceql
+{ span.gen_ai.operation.name = "chat" && span.gen_ai.usage.input_tokens > 50000 }
+```
+
+```traceql
+{ span.gen_ai.operation.name = "invoke_workflow" } >> { span.gen_ai.operation.name = "execute_tool" && span:status = error }
+```
+
+The second finds crews with a failed tool anywhere underneath. TraceQL metrics answer the dashboard questions:
+
+```traceql
+{ span.gen_ai.operation.name = "chat" } | sum_over_time(span.gen_ai.usage.output_tokens) by (span.gen_ai.agent.name)
+```
+
+```traceql
+{ span.gen_ai.operation.name = "execute_tool" } | quantile_over_time(span:duration, .95) by (span.gen_ai.tool.name)
+```
+
+TraceQL metrics queries default to a maximum range of 24 hours.
+
+## A Grafana dashboard for agents
+
+The dashboard I'm building, panel by panel:
+
+| Panel | Source | Query idea |
+| --- | --- | --- |
+| Model calls per minute, by model | Prometheus (spanmetrics) | `sum by (gen_ai_request_model) (rate(traces_span_metrics_calls_total{gen_ai_operation_name="chat"}[5m]))` |
+| p95 model latency by agent | Prometheus (spanmetrics) | `histogram_quantile(0.95, sum by (le, gen_ai_agent_name) (rate(traces_span_metrics_duration_milliseconds_bucket{gen_ai_operation_name="chat"}[5m])))` |
+| p95 tool latency, error share | Prometheus (spanmetrics) | same, with `gen_ai_operation_name="execute_tool"` and `status_code` |
+| Output tokens by agent | Tempo (TraceQL metrics) | `sum_over_time(span.gen_ai.usage.output_tokens) by (span.gen_ai.agent.name)` |
+| Cache read share | Tempo (TraceQL metrics) | cache read tokens divided by input tokens |
+| Cost per flow run | PostgreSQL | seo-agent's usage rows, summed per run |
+| Gateway cost | Tempo | `sum_over_time(span.gen_ai.cost.total_cost)` on service `litellm` |
+| Slowest runs | Jaeger or Tempo | table of traces, linked |
+
+Spanmetrics can count spans and time them, but it can't sum a span attribute, so tokens come from TraceQL metrics or from my own tables. Cost is already in PostgreSQL: seo-agent writes a usage row per model call with the run id and agent key. A Grafana PostgreSQL panel reads it:
+
+```sql
+SELECT run_id, sum(cost_usd) AS cost_usd
+FROM REPLACE_ME_USAGE_TABLE
+WHERE $__timeFilter(created_at)
+GROUP BY run_id
+ORDER BY cost_usd DESC
+LIMIT 20;
+```
+
+[ASK JITHENDAR: real table and column names; screenshot of the finished dashboard]
+
+The PromQL assumes the connector's default names and units and Prometheus's default dot-to-underscore translation. Check the real names first.
+
+This dashboard belongs in the main Grafana org, not the [public one](/blog/public-grafana-read-only-dashboards-k3s-cloudflare). A Viewer can query every data source in their org, and agent traces carry article topics and tool names even with content capture off.
+
+## Keeping prompts out of traces
+
+The conventions are clear: instructions, inputs and outputs are sensitive and often large, and instrumentations SHOULD NOT capture them by default. Not every library agrees on the default, so I set every switch explicitly:
+
+| Component | Switch | Default per its docs |
+| --- | --- | --- |
+| Anthropic SDK | `ANTHROPIC_OPEN_TELEMETRY_TRACES_CONTENT_MODE=metadata_only` | `metadata_only` |
+| OTel GenAI Python packages | `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=NO_CONTENT` | `NO_CONTENT` |
+| LiteLLM | `turn_off_message_logging: true` | content on |
+| OpenLLMetry | `TRACELOOP_TRACE_CONTENT=false` | content on |
+| Collector | `transform/drop-genai-content` | n/a, my safety net |
+
+If I need prompts to debug a crew, the spec's production pattern is to upload content to separate storage and keep a reference on the span (`gen_ai.input.messages_ref`). The Python GenAI packages ship an upload hook for it. I'd do that before lifting the Collector's content ban.
+
+## Verify it works
+
+```bash
+kubectl -n observability get pods,svc -l app.kubernetes.io/name=opentelemetry-collector
+```
+
+[ASK JITHENDAR: paste the output of the command above from the cluster]
+
+```bash
+kubectl -n observability logs deploy/otel-collector-opentelemetry-collector | grep -iE "error|warn" | tail -20
+```
+
+[ASK JITHENDAR: paste the output, especially any warning about the batch processor or the transform statements]
+
+Then start a small flow from the admin UI and check, in order:
+
+1. Jaeger shows one trace per flow step, with `anthropic.messages.create` spans under it, not as separate traces. [ASK JITHENDAR: screenshot]
+2. Those spans have `gen_ai.usage.input_tokens` and `gen_ai.agent.name`. [ASK JITHENDAR: screenshot of span attributes]
+3. No span has `gen_ai.input.messages`. Search for it in Jaeger's tag field; it should find nothing.
+4. Prometheus has the span metrics: [ASK JITHENDAR: paste the result of a query for `traces_span_metrics_calls_total` or the real name]
+
+## Common problems
+
+These come from the docs and issues I read, not from my cluster. My own go in the blank below.
+
+- **Every model call is its own trace.** Context didn't cross a thread boundary. See "The context trap".
+- **Duplicate model spans.** The SDK's built-in tracing and `opentelemetry-instrumentation-genai-anthropic` are both on. Keep one.
+- **No SDK spans at all.** Claude's docs: register the tracer provider before the first call, and check `ANTHROPIC_OPEN_TELEMETRY` isn't `false`.
+- **LiteLLM spans have the old names.** `OTEL_SEMCONV_STABILITY_OPT_IN` isn't set on the LiteLLM container.
+- **Prometheus refuses OTLP.** The receiver is off unless Prometheus runs with `--web.enable-otlp-receiver`.
+- **Attribute names changed after an upgrade.** The conventions are in Development. Pin library versions and read changelogs.
+
+[ASK JITHENDAR: what actually went wrong when you rolled this out]
+
+## What I'd do next
+
+- Switch to the official CrewAI instrumentation once it leaves "skeleton", for real `invoke_agent` spans.
+- Instrument MOKS the same way, so the SRE agent and the site share one dashboard.
+- Compare `opentelemetry-instrumentation-genai-anthropic` with the SDK's tracing, for its GenAI metrics.
+- Point the planned Kong AI gateway at the same Collector.
+
+## Summary
+
+- The OpenTelemetry GenAI conventions name the spans agent platforms need: `chat`, `invoke_agent`, `invoke_workflow`, `execute_tool`, with `gen_ai.*` attributes for models, tokens, agents and tools.
+- In December 2026 they are still in Development and live in their own repository. `OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental` is a per-library transition switch.
+- CrewAI has no released GenAI instrumentation. The Anthropic SDK's built-in spans cover model calls; a few lines of my own code cover workflows, tools and agent names.
+- One OTel Collector strips prompt content and feeds Jaeger (or Tempo) and Prometheus.
+- Grafana shows latency, tokens and cost in the private org.
+

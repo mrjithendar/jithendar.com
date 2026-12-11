@@ -1,0 +1,457 @@
+---
+title: "Qdrant bge-m3 Hybrid Search on CPU-Only Kubernetes: Dense, Sparse and ColBERT in One Query"
+slug: qdrant-bge-m3-hybrid-search-cpu-kubernetes
+description: "A focused how-to: get dense and sparse vectors out of bge-m3 on CPU, store them as named vectors in Qdrant, and fuse them with the Query API, with an optional ColBERT rerank."
+seoTitle: "Qdrant bge-m3 Hybrid Search on CPU-Only Kubernetes"
+seoDescription: "Hybrid search with Qdrant and bge-m3 on CPUs: dense + sparse lexical weights, named vectors, prefetch with RRF or DBSF, ColBERT rerank, sizing, Python."
+author: jithendar-dharmapuri
+category: ai-engineering
+tags: [Qdrant, bge-m3, Hybrid Search, Sparse Vectors, RAG, Embeddings, ColBERT, Python, Kubernetes, CPU Inference]
+contentType: tutorial
+status: draft
+related:
+  - blog/shared-hybrid-rag-platform-qdrant-bge-m3-k3s-hetzner
+  - blog/switch-embedding-model-bge-m3-seo-agent-jithendar-com
+  - blog/rag-evaluation-ask-the-blog-jithendar-com
+  - blog/pytorch-onnx-reranker-seo-agent-ask-the-blog
+sources:
+  - title: "BAAI/bge-m3 model card"
+    url: https://huggingface.co/BAAI/bge-m3
+    publisher: Hugging Face
+  - title: "M3-Embedding: Multi-Linguality, Multi-Functionality, Multi-Granularity Text Embeddings Through Self-Knowledge Distillation"
+    url: https://arxiv.org/abs/2402.03216
+    publisher: arXiv
+  - title: "FlagEmbedding M3Embedder API"
+    url: https://bge-model.com/API/inference/embedder/encoder_only/M3Embedder.html
+    publisher: BAAI
+  - title: "FlagEmbedding on PyPI"
+    url: https://pypi.org/project/FlagEmbedding/
+    publisher: PyPI
+  - title: "Ollama API: Generate embeddings"
+    url: https://docs.ollama.com/api/embed
+    publisher: Ollama
+  - title: "Qdrant: Hybrid and Multi-Stage Queries"
+    url: https://qdrant.tech/documentation/concepts/hybrid-queries/
+    publisher: Qdrant
+  - title: "Qdrant: Vectors"
+    url: https://qdrant.tech/documentation/concepts/vectors/
+    publisher: Qdrant
+  - title: "Qdrant: Indexing (IDF modifier)"
+    url: https://qdrant.tech/documentation/concepts/indexing/
+    publisher: Qdrant
+  - title: "Qdrant: Storage and memory tiers"
+    url: https://qdrant.tech/documentation/concepts/storage/
+    publisher: Qdrant
+  - title: "Qdrant: Quantization"
+    url: https://qdrant.tech/documentation/guides/quantization/
+    publisher: Qdrant
+  - title: "Qdrant: Multivector Representations for Reranking"
+    url: https://qdrant.tech/documentation/tutorials-search-engineering/using-multivector-representations/
+    publisher: Qdrant
+  - title: "Qdrant changelog"
+    url: https://qdrant.tech/changelog/
+    publisher: Qdrant
+  - title: "Qdrant 1.20"
+    url: https://qdrant.tech/blog/qdrant-1.20.x/
+    publisher: Qdrant
+  - title: "qdrant-client on PyPI"
+    url: https://pypi.org/project/qdrant-client/
+    publisher: PyPI
+---
+<Todo>Drafted 2026-12-11 by Claude from official docs only; nothing was run on the cluster.
+
+Target keyword: qdrant bge-m3 hybrid search. Secondary: bge-m3 sparse vectors qdrant, qdrant rrf fusion python, bge-m3 colbert rerank qdrant, bge-m3 cpu kubernetes.
+
+Before publishing:
+1. [ASK JITHENDAR] Does rag-api now run with `SPARSE_MODE=bge_m3` (FlagEmbedding) anywhere, or is the platform still Ollama dense + hashed BM25? The article is written as "how to switch"; reword the intro if you've switched.
+2. [ASK JITHENDAR] Collection names, point counts and chunk counts you used for the test.
+3. Run the end-to-end script against the cluster's Qdrant and paste: the encode time per batch on a Contabo worker, the pod's memory with FlagEmbedding loaded, query latency for dense-only, hybrid RRF and hybrid + ColBERT, and the collection size on disk.
+4. [ASK JITHENDAR] Retrieval quality: run rag_eval.yaml (or your Ask the Blog eval) for hashed BM25 vs bge-m3 sparse, with and without IDF, and with weighted RRF. Paste the numbers into "Results". Without them, keep the "I haven't measured" wording.
+5. Re-check versions on publish day: Qdrant 1.20.3 (latest on 11 Dec 2026; the platform post says the cluster runs 1.20.2), qdrant-client 1.20.0, FlagEmbedding 1.4.2.
+6. Verify `models.Datatype.FLOAT16`, `models.Memory.COLD` and `models.RrfQuery(rrf=models.Rrf(weights=...))` against qdrant-client 1.20.0 by running the script once; the enum names come from the docs, not from a run.
+7. Check whether any HTTP embedding server you'd consider (TEI, vLLM, Infinity) returns bge-m3 lexical weights today. I could only verify FlagEmbedding (yes) and Ollama (dense only).
+8. Add a diagram: text -> bge-m3 (dense, lexical weights, ColBERT) -> Qdrant named vectors -> prefetch dense + sparse -> RRF -> optional ColBERT rerank -> top k.
+</Todo>
+
+My [shared RAG platform](/blog/shared-hybrid-rag-platform-qdrant-bge-m3-k3s-hetzner) runs hybrid search in Qdrant with bge-m3 on CPU-only k3s. But there's a catch I wrote about there: bge-m3 runs on Ollama, and Ollama only returns dense vectors. So the "sparse" half of my hybrid search is a hashed BM25 vector that `rag-api` builds itself. That works, but bge-m3 can produce its own sparse vector, learned rather than counted, and a third representation for reranking. I wasn't using either.
+
+This post is the narrow version of that one: how to get bge-m3's dense and sparse outputs on a CPU, how to lay them out in a Qdrant collection, and how to query them with Qdrant's Query API using prefetch and fusion, with an optional ColBERT rerank on top. It ends with one Python script that does all of it end to end.
+
+It's for people who already know what an embedding is and want hybrid retrieval without a GPU. The platform, GitOps and Istio parts are in the other post, so I don't repeat them here.
+
+::toc
+
+## What bge-m3 gives you
+
+bge-m3 is one model with three output heads. The M3 paper calls it multi-functional: "dense retrieval, multi-vector retrieval, and sparse retrieval" at the same time.
+
+| Output | FlagEmbedding key | Shape | How the paper scores it |
+|---|---|---|---|
+| Dense | `dense_vecs` | 1024 floats per text | Inner product of normalized vectors |
+| Sparse (lexical weights) | `lexical_weights` | `{token_id: weight}` per text | Sum over shared tokens of `w_query × w_doc` |
+| Multi-vector (ColBERT) | `colbert_vecs` | one vector per token | For each query token, best match in the doc, averaged |
+
+The sparse output is the interesting one. Each token gets a weight from a learned projection with a ReLU, and if a token appears more than once, only its maximum weight is kept. So it's not a term count. The model has already decided how much each word matters.
+
+Context length is up to 8192 tokens, but you rarely want that on a CPU. More on that under sizing.
+
+## Getting dense and sparse out of it on a CPU
+
+This is where most setups quietly lose the sparse half.
+
+**Ollama: dense only.** Ollama's `/api/embed` returns `embeddings`, an array of numeric vectors, and nothing else. There's no field for term weights. The bge-m3 page on Ollama describes all three modes because it copies the model's description, but the API can't return them. That's why my platform builds its own BM25 vector.
+
+**FlagEmbedding: all three.** BAAI's own library, `FlagEmbedding` (1.4.2, the version I checked on 11 December 2026), loads bge-m3 with `BGEM3FlagModel` and returns any of the three outputs from one forward pass:
+
+```python
+from FlagEmbedding import BGEM3FlagModel
+
+model = BGEM3FlagModel("BAAI/bge-m3", use_fp16=False, devices="cpu")
+
+out = model.encode(
+    ["CrashLoopBackOff after a ConfigMap change"],
+    batch_size=8,
+    max_length=512,
+    return_dense=True,
+    return_sparse=True,
+    return_colbert_vecs=False,
+)
+dense = out["dense_vecs"][0]          # 1024 floats, normalized
+sparse = out["lexical_weights"][0]    # {"<token id>": weight, ...}
+print(model.convert_id_to_token([sparse]))   # same dict with readable tokens
+```
+
+Three choices in that snippet are mine, not defaults:
+
+- **`use_fp16=False`.** The library defaults to `True`. The model card says fp16 "speeds up computation with a slight performance degradation", but that's a GPU statement. On a CPU I'd keep fp32 unless a benchmark on my own nodes says otherwise. [ASK JITHENDAR: fp16 vs fp32 encode time on a Contabo worker, if you measured it]
+- **`devices="cpu"`** so it never tries to find a GPU.
+- **`max_length=512`.** The library's passage default is also 512. Attention cost grows with length, and my chunks are about 1,500 characters, so 512 tokens is enough.
+
+The keys of `lexical_weights` are token IDs as strings. Qdrant's sparse vectors want integer indices, so you convert them with `int()`. The IDs come from bge-m3's tokenizer, so they're stable as long as the model is.
+
+**Serving it.** FlagEmbedding is a library, not a server. In a cluster you wrap it in a small HTTP service (FastAPI is enough) that returns `dense`, `sparse_indices` and `sparse_values`, and run it as a Deployment next to Qdrant. `rag-api` already has a switch for this, `SPARSE_MODE=bge_m3`, for "a server that does return bge-m3's lexical weights". Nothing on my cluster serves that yet [ASK JITHENDAR: still true?]. Other servers may expose bge-m3's sparse output over HTTP, but I've only verified the two above.
+
+## The Qdrant collection
+
+One collection, three named vectors: a dense vector, a sparse vector and, optionally, a ColBERT multivector for reranking.
+
+```python
+from qdrant_client import QdrantClient, models
+
+client.create_collection(
+    collection_name="hybrid_demo",
+    vectors_config={
+        "dense": models.VectorParams(
+            size=1024,
+            distance=models.Distance.COSINE,
+        ),
+        "colbert": models.VectorParams(       # optional, rerank only
+            size=1024,
+            distance=models.Distance.COSINE,
+            multivector_config=models.MultiVectorConfig(
+                comparator=models.MultiVectorComparator.MAX_SIM,
+            ),
+            hnsw_config=models.HnswConfigDiff(m=0),   # no graph: never searched directly
+            datatype=models.Datatype.FLOAT16,
+        ),
+    },
+    sparse_vectors_config={
+        "sparse": models.SparseVectorParams(),        # no IDF modifier, see below
+    },
+)
+client.create_payload_index(
+    collection_name="hybrid_demo",
+    field_name="doc_id",
+    field_schema=models.PayloadSchemaType.KEYWORD,
+)
+```
+
+Why each piece:
+
+- **`dense`: 1024, cosine.** It has to match the model exactly. FlagEmbedding normalizes dense vectors by default, so cosine and dot product rank the same.
+- **`colbert` with `m=0`.** Qdrant's multivector tutorial says "You can disable indexing by setting the HNSW `m` parameter to `0`." The ColBERT vectors are only used to re-score candidates that the other two found, so they don't need a graph. Building one for hundreds of vectors per chunk would cost RAM and slow every upsert. `FLOAT16` halves their storage.
+- **A keyword index on `doc_id`**, so replacing or deleting one document is a filtered operation, the same as on my platform.
+
+### IDF: on for BM25, off for bge-m3
+
+My platform's sparse field is created with `modifier=models.Modifier.IDF`. Qdrant's docs explain why that option exists: IDF "depends on the currently stored documents and therefore can't be pre-computed", so Qdrant applies it to the query at search time. That's exactly right for a BM25-style vector that only carries term frequencies, which is what `rag-api` builds.
+
+bge-m3's lexical weights are different. The model already learned how important each token is, and the paper scores a match as a plain sum of `w_query × w_doc` over shared tokens. That's a dot product, which is what Qdrant's sparse search computes with no modifier. Adding IDF on top would reweight the model's learned weights by how common each token is in my collection, which the model wasn't trained for.
+
+So my recommendation is: **no IDF for bge-m3 sparse.** Qdrant's docs don't give model-specific guidance either way, so treat this as reasoning, not a rule. It's a one-line change, which makes it a good candidate for an eval run. [ASK JITHENDAR: eval result with and without IDF, if you ran it]
+
+If you migrate an existing BM25 collection, the modifier is part of the vector config, so create a new collection and reindex rather than reusing the old sparse field.
+
+## Upserting points
+
+Each point carries all its vectors at once, keyed by name:
+
+```python
+models.PointStruct(
+    id=point_id,                       # deterministic, e.g. uuid5 of doc_id + chunk index
+    vector={
+        "dense": dense.tolist(),
+        "sparse": models.SparseVector(
+            indices=[int(k) for k in sparse],
+            values=[float(v) for v in sparse.values()],
+        ),
+        "colbert": colbert.tolist(),   # list of 1024-float lists, one per token
+    },
+    payload={"doc_id": doc_id, "chunk": i, "text": chunk, "category": category},
+)
+```
+
+Deterministic IDs make re-ingesting the same document idempotent, which matters when a sync job retries. That's the same pattern as my platform.
+
+One thing to guard: a chunk can come back with an **empty** sparse vector (a string of stopwords or punctuation). Qdrant accepts a point without the sparse vector, so drop the `"sparse"` key rather than sending empty lists.
+
+## Querying: prefetch and fusion
+
+Qdrant's Query API runs several searches in one request (`prefetch`) and combines them in the outer `query`. Two prefetches, one per vector, then Reciprocal Rank Fusion:
+
+```python
+hits = client.query_points(
+    collection_name="hybrid_demo",
+    prefetch=[
+        models.Prefetch(query=q_dense, using="dense", limit=30),
+        models.Prefetch(query=q_sparse, using="sparse", limit=30),
+    ],
+    query=models.RrfQuery(rrf=models.Rrf()),
+    limit=6,
+    with_payload=True,
+)
+```
+
+RRF only looks at ranks, so it can combine a cosine score and a sparse dot product without any normalization. That's why it's the default choice. My `rag-api` uses the older form, `models.FusionQuery(fusion=models.Fusion.RRF)`; the current docs use `RrfQuery`, which also takes parameters:
+
+- **`Rrf(k=60)`** sets RRF's constant (since Qdrant 1.16).
+- **`Rrf(weights=[3.0, 1.0])`** weights the prefetches in the order you list them (since 1.17). The number of weights must match the number of prefetches. The docs suggest testing weights on an eval set rather than guessing, and I agree: this is where "high sparse weight for SRE runbooks" from my platform design would live.
+
+The other built-in fusion is **DBSF**, distribution-based score fusion (since 1.11): `models.FusionQuery(fusion=models.Fusion.DBSF)`. It normalizes each list's scores by their distribution and adds them, so a very confident match in one list counts for more than its rank alone. Which one wins on your data is an empirical question. [ASK JITHENDAR: RRF vs DBSF on your eval set]
+
+My platform post lists Qdrant 1.20.2 (1.20.3 was the latest on 11 December 2026), so every option above is available there. [ASK JITHENDAR: Qdrant version on the Contabo cluster]
+
+### Optional: rerank with ColBERT
+
+Prefetches can be nested. Run the hybrid search as the inner stage, then re-score its fused list with the ColBERT multivector:
+
+```python
+hits = client.query_points(
+    collection_name="hybrid_demo",
+    prefetch=models.Prefetch(
+        prefetch=[
+            models.Prefetch(query=q_dense, using="dense", limit=30),
+            models.Prefetch(query=q_sparse, using="sparse", limit=30),
+        ],
+        query=models.RrfQuery(rrf=models.Rrf()),
+        limit=24,
+    ),
+    query=q_colbert,          # list of token vectors for the query
+    using="colbert",
+    limit=6,
+    with_payload=True,
+)
+```
+
+Qdrant's MAX_SIM sums each query token's best match. The paper averages over query tokens instead. For one query, dividing by its length doesn't change the order, so the ranking is the same.
+
+Is it worth it on a CPU? It replaces a separate cross-encoder with work you already did at ingest time: the query's ColBERT vectors come from the same forward pass as its dense and sparse vectors. The cost moves to storage, which the sizing section covers. I already run a cross-encoder for [Ask the Blog](/blog/pytorch-onnx-reranker-seo-agent-ask-the-blog), so this would be an alternative, not an addition. [ASK JITHENDAR: did you compare ColBERT rerank with the cross-encoder? If not, say so.]
+
+## Payload filtering
+
+Filters go into each prefetch, so both lists are filtered before fusion. A filter only on the outer query would fuse unfiltered candidates first and then drop most of them:
+
+```python
+only_k8s = models.Filter(
+    must=[models.FieldCondition(key="category", match=models.MatchValue(value="kubernetes"))]
+)
+
+prefetch=[
+    models.Prefetch(query=q_dense, using="dense", limit=30, filter=only_k8s),
+    models.Prefetch(query=q_sparse, using="sparse", limit=30, filter=only_k8s),
+]
+```
+
+Create a payload index on any field you filter by (`create_payload_index`, as for `doc_id`). Qdrant's storage docs also recommend it because indexed values stay in RAM even when payloads are on disk.
+
+## Sizing on CPU-only nodes
+
+Three things dominate, and only one of them is Qdrant.
+
+**The model.** bge-m3 has about 567M parameters. In fp32 that's roughly 2.3 GB of weights (567M × 4 bytes) before any activations, so a FlagEmbedding pod needs more memory than my Ollama pod, which held 1.32 GiB idle. [ASK JITHENDAR: the FlagEmbedding pod's real memory and the request/limit you set]. Like my Ollama pod, I'd give it no CPU limit, because a CFS quota stalls batched inference.
+
+**Encode speed.** One embedder is the throughput ceiling. On the old Hetzner `cax21` workers, Ollama embedded about 0.7 chunks per second. Asking for sparse output adds very little (it's a small projection on the same hidden states); asking for ColBERT adds more, mostly in memory. Keep `max_length` at 512 and batch modestly. [ASK JITHENDAR: chunks per second with dense+sparse and with all three, on a Contabo worker]
+
+**ColBERT storage.** This is the one that surprises people. One 1024-dimension vector per token: a 400-token chunk is 400 × 1024 × 2 bytes ≈ 0.8 MB in float16, against 2 KB for its dense vector in float16. Ten thousand chunks is about 8 GB of ColBERT vectors. That's fine on disk, not fine in RAM. If you add the multivector, keep it out of memory:
+
+```python
+"colbert": models.VectorParams(
+    ...,
+    memory=models.Memory.COLD,     # Qdrant 1.19+: read from disk on demand
+),
+```
+
+Qdrant 1.19 replaced `on_disk` with a `memory` setting per component (`pinned`, `cached`, `cold`), and the docs now call `on_disk` on a vector deprecated. Cold is the right tier for vectors you only touch for 24 candidates per query.
+
+**Quantization for the dense vector.** With tens of thousands of chunks the dense index fits in RAM without help. When it doesn't, scalar int8 is the conservative choice, with the quantized copy pinned in RAM and the originals used for rescoring:
+
+```python
+quantization_config=models.ScalarQuantization(
+    scalar=models.ScalarQuantizationConfig(
+        type=models.ScalarType.INT8,
+        quantile=0.99,
+        memory=models.Memory.PINNED,
+    ),
+)
+```
+
+Qdrant 1.20 also added TurboQuant (`turbo8`, `turbo16` datatypes, and 4-bit as the documented default encoding). I haven't tried it; for a collection this small I'd leave quantization off until memory says otherwise.
+
+## The whole thing in one script
+
+Dependencies, at the versions I checked on 11 December 2026:
+
+```bash
+pip install "qdrant-client==1.20.0" "FlagEmbedding==1.4.2"
+```
+
+```python
+"""Hybrid search with bge-m3 (dense + sparse + ColBERT) and Qdrant, on CPU."""
+import os
+import uuid
+
+from FlagEmbedding import BGEM3FlagModel
+from qdrant_client import QdrantClient, models
+
+COLLECTION = "hybrid_demo"
+client = QdrantClient(
+    url=os.environ.get("QDRANT_URL", "http://qdrant.rag.svc.cluster.local:6333"),
+    api_key=os.environ.get("QDRANT_API_KEY"),  # REPLACE_ME via a Secret, never in code
+)
+model = BGEM3FlagModel("BAAI/bge-m3", use_fp16=False, devices="cpu")
+
+
+def encode(texts):
+    out = model.encode(texts, batch_size=8, max_length=512,
+                       return_dense=True, return_sparse=True, return_colbert_vecs=True)
+    return out["dense_vecs"], out["lexical_weights"], out["colbert_vecs"]
+
+
+def to_sparse(weights):
+    if not weights:
+        return None
+    return models.SparseVector(indices=[int(k) for k in weights],
+                               values=[float(v) for v in weights.values()])
+
+
+if not client.collection_exists(COLLECTION):
+    client.create_collection(
+        collection_name=COLLECTION,
+        vectors_config={
+            "dense": models.VectorParams(size=1024, distance=models.Distance.COSINE),
+            "colbert": models.VectorParams(
+                size=1024, distance=models.Distance.COSINE,
+                multivector_config=models.MultiVectorConfig(
+                    comparator=models.MultiVectorComparator.MAX_SIM),
+                hnsw_config=models.HnswConfigDiff(m=0),
+                datatype=models.Datatype.FLOAT16,
+                memory=models.Memory.COLD,
+            ),
+        },
+        sparse_vectors_config={"sparse": models.SparseVectorParams()},
+    )
+    client.create_payload_index(COLLECTION, field_name="doc_id",
+                                field_schema=models.PayloadSchemaType.KEYWORD)
+    client.create_payload_index(COLLECTION, field_name="category",
+                                field_schema=models.PayloadSchemaType.KEYWORD)
+
+docs = [
+    ("k8s-1", "kubernetes", "A pod in CrashLoopBackOff restarts with growing back-off delays."),
+    ("k8s-2", "kubernetes", "OOMKilled means the container went over its memory limit."),
+    ("pg-1", "postgres", "WAL archiving ships closed segments to object storage."),
+]
+dense, sparse, colbert = encode([text for _, _, text in docs])
+
+points = []
+for i, (doc_id, category, text) in enumerate(docs):
+    vector = {"dense": dense[i].tolist(), "colbert": colbert[i].tolist()}
+    sv = to_sparse(sparse[i])
+    if sv is not None:
+        vector["sparse"] = sv
+    points.append(models.PointStruct(
+        id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"{COLLECTION}:{doc_id}:0")),
+        vector=vector,
+        payload={"doc_id": doc_id, "category": category, "text": text},
+    ))
+client.upsert(collection_name=COLLECTION, points=points, wait=True)
+
+question = "why does my container keep getting OOMKilled"
+q_dense, q_sparse, q_colbert = encode([question])
+flt = models.Filter(must=[models.FieldCondition(
+    key="category", match=models.MatchValue(value="kubernetes"))])
+
+prefetch = [models.Prefetch(query=q_dense[0].tolist(), using="dense", limit=30, filter=flt)]
+if (qs := to_sparse(q_sparse[0])) is not None:
+    prefetch.append(models.Prefetch(query=qs, using="sparse", limit=30, filter=flt))
+
+result = client.query_points(
+    collection_name=COLLECTION,
+    prefetch=models.Prefetch(prefetch=prefetch,
+                             query=models.RrfQuery(rrf=models.Rrf()), limit=24),
+    query=q_colbert[0].tolist(),
+    using="colbert",
+    limit=3,
+    with_payload=True,
+)
+for p in result.points:
+    print(f"{p.score:.3f}  {p.payload['doc_id']}  {p.payload['text']}")
+```
+
+To run it in the cluster, run it from a pod in the `rag` namespace (Qdrant only accepts traffic from there on my platform), or port-forward Qdrant and set `QDRANT_URL`. Drop the ColBERT parts (`return_colbert_vecs=False`, the `colbert` vector and the outer stage) for plain hybrid search.
+
+[ASK JITHENDAR: paste the script's output]
+
+## Results
+
+[ASK JITHENDAR: what changed when you replaced hashed BM25 with bge-m3 sparse: eval scores (hit rate or MRR on rag_eval.yaml), p50/p95 query latency for dense-only, hybrid and hybrid + ColBERT, encode time per chunk, and the collection's disk and RAM. If you haven't measured yet, this section says "not measured yet" and nothing else.]
+
+## Common problems
+
+From the docs and from building the platform, not from this exact script on my cluster:
+
+- **The sparse half is missing.** If you embed through Ollama, you only have dense vectors. Check that your embedder returns lexical weights before you design around them.
+- **A vector dimension error on upsert.** The collection's dense size must be 1024 for bge-m3. A collection created for a smaller model (my old 384-dimension setup) can't be reused.
+- **Empty sparse vectors.** Stopword-only queries and chunks produce none. Skip the sparse prefetch or the sparse key instead of sending empty lists.
+- **String token IDs.** `lexical_weights` keys are strings; Qdrant wants integers.
+- **IDF on learned weights.** Copying a BM25 collection config gives you `Modifier.IDF` on a field that doesn't need it.
+- **Filtering after fusion.** Put the filter in each prefetch.
+- **ColBERT eating RAM.** Hundreds of vectors per chunk. `m=0`, float16 and the cold memory tier.
+
+## What I'd do next
+
+- Serve FlagEmbedding behind the `SPARSE_MODE=bge_m3` switch in `rag-api`, next to the Ollama pod, and run both sparse modes on the same eval set before changing the default.
+- Try weighted RRF per collection once there's an eval set for each one.
+- Decide between ColBERT rerank and the cross-encoder with numbers, not taste.
+
+## Summary
+
+- bge-m3 gives dense (1024-d), sparse lexical weights and ColBERT multivectors from one forward pass.
+- Ollama's embed API returns dense only. FlagEmbedding's `BGEM3FlagModel` returns all three on CPU.
+- In Qdrant: a named `dense` vector, a `sparse` vector without the IDF modifier (my recommendation for learned weights), and an optional `colbert` multivector with `m=0`.
+- Query with two prefetches and `RrfQuery`; weighted RRF and DBSF are there when an eval set says you need them.
+- Filters go inside each prefetch.
+- On CPU, the model's memory and encode speed are the limits, and ColBERT's storage belongs on the cold tier.
+
+## FAQ
+
+### Can I keep Ollama and add FlagEmbedding only for sparse?
+
+You can, but you'd run the model twice per text. FlagEmbedding returns dense and sparse from the same pass, so if you add it, use it for both.
+
+### Do I need ColBERT for good results?
+
+No. Dense plus sparse with RRF is the baseline, and it's what my platform runs. ColBERT is a reranking option with a storage cost.
+
+### Does this work on arm64 nodes?
+
+My old Hetzner workers were arm64 and ran bge-m3 through Ollama. I haven't run FlagEmbedding on arm64. [ASK JITHENDAR: Contabo workers are amd64? Confirm the architecture before keeping this answer.]

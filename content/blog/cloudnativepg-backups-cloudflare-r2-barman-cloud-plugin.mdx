@@ -1,0 +1,463 @@
+---
+title: "CloudNativePG Backups to Cloudflare R2 with the Barman Cloud Plugin"
+slug: cloudnativepg-backups-cloudflare-r2-barman-cloud-plugin
+description: "How to back up a CloudNativePG cluster to Cloudflare R2 with the Barman Cloud plugin: the ObjectStore, WAL archiving, scheduled backups, migrating from the in-tree config, and a point-in-time restore."
+seoTitle: "CloudNativePG Backup to R2 with the Barman Cloud Plugin"
+seoDescription: "Back up CloudNativePG to Cloudflare R2 with the Barman Cloud plugin: ObjectStore, WAL archiving, ScheduledBackup, migrating from barmanObjectStore, PITR."
+author: jithendar-dharmapuri
+category: kubernetes
+tags: [CloudNativePG, PostgreSQL, Barman Cloud, Cloudflare R2, Backups, Point-in-Time Recovery, Kubernetes, k3s, Disaster Recovery, SRE]
+contentType: tutorial
+status: draft
+related:
+  - blog/cloudnativepg-postgres-cluster-minikube-terraform
+  - blog/k3s-cluster-migration-postgres-cutover
+  - blog/lets-encrypt-k3s-cert-manager-automatic-renewal
+sources:
+  - title: "Barman Cloud Plugin: Introduction"
+    url: https://cloudnative-pg.io/plugin-barman-cloud/docs/intro/
+    publisher: CloudNativePG
+  - title: "Barman Cloud Plugin: Installation"
+    url: https://cloudnative-pg.io/plugin-barman-cloud/docs/installation/
+    publisher: CloudNativePG
+  - title: "Barman Cloud Plugin: Usage"
+    url: https://cloudnative-pg.io/plugin-barman-cloud/docs/usage/
+    publisher: CloudNativePG
+  - title: "Barman Cloud Plugin: Object stores"
+    url: https://cloudnative-pg.io/plugin-barman-cloud/docs/object_stores/
+    publisher: CloudNativePG
+  - title: "Barman Cloud Plugin: Compression"
+    url: https://cloudnative-pg.io/plugin-barman-cloud/docs/compression/
+    publisher: CloudNativePG
+  - title: "Barman Cloud Plugin: Retention policies"
+    url: https://cloudnative-pg.io/plugin-barman-cloud/docs/retention/
+    publisher: CloudNativePG
+  - title: "Barman Cloud Plugin: Migrating from built-in CloudNativePG backup"
+    url: https://cloudnative-pg.io/plugin-barman-cloud/docs/migration/
+    publisher: CloudNativePG
+  - title: "Barman Cloud Plugin: Troubleshooting"
+    url: https://cloudnative-pg.io/plugin-barman-cloud/docs/troubleshooting/
+    publisher: CloudNativePG
+  - title: "Barman Cloud Plugin: API reference (barmancloud.cnpg.io/v1)"
+    url: https://cloudnative-pg.io/plugin-barman-cloud/docs/plugin-barman-cloud.v1/
+    publisher: CloudNativePG
+  - title: "barman-cloud Go API (BarmanObjectStoreConfiguration)"
+    url: https://pkg.go.dev/github.com/cloudnative-pg/barman-cloud/pkg/api
+    publisher: pkg.go.dev
+  - title: "CloudNativePG 1.30: Backup"
+    url: https://cloudnative-pg.io/docs/1.30/backup
+    publisher: CloudNativePG
+  - title: "CloudNativePG 1.30: Recovery"
+    url: https://cloudnative-pg.io/docs/1.30/recovery
+    publisher: CloudNativePG
+  - title: "CloudNativePG 1.30: Troubleshooting"
+    url: https://cloudnative-pg.io/docs/1.30/troubleshooting
+    publisher: CloudNativePG
+  - title: "CloudNativePG 1.30: kubectl plugin"
+    url: https://cloudnative-pg.io/docs/1.30/kubectl-plugin
+    publisher: CloudNativePG
+  - title: "Cloudflare R2: S3 API compatibility"
+    url: https://developers.cloudflare.com/r2/api/s3/api/
+    publisher: Cloudflare
+  - title: "Cloudflare R2: Authentication (API tokens)"
+    url: https://developers.cloudflare.com/r2/api/tokens/
+    publisher: Cloudflare
+  - title: "Cloudflare R2: Data location (jurisdictions)"
+    url: https://developers.cloudflare.com/r2/reference/data-location/
+    publisher: Cloudflare
+  - title: "Cloudflare R2: boto3 example"
+    url: https://developers.cloudflare.com/r2/examples/aws/boto3/
+    publisher: Cloudflare
+  - title: "AWS SDKs and Tools: Data integrity protections for Amazon S3"
+    url: https://docs.aws.amazon.com/sdkref/latest/guide/feature-dataintegrity.html
+    publisher: Amazon Web Services
+---
+<Todo>Drafted 2026-12-11 by Claude from official docs only; nothing was run on the cluster.
+
+Target keyword: cloudnativepg backup r2. Secondary: barman cloud plugin, cnpg objectstore, cloudnativepg point in time recovery, cnpg migrate in-tree backup to plugin.
+
+Before publishing:
+1. [ASK JITHENDAR] Are backups switched on now on the Contabo cluster? The November post says the plugin config existed but was off on mk4. If they are still off, either switch them on and fill the blanks, or reword the intro as "how I'm switching them on".
+2. [ASK JITHENDAR] Confirm the cluster is still `postgres-cluster` in namespace `postgres-db` on Contabo, and whether the ObjectStore and ScheduledBackup live in Terraform (helm_release / kubernetes_manifest) or in Argo CD. The article shows plain manifests.
+3. [ASK JITHENDAR] CloudNativePG operator version on Contabo (`kubectl get deployment -n cnpg-system cnpg-controller-manager -o jsonpath="{.spec.template.spec.containers[*].image}"`). The plugin needs 1.30 or newer.
+4. [ASK JITHENDAR] Plugin install method and the pinned chart or manifest version. Run `helm search repo cnpg/plugin-barman-cloud --versions` and pin the chart version that ships plugin v0.16.0 (or newer). I could not read the cnpg Helm index from here, so the chart version is not in the article.
+5. [ASK JITHENDAR] The cloudnative-pg `cluster` Helm chart (0.9.0 in the November post): check how its `backups:` values render the plugin (method, ObjectStore). I could not read the chart README (fetch limit). If the chart creates the ObjectStore for you, say so in step 3.
+6. [ASK JITHENDAR] R2 bucket name, jurisdiction (default or EU), token scope, compression choices, retention window, backup schedule, sidecar resources.
+7. Paste real output from: `kubectl -n cnpg-system rollout status deploy/plugin-barman-cloud`, `kubectl cnpg status postgres-cluster -n postgres-db --verbose` (Plugins status + Continuous Backup parts), `kubectl get backups -n postgres-db`, the ObjectStore `status.serverRecoveryWindow`, an `aws s3 ls` of the bucket, and the restore cluster's logs and timings.
+8. [ASK JITHENDAR] Did R2 need the `when_required` checksum env vars? If you saw `x-amz-content-sha256` or checksum errors, paste the exact error into "What went wrong". If not, say it worked without them.
+9. Re-check on publish day: plugin version (0.16.0 on 11 Dec 2026), CloudNativePG stable (1.30.2 on 11 Dec 2026, 1.31 was at rc2), and the in-tree removal version (the 1.30 docs say 1.32.0; earlier notes said 1.30 and 1.31, so it has moved before).
+10. The sibling links `/blog/velero-backups-cloudflare-r2-k3s` and `/blog/kubernetes-disaster-recovery-test-k3s-restore-r2` are not in existing-posts.txt yet. Publish those first or remove the links. Add them to `related:` once they exist.
+11. Add a diagram: Cluster pods (postgres + plugin-barman-cloud sidecar) -> R2 bucket (base/ and wals/), plugin Deployment in cnpg-system, cert-manager certificates between operator and plugin, and the restore cluster pulling from the bucket.
+</Todo>
+
+My shared PostgreSQL 18 cluster runs every database on the site: the CMS, the SEO agent and the rest. It has a primary and a replica on different nodes, so it survives a lost node. It does not survive a bad migration, a dropped table or a lost cluster. Replicas copy mistakes faithfully. For that you need backups that live somewhere else and a way to replay the database to the minute before things went wrong.
+
+CloudNativePG used to do this itself, through `spec.backup.barmanObjectStore` on the `Cluster`. That in-tree support is deprecated, and the current docs say it's removed in CloudNativePG 1.32.0. Its replacement is the **Barman Cloud plugin**, a separate component with its own CRD, the `ObjectStore`. Most guides you'll find still show the old fields. This post shows the plugin way, pointed at Cloudflare R2: install, the `ObjectStore`, WAL archiving, scheduled backups, how to move from the in-tree config, and a point-in-time restore into a new cluster.
+
+It's for anyone running CloudNativePG who wants off-site backups without AWS. It assumes you already have a cluster. If you don't, [this is how I built mine](/blog/cloudnativepg-postgres-cluster-minikube-terraform). Velero already backs up my Kubernetes objects to R2 ([that setup is here](/blog/velero-backups-cloudflare-r2-k3s)), but Velero isn't how you back up a running database. This is.
+
+::toc
+
+## Why the plugin, and why now
+
+Three reasons I went straight to the plugin and never used the in-tree fields:
+
+1. **The in-tree path has a removal date.** It was deprecated in 1.26. The removal version has moved (1.30, then 1.31, now 1.32.0 in the 1.30 docs), but it is going. Anything I write against `barmanObjectStore` today I'd rewrite next year.
+2. **The object store is its own object.** The `ObjectStore` CRD holds the bucket, credentials, compression and retention. The `Cluster` only says "archive WAL through this plugin, to that store". One store can be referenced by more than one cluster (with different server names), and a restore cluster can read it without copying the config.
+3. **Backups from the old method still restore.** The plugin docs say in-tree backups are "fully supported and compatible with this plugin", so migrating doesn't strand old backups.
+
+The plugin needs CloudNativePG **1.30 or newer**. On 11 December 2026, the version I checked, the stable release is 1.30.2 and the plugin is **v0.16.0**. My cluster runs [ASK JITHENDAR: CloudNativePG version on the Contabo cluster].
+
+Why R2: no egress fees, an S3-compatible API, and I already keep Velero's backups there, so there's one bill and one set of tokens to manage. The trade-off is that R2 is not AWS S3, and Barman Cloud uses boto3 with AWS S3 as its reference. There's one checksum setting to know about, covered below.
+
+## Architecture
+
+| Piece | What it is | Where it runs |
+|---|---|---|
+| CloudNativePG operator | Manages the `Cluster`, `Backup` and `ScheduledBackup` objects | `cnpg-system` |
+| Barman Cloud plugin | A CNPG-I plugin; the operator talks to it over gRPC with TLS | Deployment in `cnpg-system` |
+| cert-manager | Issues the certificates between the operator and the plugin | `cert-manager` (I already run it for my [wildcard certificate](/blog/lets-encrypt-k3s-cert-manager-automatic-renewal)) |
+| `plugin-barman-cloud` sidecar | Injected into each PostgreSQL pod; runs `barman-cloud-wal-archive` and base backups | Next to `postgres` in every instance pod |
+| `ObjectStore` (`barmancloud.cnpg.io/v1`) | Bucket path, endpoint, credentials, compression, retention | Same namespace as the `Cluster` (`postgres-db`) |
+| R2 bucket | Holds `base/` (base backups) and `wals/` (WAL archive) per server name | Cloudflare |
+
+Two kinds of data go to the bucket. **WAL archiving** is continuous: every time PostgreSQL closes a WAL segment, the sidecar ships it. **Base backups** are full physical copies, taken on a schedule. A restore takes a base backup and replays WAL on top of it, up to the end of the archive or up to a time you choose.
+
+## Step 1: Create the R2 bucket and a scoped token
+
+In the Cloudflare dashboard, create a bucket: [ASK JITHENDAR: bucket name and whether it is in the default location or a jurisdiction such as EU]. Then, under R2, Manage API tokens, create a token with **Object Read & Write** permission, scoped to that one bucket. You get an Access Key ID and a Secret Access Key. The secret is shown once.
+
+The endpoint is your account's S3 endpoint:
+
+```text
+https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+```
+
+If the bucket was created in a jurisdiction, the endpoint must include it, for example `https://<ACCOUNT_ID>.eu.r2.cloudflarestorage.com`. A jurisdiction endpoint can't see buckets outside that jurisdiction, so a wrong endpoint shows up as `NoSuchBucket`, not as an auth error.
+
+Put the keys in a Secret in the cluster's namespace. The key names are your choice; the `ObjectStore` references them:
+
+```bash
+kubectl -n postgres-db create secret generic r2-pg-backup \
+  --from-literal=ACCESS_KEY_ID=REPLACE_ME \
+  --from-literal=ACCESS_SECRET_KEY=REPLACE_ME
+kubectl -n postgres-db label secret r2-pg-backup cnpg.io/reload=true
+```
+
+The `cnpg.io/reload` label makes the instances pick up a rotated key without a restart. In my setup the Secret comes from [ASK JITHENDAR: Terraform, a hand-made kubectl secret, or External Secrets].
+
+:::callout{type="warning" title="Use a separate token from Velero"}
+This is a recommendation, not a requirement. If Velero and PostgreSQL share one token, a leak of either gives write access to both sets of backups. A bucket-scoped token per consumer costs nothing on R2.
+:::
+
+## Step 2: Install the plugin
+
+The plugin talks to the operator over mutual TLS, and the default install gets its certificates from cert-manager. Check cert-manager first:
+
+```bash
+cmctl check api
+# The cert-manager API is ready
+```
+
+Install the plugin into the **same namespace as the operator**. With Helm, from the same chart repository as the operator:
+
+```bash
+helm repo add cnpg https://cloudnative-pg.github.io/charts --force-update
+helm upgrade --install plugin-barman-cloud \
+  --namespace cnpg-system \
+  --version REPLACE_WITH_PINNED_CHART_VERSION \
+  cnpg/plugin-barman-cloud
+kubectl -n cnpg-system rollout status deploy/plugin-barman-cloud
+```
+
+Or with the release manifest for v0.16.0:
+
+```bash
+kubectl apply -f \
+  https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.16.0/manifest.yaml
+kubectl -n cnpg-system rollout status deploy/barman-cloud
+```
+
+Note the Deployment name differs: `plugin-barman-cloud` from Helm, `barman-cloud` from the manifest. That trips up copy-pasted troubleshooting commands.
+
+On my cluster the operator is a Terraform `helm_release`, so the plugin is [ASK JITHENDAR: another helm_release next to cnpg_operator, or something else; and which chart version is pinned]. Pin the version either way. The `--version` placeholder above is on purpose: run `helm search repo cnpg/plugin-barman-cloud --versions` and pick the chart that ships the plugin version you want.
+
+[ASK JITHENDAR: paste the output of `kubectl -n cnpg-system get deploy,certificates` after the install]
+
+## Step 3: The ObjectStore
+
+This is the object that replaces `spec.backup.barmanObjectStore`. Here's the shape I'd use for R2. The structure is from the plugin's API; the values marked are mine to fill in:
+
+```yaml
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: r2-store
+  namespace: postgres-db
+spec:
+  configuration:
+    destinationPath: s3://BUCKET_NAME/          # REPLACE_ME
+    endpointURL: https://ACCOUNT_ID.r2.cloudflarestorage.com   # REPLACE_ME
+    s3Credentials:
+      accessKeyId:
+        name: r2-pg-backup
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: r2-pg-backup
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip
+      maxParallel: 2
+    data:
+      compression: gzip
+      jobs: 2
+  retentionPolicy: "30d"                         # example, see below
+  instanceSidecarConfiguration:
+    env:
+      - name: AWS_REQUEST_CHECKSUM_CALCULATION
+        value: when_required
+      - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+        value: when_required
+    resources:
+      requests:
+        cpu: 50m          # REPLACE_ME after measuring
+        memory: 128Mi     # REPLACE_ME after measuring
+```
+
+Field by field, and why:
+
+- **`destinationPath`** is the bucket and an optional prefix. Barman writes under `<destinationPath>/<serverName>/`, and the server name defaults to the cluster's name. Leave `serverName` **empty** in the `ObjectStore`; the docs say it "must always be left empty" there. You set it on the cluster's plugin entry instead when you need it.
+- **`endpointURL`** points boto3 at R2 instead of AWS.
+- **Region.** R2's only region is `auto`, and its docs say an empty region and `us-east-1` both alias to `auto`. Barman doesn't need a region set for R2. The `s3Credentials` block does have an optional `region` field (a Secret reference) if your SDK ever complains.
+- **`wal.compression` / `data.compression`** are independent. The options are `bzip2`, `gzip`, `lz4`, `snappy`, `zstd`, and `xz` for WAL only. The plugin's own (old, 2021) benchmark on 395 MB: `snappy` was the fastest backup but only 2.4:1, `bzip2` compressed best at 5.9:1, and `gzip` was slowest to back up but fastest to restore. For a database my size, restore speed matters more than backup speed, which is why the example says `gzip`. What my config sets: [ASK JITHENDAR: compression for wal and data].
+- **`maxParallel` / `jobs`** let WAL archiving and base backups upload in parallel. Two is a cautious start on small nodes.
+- **No `encryption`.** Don't set `encryption: AES256` or `aws:kms` for R2. R2's S3 compatibility page lists server-side encryption headers other than SSE-C as not implemented. R2 encrypts objects at rest on its own.
+- **`retentionPolicy`** lives on the `ObjectStore` now, not the `Cluster`. The format is a number and `d`, `w` or `m`. Backups older than the recovery window are marked obsolete and deleted after the next backup completes. The sidecar checks every `retentionPolicyIntervalSeconds` (default 1800). Mine: [ASK JITHENDAR: retention window and why].
+
+:::callout{type="info" title="The checksum setting, and why it's there"}
+Newer AWS SDKs (versions from about December 2024 on) calculate and validate checksums on S3 requests by default. The plugin docs say this change "may lead to the `x-amz-content-sha256` error" on some S3-compatible stores, and the documented fix is the two `when_required` environment variables on the sidecar, as above. R2 added CRC-64/NVME support in July 2025, so it may not need them anymore. [ASK JITHENDAR: did archiving to R2 fail without these two variables? Keep them or drop them based on what you saw.]
+:::
+
+Don't add an R2 lifecycle rule that deletes old objects in this bucket. This is my recommendation: Barman keeps a catalog of base backups and WAL, and deleting files behind its back makes that catalog lie. Let `retentionPolicy` do the cleanup.
+
+## Step 4: Turn on WAL archiving on the Cluster
+
+Add the plugin to the `Cluster` with `isWALArchiver: true`:
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres-cluster
+  namespace: postgres-db
+spec:
+  # ... instances, storage, postgresql parameters as before ...
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: r2-store
+```
+
+The plugin name is exactly `barman-cloud.cloudnative-pg.io`. A shortened name (`barman`, `barman-cloud`) fails with `requested plugin is not available`.
+
+Applying this restarts the instances one by one, because each pod gets the sidecar. My cluster uses `primaryUpdateMethod: switchover`, so the operator restarts the replicas first and then switches the primary over instead of restarting it in place. On mk4 the cluster had two instances; on Contabo it has [ASK JITHENDAR: instance count]. [ASK JITHENDAR: how long the rolling update took, and whether any app noticed the switchover.]
+
+If you use the `cluster` Helm chart like I do, this goes through the chart's values rather than a raw manifest. [ASK JITHENDAR: the values you set in cluster.yaml for the plugin, and whether the chart creates the ObjectStore.]
+
+## Step 5: Check that WAL actually arrives
+
+A backup setup that's never been checked isn't a backup setup. Check four places.
+
+**The cluster condition.** CloudNativePG sets `ContinuousArchiving` to `True` when the last WAL archive succeeded:
+
+```bash
+kubectl wait --for=condition=ContinuousArchiving \
+  cluster/postgres-cluster -n postgres-db --timeout=300s
+```
+
+A failing archiver shows up in `kubectl get cluster postgres-cluster -n postgres-db -o yaml` with `reason: ContinuousArchivingFailing`.
+
+**The kubectl plugin.** `kubectl cnpg status` shows WAL archiving from `pg_stat_archiver` on the primary and has a "Plugins status" section:
+
+```bash
+kubectl cnpg status postgres-cluster -n postgres-db --verbose
+```
+
+[ASK JITHENDAR: paste the Continuous Backup and Plugins status parts of this output]
+
+**Force a segment and look in the bucket.** On a quiet database, a segment may not close for a while. Force one, then list the bucket:
+
+```bash
+kubectl cnpg psql postgres-cluster -n postgres-db -- -c "SELECT pg_switch_wal();"
+
+aws s3 ls --endpoint-url https://ACCOUNT_ID.r2.cloudflarestorage.com \
+  s3://BUCKET_NAME/postgres-cluster/wals/ --recursive | tail
+```
+
+[ASK JITHENDAR: paste the listing]
+
+**The sidecar log.** If the condition is `False`, this is where the real error is:
+
+```bash
+kubectl logs -n postgres-db postgres-cluster-1 -c plugin-barman-cloud --tail=100
+```
+
+## Step 6: Scheduled base backups
+
+A `ScheduledBackup` with `method: plugin`. Watch out: the default method is still `barmanObjectStore` for backward compatibility, so leaving `method` out gives you `cannot proceed with the backup as the cluster has no backup section`.
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: postgres-cluster-daily
+  namespace: postgres-db
+spec:
+  schedule: "0 0 3 * * *"        # example: 03:00 every day; six fields, seconds first
+  immediate: true                # take one as soon as this is created
+  backupOwnerReference: self
+  cluster:
+    name: postgres-cluster
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+```
+
+The schedule has **six** fields, seconds first. A five-field cron line from muscle memory means something else. My schedule is [ASK JITHENDAR: schedule and why that time].
+
+By default backups run on a standby if one is healthy (`prefer-standby`), which keeps the load off the primary.
+
+For a one-off backup before a risky change:
+
+```bash
+kubectl cnpg backup postgres-cluster -n postgres-db \
+  --method=plugin --plugin-name=barman-cloud.cloudnative-pg.io
+kubectl get backups -n postgres-db
+```
+
+Then check the store's recovery window, which the plugin records in the `ObjectStore` status:
+
+```bash
+kubectl get objectstores.barmancloud.cnpg.io r2-store -n postgres-db \
+  -o jsonpath='{.status.serverRecoveryWindow}'
+```
+
+`firstRecoverabilityPoint` is the earliest moment you can restore to. If it's empty, you have no usable base backup yet.
+
+[ASK JITHENDAR: paste `kubectl get backups -n postgres-db`, the recovery window, and how long one base backup of the whole cluster takes and how big it is in R2]
+
+## Migrating from the in-tree barmanObjectStore
+
+My cluster never used the in-tree fields [ASK JITHENDAR: confirm], but most clusters older than a year do. The plugin docs give the order, and the important part is that the `Cluster` change is one atomic edit:
+
+1. **Create an `ObjectStore`** in the cluster's namespace. Copy everything under `spec.backup.barmanObjectStore` into `spec.configuration`. The Secret references stay the same. If the cluster had `spec.backup.retentionPolicy`, move it to the `ObjectStore`'s `spec.retentionPolicy`.
+2. **Edit the `Cluster` once:** remove `spec.backup.barmanObjectStore`, remove `spec.backup.retentionPolicy`, remove `spec.backup` if it's now empty, and add the `plugins` entry with `isWALArchiver: true` and `barmanObjectName`. This triggers a rolling update.
+3. **Update every `ScheduledBackup`:** `method: plugin` and `pluginConfiguration.name: barman-cloud.cloudnative-pg.io`. Schedule and owner reference stay.
+4. **Update `externalClusters`** that used `barmanObjectStore` (replica clusters, recovery sources): replace that block with a `plugin` block naming the `ObjectStore` and the `serverName`.
+5. **Rename your alerts.** The backup metrics move from the `cnpg_collector_` prefix to `barman_cloud_cloudnative_pg_io_`, for example `cnpg_collector_last_available_backup_timestamp` becomes `barman_cloud_cloudnative_pg_io_last_available_backup_timestamp`. An alert on the old name goes silent, which looks exactly like "all fine".
+
+Because the plugin reads in-tree backups, you don't need a fresh base backup to keep restoring. I'd still take one right after the switch, to prove the new path end to end.
+
+## Restore into a new cluster
+
+Never restore over the running cluster. Restore into a new `Cluster` that bootstraps from the bucket, check it, and only then decide what to do. The `externalClusters` entry points at the same `ObjectStore` with the **source** cluster's server name:
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres-restore
+  namespace: postgres-db
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18   # match the source major version
+  storage:
+    size: 10Gi                 # REPLACE_ME: at least the source's data size
+    storageClass: local-path   # REPLACE_ME: the class your source cluster uses
+  bootstrap:
+    recovery:
+      source: origin
+  externalClusters:
+    - name: origin
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: r2-store
+          serverName: postgres-cluster
+```
+
+This cluster has no `plugins` entry, so it **doesn't archive**. For a restore test that's what I want. If you keep the restored cluster, give it its own archive: a second `ObjectStore` (or a different `destinationPath`) in `spec.plugins`. The recovery docs say to avoid reusing the same object store config for both backup and recovery in one cluster. If you point a new cluster at a path that already has WAL in it, it stops with `WAL archive check failed ... Expected empty archive`. That check is protecting your old backups.
+
+The `ObjectStore` and its Secret must be in the restore cluster's namespace. To restore into another namespace, create copies there.
+
+Watch it come up:
+
+```bash
+kubectl get pods -n postgres-db -l cnpg.io/cluster=postgres-restore -w
+kubectl cnpg status postgres-restore -n postgres-db
+```
+
+[ASK JITHENDAR: paste the full-recovery pod logs (the restore and WAL replay lines) and how long it took from apply to Ready]
+
+### Point-in-time recovery
+
+Same manifest, plus a `recoveryTarget`. Say someone dropped a table at 14:05 local time; you restore to 14:04:
+
+```yaml
+  bootstrap:
+    recovery:
+      source: origin
+      recoveryTarget:
+        targetTime: "2026-12-11 14:04:00+08:00"
+```
+
+Always give the time zone. A timestamp without one is read as **UTC**, and in Singapore that's eight hours off. Other targets: `targetXID`, `targetName` (a restore point from `pg_create_restore_point()`), `targetLSN` and `targetImmediate`. `exclusive: true` stops just before the target instead of at it. `backupID` picks the base backup to start from. The target must be after a base backup that finished: you can't PITR to a moment before `firstRecoverabilityPoint`.
+
+Then connect to the restored cluster, check the data, and either `pg_dump` the rows you need back into production, or point the apps at the restored cluster if production is gone. For the whole-cluster version of this drill, see [my disaster recovery test](/blog/kubernetes-disaster-recovery-test-k3s-restore-r2).
+
+[ASK JITHENDAR: did you run a PITR test? If yes: the target time you picked, what you checked to prove it stopped at the right moment, and anything that surprised you. If not, say "not yet" here.]
+
+## What went wrong
+
+[ASK JITHENDAR: what actually went wrong when you switched this on, with the exact error messages]
+
+### Common problems (from the plugin docs and issues, not from my cluster)
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Plugin pod in `CrashLoopBackOff` | cert-manager missing, or its certificates in `cnpg-system` not ready | `kubectl get certificates -n cnpg-system`; install or fix cert-manager |
+| `requested plugin is not available: barman-cloud.cloudnative-pg.io` | Plugin not installed in the operator's namespace, or a typo in the name | Install it into `cnpg-system`; use the full name |
+| `cannot proceed with the backup as the cluster has no backup section` | `Backup`/`ScheduledBackup` without `method: plugin` | Add `method` and `pluginConfiguration` |
+| `panic caught: assignment to entry in nil map` | `ObjectStore` misconfigured: wrong Secret name or missing key | Check the sidecar log and the Secret's keys |
+| `AccessDenied` / `403` | Token lacks Object Read & Write, or is scoped to another bucket | Recreate the token scoped to this bucket |
+| `NoSuchBucket` | Wrong endpoint (jurisdiction) or bucket name | Match the endpoint to the bucket's location |
+| `x-amz-content-sha256` / checksum errors | New boto3 checksum defaults vs an S3-compatible store | The `when_required` env vars on the sidecar |
+| `Expected empty archive` on a new cluster | New cluster archiving into a path that already has WAL | Give it its own `destinationPath` or server name |
+| Restored to the wrong time | Timestamp without time zone, read as UTC | Add the offset |
+
+## What I'd do next
+
+- **Alert on backup age**, on `barman_cloud_cloudnative_pg_io_last_available_backup_timestamp`, and on `ContinuousArchiving` being `False`. A WAL archive that's been failing for a week is worse than none, because you think you have it. [ASK JITHENDAR: whether these alerts exist yet]
+- **A restore test on a schedule**, not once. The restore manifest above is small enough to run monthly and delete.
+- **Keep Velero for the objects and Barman for the data.** Velero brings back the Secrets, the `ObjectStore` and the `Cluster` definition; Barman brings back the bytes.
+
+## Summary
+
+- The in-tree `barmanObjectStore` is deprecated and scheduled for removal in CloudNativePG 1.32.0. The Barman Cloud plugin (v0.16.0, needs CNPG 1.30+) replaces it.
+- Install the plugin into the operator's namespace; it needs cert-manager.
+- An `ObjectStore` (`barmancloud.cnpg.io/v1`) holds the R2 endpoint `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, the credentials, compression and retention.
+- The `Cluster` gets `spec.plugins` with `barman-cloud.cloudnative-pg.io` and `isWALArchiver: true`.
+- `ScheduledBackup` needs `method: plugin` and a six-field schedule.
+- Verify with the `ContinuousArchiving` condition, `kubectl cnpg status`, and the bucket itself.
+- Restore into a new cluster with `bootstrap.recovery` and an `externalClusters` plugin entry; add `recoveryTarget` with a time zone for PITR.
+
+## FAQ
+
+### Do I still need Velero if I have this?
+
+Yes, for different things. Velero restores Kubernetes objects. Barman restores PostgreSQL's data consistently and to a point in time. A file-level copy of a running database's volume isn't a reliable database backup.
+
+### Can I restore an old in-tree backup with the plugin?
+
+The plugin docs say in-tree backups are fully compatible. Point the `externalClusters` plugin entry at an `ObjectStore` with the same path and credentials, and set `serverName` to the old cluster's name.

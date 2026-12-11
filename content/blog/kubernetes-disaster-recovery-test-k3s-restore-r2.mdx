@@ -1,0 +1,400 @@
+---
+title: "Kubernetes Disaster Recovery Test: Rebuilding My k3s Cluster from Backups in R2"
+slug: kubernetes-disaster-recovery-test-k3s-restore-r2
+description: "A timed restore drill for a k3s cluster: what a disaster recovery test should prove, the rebuild order from Terraform and Ansible to Velero and CloudNativePG, a runbook and what to measure."
+seoTitle: "Kubernetes Disaster Recovery Test: A k3s Restore Drill"
+seoDescription: "A timed kubernetes disaster recovery test on k3s: RTO and RPO, rebuild order, Velero and CloudNativePG restores from R2, a runbook and a timing table."
+author: jithendar-dharmapuri
+category: devops-sre
+tags: [Disaster Recovery, Kubernetes, k3s, Velero, CloudNativePG, Cloudflare R2, Argo CD, Terraform, SRE, DevOps]
+contentType: tutorial
+status: draft
+related:
+  - blog/contabo-k3s-terraform-ansible-github-actions
+  - blog/argocd-gitops-deploy-k3s-app-of-apps
+  - blog/k3s-restart-loop-gatekeeper-validatingadmissionpolicy-postmortem
+  - blog/lets-encrypt-k3s-cert-manager-automatic-renewal
+sources:
+  - title: "Velero v1.19 documentation: Restore Reference"
+    url: https://velero.io/docs/v1.19/restore-reference/
+    publisher: Velero
+  - title: "Velero v1.19 documentation: How Velero works"
+    url: https://velero.io/docs/v1.19/how-velero-works/
+    publisher: Velero
+  - title: "Velero v1.19 documentation: File System Backup"
+    url: https://velero.io/docs/v1.19/file-system-backup/
+    publisher: Velero
+  - title: "Velero v1.19 documentation: Resource filtering"
+    url: https://velero.io/docs/v1.19/resource-filtering/
+    publisher: Velero
+  - title: "Velero restore logic (pkg/restore/restore.go)"
+    url: https://github.com/velero-io/velero/blob/main/pkg/restore/restore.go
+    publisher: GitHub
+  - title: "Velero install command (pkg/cmd/cli/install/install.go)"
+    url: https://github.com/velero-io/velero/blob/main/pkg/cmd/cli/install/install.go
+    publisher: GitHub
+  - title: "Barman Cloud Plugin: Usage"
+    url: https://cloudnative-pg.io/plugin-barman-cloud/docs/usage/
+    publisher: CloudNativePG
+  - title: "Barman Cloud Plugin: Introduction and requirements"
+    url: https://cloudnative-pg.io/plugin-barman-cloud/docs/intro/
+    publisher: CloudNativePG
+  - title: "CloudNativePG: Recovery"
+    url: https://cloudnative-pg.io/docs/1.28/recovery
+    publisher: CloudNativePG
+  - title: "Cloudflare R2: Pricing"
+    url: https://developers.cloudflare.com/r2/pricing/
+    publisher: Cloudflare
+  - title: "PostgreSQL: System administration functions (pg_last_xact_replay_timestamp)"
+    url: https://www.postgresql.org/docs/current/functions-admin.html
+    publisher: PostgreSQL Global Development Group
+  - title: "Let's Encrypt: Rate limits"
+    url: https://letsencrypt.org/docs/rate-limits/
+    publisher: Let's Encrypt
+---
+<Todo>Drafted 2026-12-11 by Claude from official docs only; nothing was run on the cluster.
+
+Target keyword: kubernetes disaster recovery test. Secondary: k3s disaster recovery; velero restore drill; cloudnativepg recovery from object store; rto rpo kubernetes; disaster recovery runbook kubernetes.
+
+Before publishing:
+1. Run the drill and fill in every [ASK JITHENDAR] blank: RTO and RPO targets; drill date; parallel cluster or real rebuild; how the drill cluster was kept apart from production (servers, Terraform state, DNS); the list of namespaces Velero restores; how Argo CD and the root Application are installed; the CloudNativePG cluster name, namespace and serverName; which Secrets live outside Git and where; how you tested the site before switching DNS; every row of the timing table; the RPO numbers; what broke, with real errors.
+2. Paste real output for: velero backup get, velero restore describe --details, kubectl get pods -A at the end, kubectl cnpg status (or kubectl get cluster), the pg_last_xact_replay_timestamp query, kubectl get certificate -A and kubectl get certificaterequest -A.
+3. Check before you run it: the Create Contabo k3s workflow picks up any server in the account whose display name is empty, default or starts with jithendar- (from the Contabo article). A drill cluster in the same account can be taken over by the production workflow. Decide how to isolate it and describe that in "Ground rules".
+4. Versions to re-check on the day: Velero v1.19.0, velero-plugin-for-aws v1.15.0, Barman Cloud Plugin 0.16.0 (needs CloudNativePG 1.30 or later), the CloudNativePG version on the cluster.
+5. Confirm cert-manager reuses a restored, valid TLS Secret without a new CertificateRequest (the text says to check, it does not promise it).
+6. Publish together with the two siblings (/blog/velero-backups-cloudflare-r2-k3s and /blog/cloudnativepg-backups-cloudflare-r2-barman-cloud-plugin) or remove the links.
+7. Add a diagram: the timeline of the drill as a Gantt-style bar per phase, from the real timing table. The mermaid flowchart in the text can stay or be replaced.</Todo>
+
+I have backups. Velero copies the cluster's objects and volumes to Cloudflare R2 on a schedule, and CloudNativePG sends PostgreSQL's base backups and WAL to R2 through the Barman Cloud plugin. [ASK JITHENDAR: confirm both are running on the Contabo cluster today, with the Velero schedule] What backups alone don't give me is a number: if the whole cluster disappeared, how long until jithendar.com is back, and how much data is gone?
+
+This article is the drill that answers that. It starts with what a disaster recovery test should prove, then walks the rebuild in the order that works (servers, platform, Velero, the database, Argo CD, DNS), with the commands, a runbook checklist, a timing table and the failures to expect. The results are mine to fill in after each run; the procedure is written so you can run it on your own k3s cluster, or I can run it again from this page.
+
+It builds on two earlier posts: [Velero backups to R2 on k3s](/blog/velero-backups-cloudflare-r2-k3s) for the object and volume backups, and [CloudNativePG backups to R2](/blog/cloudnativepg-backups-cloudflare-r2-barman-cloud-plugin) for the database.
+
+::toc
+
+## What a disaster recovery test should prove
+
+A DR test isn't "Velero says Completed". It should prove four things:
+
+1. **Recovery time (RTO).** The time from "the cluster is gone" to "users are served again", measured with a clock, not estimated.
+2. **Data loss (RPO).** The newest data that survived, compared with the moment of the disaster. There are two numbers here: Velero's (time since the last backup) and PostgreSQL's (time since the last archived WAL).
+3. **The procedure works from the documents alone.** Every secret, every command and every order dependency is written down outside the cluster.
+4. **Nothing depends on the old cluster.** No step reads from it, copies from it or assumes it's still there.
+
+My targets for this cluster:
+
+| | Target | Why |
+| --- | --- | --- |
+| RTO | [ASK JITHENDAR: target, e.g. hours] | [ASK JITHENDAR: why that number is good enough for a personal site and its tools] |
+| RPO, Kubernetes objects and volumes | [ASK JITHENDAR: target] | Bounded by the Velero schedule |
+| RPO, PostgreSQL | [ASK JITHENDAR: target] | Bounded by WAL archiving to R2 |
+
+## Ground rules for the drill
+
+Rebuilding production by deleting it is the most honest test and the worst idea. This drill is written as a **parallel rebuild**: a new cluster built from the same code and the same backups, while production keeps serving. DNS is the one step I don't do in a drill; for a real disaster it's the last step.
+
+The rules that keep a drill from damaging production:
+
+- **The drill cluster reads backups, it never writes or deletes them.** Velero's BackupStorageLocation is set to `ReadOnly`, which blocks backup creation and deletion there, and no schedules are created.
+- **The recovered database doesn't archive into production's path.** CloudNativePG's docs say to avoid using the same object store configuration for backup and recovery in one cluster, and to give each cluster a unique `serverName`. In the drill I don't enable archiving at all.
+- **Nothing in the drill sends anything out.** CronJobs and anything that posts, mails or calls an external API stay off.
+- **Certificates come from the backup, not from Let's Encrypt.** Production allows five certificates per week for the same set of names, and a drill shouldn't spend them.
+
+[ASK JITHENDAR: drill date, and how the drill cluster was kept apart from production: which servers, which Terraform state and workspace, and how the workflow was stopped from adopting them or changing DNS]
+
+:::callout{type="warning" title="Server discovery and drills"}
+My Contabo workflow finds its nodes by asking the Contabo API for servers with the right plans and a display name that is empty, the default, or starts with `jithendar-`. A server bought for a drill in the same account matches that rule. Isolate the drill (another region, another name prefix, or a separate account) before the next production run picks it up.
+:::
+
+## What must live outside the cluster
+
+A rebuild starts with Git and whatever you keep elsewhere. Anything that only exists inside the cluster stops the drill.
+
+| Item | Where it lives | Needed at step |
+| --- | --- | --- |
+| Infrastructure code | `mrjithendar/k8s-deployments` on GitHub | 1, 2 |
+| Terraform state | S3, reached from GitHub Actions through OIDC | 1, 2 |
+| Contabo API credentials, SSH key | GitHub Actions secrets | 1 |
+| Cloudflare API token (DNS and cert-manager) | [ASK JITHENDAR: where] | 2, 9 |
+| R2 credentials for Velero | [ASK JITHENDAR: where] | 3 |
+| R2 credentials for the database backups | [ASK JITHENDAR: where] | 5 |
+| Application secrets not in Git | [ASK JITHENDAR: which ones, and whether Velero's backup is their only copy] | 4 |
+| This runbook | This page, plus [ASK JITHENDAR: an offline copy?] | all |
+
+The trap is circular: Velero's own R2 credentials are in the cluster, and the cluster is what you lost. Keep them in a password manager.
+
+## The rebuild order
+
+Order matters more than any single command. Each phase needs the one before it to be healthy.
+
+```mermaid
+flowchart TD
+  A["1. Servers and k3s<br/>Terraform + Ansible workflow"] --> B["2. Platform<br/>Gatekeeper, cert-manager, Istio, local-path,<br/>CNPG operator + Barman Cloud plugin"]
+  B --> C["3. Velero<br/>same bucket, BSL ReadOnly"]
+  C --> D["4. Velero restore<br/>stateful namespaces, Secrets, TLS Secret"]
+  B --> E["5. PostgreSQL<br/>CloudNativePG recovery from R2"]
+  D --> F["6. Argo CD<br/>sync applications"]
+  E --> F
+  F --> G["7. Verify<br/>pods, data, certificates"]
+  G --> H["8. Edge and DNS<br/>real disaster only"]
+```
+
+Why this order:
+
+- **Operators before their objects.** CRDs and controllers come from Helm, not from Velero. Velero restores CRDs first and waits up to a minute for each, but a CR without its controller just sits there, and Helm later refuses to adopt objects it didn't create.
+- **Admission webhooks before anything else is created**, and ready. Gatekeeper's webhook fails closed; Istio's injection webhook must be up before pods are restored, or they come back without a sidecar.
+- **Velero before Argo CD.** If Argo CD creates a Deployment and its PVC first, Velero's restore skips the existing objects (its default `existingResourcePolicy` is `none`), and file system restore only fills volumes of pods it creates itself. You get an empty volume and a "successful" restore.
+- **The database in parallel with Velero**, because it doesn't depend on it.
+- **DNS last**, only after the site works through the new edge.
+
+## The runbook
+
+Start a timer at step 0 and write down the time at the end of every step. The commands are the ones I use; replace every `REPLACE_ME`.
+
+### Step 0: declare and record
+
+Write down the time, the newest Velero backup and the last archived WAL, before touching anything:
+
+```bash
+velero backup get --selector velero.io/schedule-name=REPLACE_ME_SCHEDULE
+```
+
+In a real disaster you can't ask the old cluster, so read the newest backup in the R2 bucket instead (the Cloudflare dashboard lists objects with their upload time).
+
+### Step 1: servers and k3s
+
+Run the Create Contabo k3s workflow, the same one that built the cluster, with the drill's isolation in place. It runs Terraform for servers and the private network, then Ansible for the firewall, k3s and the node checks.
+
+```bash
+KUBECONFIG=~/.kube/REPLACE_ME.yaml kubectl get nodes -o wide
+```
+
+All nodes `Ready` ends the step.
+
+### Step 2: platform
+
+The workflow's infrastructure job installs the Helm stack. Gatekeeper goes first and the job waits for its webhook endpoint, which I added after Gatekeeper's webhook blocked every namespace on an empty cluster. What this drill needs from the stack after that: cert-manager, Istio, the `local-path` StorageClass, the CloudNativePG operator and its Barman Cloud plugin (the plugin needs CloudNativePG 1.30 or later, and its docs recommend cert-manager for the TLS between plugin and operator).
+
+[ASK JITHENDAR: the exact list and order of releases in the Helm stack, and whether Argo CD is installed here too]
+
+If Argo CD is part of this step, make sure the root Application is **not** applied yet, or applied without automated sync. It comes in Step 6.
+
+### Step 3: Velero, read-only
+
+Install Velero without a default location, then create the location yourself as `ReadOnly`:
+
+```bash
+velero install \
+  --provider aws \
+  --plugins velero/velero-plugin-for-aws:v1.15.0 \
+  --no-default-backup-location \
+  --secret-file ./credentials-r2 \
+  --use-volume-snapshots=false \
+  --use-node-agent \
+  --wait
+```
+
+```yaml
+apiVersion: velero.io/v1
+kind: BackupStorageLocation
+metadata:
+  name: default
+  namespace: velero
+spec:
+  provider: aws
+  default: true
+  accessMode: ReadOnly
+  objectStorage:
+    bucket: REPLACE_ME_BUCKET
+  config:
+    region: auto
+    s3ForcePathStyle: "true"
+    s3Url: https://REPLACE_ME_ACCOUNT_ID.r2.cloudflarestorage.com
+```
+
+Velero treats object storage as the source of truth: within a minute or so it creates a Backup object for every valid backup in the bucket.
+
+```bash
+velero backup-location get
+velero backup get
+```
+
+Pick the newest `Completed` backup. A `PartiallyFailed` one may be missing exactly the volume you need; read `velero backup describe --details` before trusting it.
+
+### Step 4: Velero restore of the stateful namespaces
+
+Restore only what Git can't recreate: volumes, hand-made Secrets and the TLS Secret.
+
+```bash
+velero restore create dr-REPLACE_ME \
+  --from-backup REPLACE_ME_BACKUP \
+  --include-namespaces REPLACE_ME_NS_LIST \
+  --exclude-resources clusters.postgresql.cnpg.io,poolers.postgresql.cnpg.io,applications.argoproj.io,cronjobs.batch \
+  --wait
+velero restore describe dr-REPLACE_ME --details
+kubectl -n velero get podvolumerestores -l velero.io/restore-name=dr-REPLACE_ME
+```
+
+[ASK JITHENDAR: the namespace list you restore, and why each is on it (for example Open WebUI data, Qdrant, Grafana, Loki), plus the namespace that holds jithendar-com-gateway-tls]
+
+Why the exclusions: the database comes back through CloudNativePG in Step 5, so its Cluster and Pooler objects must not be recreated empty here. Argo CD Applications come from Git in Step 6. CronJobs stay off until the drill is verified. With `--include-namespaces`, cluster-scoped resources such as webhook configurations and CRDs are left out unless they're related to a restored item, which is what you want: Helm owns those.
+
+For each volume backed up with file system backup, Velero doesn't restore the old PersistentVolume. It lets the PVC provision a new `local-path` volume on whichever worker the pod lands on, and the node-agent fills it before the pod starts.
+
+### Step 5: PostgreSQL from R2
+
+The database is recovered by CloudNativePG from the base backup and WAL archive in R2, through the Barman Cloud plugin. The full setup is in the [CloudNativePG backups article](/blog/cloudnativepg-backups-cloudflare-r2-barman-cloud-plugin); the recovery part is a Cluster that bootstraps from an external cluster:
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: REPLACE_ME_CLUSTER        # same name as before, so Services and Secrets keep their names
+  namespace: REPLACE_ME_NAMESPACE
+spec:
+  instances: 2
+  storage:
+    storageClass: local-path
+    size: REPLACE_ME
+  bootstrap:
+    recovery:
+      source: origin
+  externalClusters:
+    - name: origin
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: REPLACE_ME_OBJECTSTORE   # an ObjectStore pointing at the R2 bucket
+          serverName: REPLACE_ME_SOURCE_SERVER       # the old cluster's name in the archive
+```
+
+This configuration doesn't enable WAL archiving for the restored cluster, which is right for a drill. For a real recovery, add a `plugins` entry with `isWALArchiver: true` and a **new** `serverName`. If the new cluster tries to archive into the old cluster's path, CloudNativePG stops it with `WAL archive check failed ... Expected empty archive`, and the docs strongly advise against bypassing that check.
+
+[ASK JITHENDAR: the cluster name, namespace and serverName you used, and whether Terraform's cluster chart or a plain manifest created the recovery Cluster]
+
+When the primary is up, measure the PostgreSQL RPO. After recovery ends, `pg_last_xact_replay_timestamp()` stays at the time of the last transaction replayed during recovery:
+
+```bash
+kubectl -n REPLACE_ME_NAMESPACE exec REPLACE_ME_CLUSTER-1 -c postgres -- \
+  psql -U postgres -Atc "select pg_last_xact_replay_timestamp();"
+```
+
+### Step 6: Argo CD
+
+Now apply the root Application, or turn automated sync back on. Argo CD creates everything else from Git. Because the restored objects already exist, Argo CD should find them in sync, or patch only what differs from Git.
+
+```bash
+kubectl -n argocd get applications
+```
+
+All applications `Synced` and `Healthy` ends the step. If an application keeps flipping between states, see "Argo CD fighting the restore" below.
+
+### Step 7: verify
+
+```bash
+kubectl get pods -A | grep -vE "Running|Completed"
+kubectl get pvc -A | grep -v Bound
+kubectl get certificate -A
+kubectl get certificaterequest -A
+```
+
+- No pods outside `Running` or `Completed`, no PVCs outside `Bound`.
+- Certificates `Ready`, and **no new CertificateRequest**: with the TLS Secret restored and still valid, cert-manager shouldn't need to issue. Check this rather than assume it.
+- Data, not just pods: the newest blog post in the database, a question to Ask the Blog that hits Qdrant, a Grafana dashboard with history.
+
+[ASK JITHENDAR: how you tested the site before any DNS change. From outside, the Istio gateway only accepts Cloudflare's addresses, so a curl --resolve from a laptop gets 403 (which still proves the edge path). Did you port-forward to the services, or use a temporary hostname?]
+
+### Step 8: edge and DNS (real disaster only)
+
+In a real recovery, the Terraform run in Step 1 writes one proxied A record per new worker at Cloudflare. Because the records are proxied, visitors follow the change as soon as Cloudflare has it; there's no DNS TTL to wait out. The time to "site served" is the RTO.
+
+In a drill, skip this step and stop the clock at the end of Step 7.
+
+### Step 9: tear down the drill
+
+Delete the drill servers (on Contabo, cancel them), its Terraform state or workspace, and any DNS record it created. Then check production's Velero schedule ran normally that night, and that the database archive gained no new folder.
+
+## What to measure
+
+| Phase | Started | Finished | Duration | Notes |
+| --- | --- | --- | --- | --- |
+| 0. Declare, record newest backups | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | |
+| 1. Servers and k3s, all nodes Ready | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | |
+| 2. Platform Helm stack | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | |
+| 3. Velero installed, backups synced | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | |
+| 4. Velero restore Completed | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | data volume restored: [ASK JITHENDAR] GB |
+| 5. PostgreSQL primary ready, replica joined | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | database size: [ASK JITHENDAR] |
+| 6. Argo CD all Synced and Healthy | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | |
+| 7. Verification passed | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | |
+| **Total (RTO)** | | | [ASK JITHENDAR] | target: [ASK JITHENDAR] |
+
+| Data loss | Last good point | Disaster time (drill start) | Loss window (RPO) |
+| --- | --- | --- | --- |
+| Velero backup | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] |
+| PostgreSQL (last replayed transaction) | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] |
+
+Also write down the hands-on time (typing, not waiting) and every step you had to improvise. The next revision of the runbook should bring the second list to zero.
+
+Restoring from R2 has no egress fee, so the drill's only cost is the drill servers for a few hours and R2's read operations, at $0.36 per million.
+
+[ASK JITHENDAR: what the drill cost, if you tracked it]
+
+## What broke along the way
+
+[ASK JITHENDAR: each thing that failed during the drill, with the real error text, the cause and the fix. Keep the order in which they happened.]
+
+## Common problems
+
+Not from my drill: these are the failure modes Velero's and CloudNativePG's docs, and their issue trackers, describe for exactly this kind of rebuild.
+
+**CRDs before CRs.** Velero restores CustomResourceDefinitions first and waits up to a minute for each to become available, but nothing makes a controller appear. A restored `Certificate` or `Cluster` without its operator is inert. Worse, when Helm later installs the operator, it can refuse to adopt objects with someone else's ownership metadata: the same `invalid ownership metadata` error k3s's own StorageClass caused when I built the Contabo cluster. Install operators with Helm first, and don't restore CRDs from Velero.
+
+**Argo CD fighting the restore.** Two versions of it. Argo CD creates workloads before Velero, so Velero skips them and the volumes stay empty. Or Argo CD's self-heal reverts something the restore set that isn't in Git. Keep automated sync off until Velero's restore is `Completed`.
+
+**Webhook ordering.** A Validating or MutatingWebhookConfiguration whose service has no endpoints blocks every matching request if it fails closed. On the empty Contabo cluster, Gatekeeper's webhook blocked every namespace exactly like that, and Gatekeeper's admission policies once [locked my k3s server in a restart loop](/blog/k3s-restart-loop-gatekeeper-validatingadmissionpolicy-postmortem). In a restore, the same happens if webhook configurations come back before their pods are ready. Also check Gatekeeper's constraints against the restore itself: Velero adds a `restore-wait` init container (image `velero/velero`) to every pod it restores with file system backup, and an allowed-registries policy can reject it.
+
+**PV and PVC binding.** Two traps with `local-path`. First, file system backup skips hostPath PVs, so their data was never in the backup (check this before you need it, as the [Velero article](/blog/velero-backups-cloudflare-r2-k3s) explains). Second, for a volume whose data wasn't backed up and whose PV has the `Retain` reclaim policy, Velero restores the old PV object as it was, node affinity included. If the old node name no longer exists, the pod stays `Pending`. If the new cluster reuses the name (mine does: `worker-1` to `worker-3`), it can bind to a path that doesn't exist on the new disk, and a hostPath volume would then start empty. Restore only namespaces whose volumes are in the backup, and exclude the rest.
+
+**Secrets.** Velero only restores the Secrets that were in the backup. The ones it needs to start (its own R2 credentials) and the ones Git never had (the Cloudflare token for cert-manager) must come from outside. The recovered database holds the role passwords it had at backup time. If CloudNativePG manages the roles declaratively, the operator sets them again from their Secrets; either way, the Secrets the applications read must end up holding the same passwords as the database.
+
+**Let's Encrypt limits.** If cert-manager does issue new certificates, the production limit is five per week for the same set of names, and two Certificates for the same names share it. A drill that runs twice in a week, plus a real renewal, can hit it. Restore the TLS Secret, or point the drill at the staging issuer.
+
+## The runbook as a checklist
+
+Copy this into the incident notes and tick it off as you go:
+
+```text
+[ ] 0  Time recorded; newest Velero backup and last WAL noted
+[ ] 0  Drill isolation checked (servers, Terraform state, DNS)
+[ ] 1  Servers and k3s up, all nodes Ready
+[ ] 2  Gatekeeper webhook ready, then cert-manager, Istio, local-path, CNPG + Barman plugin
+[ ] 2  Argo CD root Application NOT applied (or no automated sync)
+[ ] 3  Out-of-cluster secrets created (Velero R2, Cloudflare, database R2, app secrets)
+[ ] 3  Velero installed, BSL ReadOnly and Available, backups listed
+[ ] 4  Velero restore Completed; podvolumerestores Completed; TLS Secret present
+[ ] 5  CloudNativePG recovery: primary ready, replica joined, RPO query run
+[ ] 6  Argo CD applied; all applications Synced and Healthy
+[ ] 7  No failing pods, all PVCs Bound, certificates Ready, no new CertificateRequest
+[ ] 7  Data checks: newest post, Ask the Blog answer, Grafana history
+[ ] 8  (Real disaster only) DNS records point at new workers; site served; clock stopped
+[ ] 9  (Drill only) Drill torn down; production backups and archive untouched
+```
+
+## What I'd change next
+
+These are recommendations to act on after the first drill, not things already in place.
+
+- **Script Steps 3 to 5.** They're the same every time; a workflow that takes a backup name would cut the hands-on time.
+- **Put the drill on a calendar**, quarterly, so the timing table shows whether RTO is drifting.
+- **Alert on backup age** for both Velero and the WAL archive: those are the two RPO numbers.
+- **Restore into a parallel cluster as part of the Kong migration.** I'm moving the edge from the Istio ingress gateway to Kong Gateway. A rebuild drill is a natural place to try the new edge without touching production. [ASK JITHENDAR: where the Kong migration stands, and whether it changes Step 2 or Step 8]
+
+## Summary
+
+- A DR test proves an RTO and an RPO with a clock, and proves the procedure works from documents that live outside the cluster.
+- Run it as a parallel rebuild: Velero read-only, the recovered database not archiving, CronJobs off, DNS untouched.
+- The order is what makes it work: servers, platform and webhooks, Velero, the stateful namespaces, PostgreSQL from its own archive, Argo CD, then DNS.
+- Let Helm and Git recreate operators, CRDs and applications; let Velero restore only volumes and the Secrets Git doesn't have.
+- Write down every phase's time and every improvised step. Those two lists are the next version of the runbook.
+- R2's free egress means the drill costs the servers and almost nothing else, so there's no reason to run it only once.
