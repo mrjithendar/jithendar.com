@@ -1,0 +1,344 @@
+---
+title: "Kind E2E Test in GitHub Actions: Testing an AI Remediation Agent on a Real API Server"
+slug: kind-e2e-test-github-actions-ai-remediation-agent
+description: "How my AI SRE agent's CI installs its Helm chart on kind, investigates a crash-looping pod and restarts a Deployment through an approved plan, with no model."
+seoTitle: "Kind E2E Test in GitHub Actions for an AI SRE Agent"
+seoDescription: "An end-to-end test on kind in GitHub Actions: Helm chart, NetworkPolicy, RBAC, a crash-looping lab pod, an action plan the executor runs, and an audit check."
+author: jithendar-dharmapuri
+category: devops-sre
+tags: [kind, GitHub Actions, End-to-End Testing, Kubernetes, Helm, AI Agents, SRE, CI/CD]
+contentType: tutorial
+status: draft
+related:
+  - blog/moks-sre-github-actions-ci-cd-pipeline
+  - blog/multi-arch-docker-images-github-actions-native-runners
+  - blog/crewai-moks-sre-agent-kubernetes-investigation-crew
+  - blog/github-actions-runners-k3s-arc-terraform
+sources:
+  - title: ".github/workflows/ci.yml"
+    url: https://github.com/mrjithendar/moks-sre-agent/blob/master/.github/workflows/ci.yml
+    publisher: mrjithendar/moks-sre-agent
+  - title: "scripts/e2e-kind.sh"
+    url: https://github.com/mrjithendar/moks-sre-agent/blob/master/scripts/e2e-kind.sh
+    publisher: mrjithendar/moks-sre-agent
+  - title: "scripts/e2e_kind.py"
+    url: https://github.com/mrjithendar/moks-sre-agent/blob/master/scripts/e2e_kind.py
+    publisher: mrjithendar/moks-sre-agent
+  - title: "deploy/helm/moks/values-kind.yaml"
+    url: https://github.com/mrjithendar/moks-sre-agent/blob/master/deploy/helm/moks/values-kind.yaml
+    publisher: mrjithendar/moks-sre-agent
+  - title: "docs/TESTING.md"
+    url: https://github.com/mrjithendar/moks-sre-agent/blob/master/docs/TESTING.md
+    publisher: mrjithendar/moks-sre-agent
+  - title: "kind action (README and inputs)"
+    url: https://github.com/helm/kind-action
+    publisher: helm
+  - title: "kind action releases"
+    url: https://github.com/helm/kind-action/releases
+    publisher: helm
+  - title: "kind Quick Start (loading an image into your cluster)"
+    url: https://kind.sigs.k8s.io/docs/user/quick-start/
+    publisher: Kubernetes SIGs
+---
+
+<Todo>Drafted 2026-12-11 by Claude from the mrjithendar/moks-sre-agent code (.github/workflows/ci.yml, scripts/e2e-kind.sh, scripts/e2e_kind.py, deploy/helm/moks/values-kind.yaml, lab/, docs/TESTING.md) and the kind and kind-action docs; nothing was run.
+
+Target keyword: kind e2e test github actions. Secondary: kind github actions helm chart test, kubernetes integration test ci, helm/kind-action, testing ai agents kubernetes.
+
+Before publishing:
+1. The run statistics (316 runs, 41% successful, median 9.6 minutes) were read from the Actions API on 11 December 2026. Confirm whether they count the whole `moks` workflow or only runs where e2e ran, and keep the label. [YOUR DETAIL: what the failed runs were, if you want to say; the draft names no causes.]
+2. [YOUR DETAIL: is `e2e` a required status check on pull requests in branch protection? The release job only needs `check`, so e2e doesn't gate the pushed image on its own.]
+3. Paste the step summary ("MOKS on kind") of a recent green e2e run where marked, and the e2e job's own duration.
+4. Re-check versions on the day you publish: helm/kind-action v1.15.2 (commit ea822c7, released 4 November per the releases page), kind's default v0.33.0 and kindest/node v1.37.0 (per the repo's comment and the action's README), the terminal job's pin of kind v0.31.0 with kubectl v1.35.0, azure/setup-helm v5.1.0, docker/setup-buildx-action v4.4.1, actions/checkout v7.
+5. Add a diagram: the GitHub runner (ubuntu-24.04-arm) with docker build, kind load, then the kind node holding namespace moks-sre (PostgreSQL, api, worker, executor) and moks-sre-lab (payments crash-looping, moks-e2e), arrows for the investigation's reads, the executor's restart, and the script's independent kubectl check.</Todo>
+
+Unit tests for an agent that touches Kubernetes run against fakes. Fakes are fast and deterministic, and they will happily agree with whatever the code assumes about RBAC, NetworkPolicy, rollout status or how a crash-looping pod's logs look. For an agent that's allowed to restart Deployments, that gap is where the dangerous bugs live.
+
+So MOKS, my AI SRE agent, has a CI job that installs its real Helm chart on a throwaway kind cluster in GitHub Actions, asks it to investigate a broken workload, has its executor restart a Deployment through an action plan, checks the result with plain `kubectl`, and verifies the audit trail. Nothing in it is faked.
+
+One thing to be clear about up front: **no model runs in this test**. No LLM provider is configured, so the investigation is MOKS's rule-based path. The test proves the parts around the model: reads through the reader's ServiceAccount, evidence and citations, the plan and approval flow, the executor's narrow write permissions, and the audit log. This post walks through the job and the scripts. It's for anyone testing a Kubernetes operator, controller or agent who wants a real API server in CI without a shared cluster.
+
+::toc
+
+## Why kind, and why on every pull request
+
+The job's comment in `.github/workflows/ci.yml` gives the reason: "The unit suite runs the investigation and the executor against fakes; this installs the chart on kind with its NetworkPolicy, RBAC and bundled PostgreSQL."
+
+kind runs Kubernetes nodes as Docker containers, so a GitHub-hosted runner can create a cluster in a few minutes and throw it away afterwards. The cluster is real: a real API server, real admission, real RBAC, real Deployments rolling out. What it doesn't have is my production cluster's data, network or scale, which is exactly what I want for a test that runs on every pull request.
+
+`docs/TESTING.md` records why this paid off immediately. The first run (Actions run 43816682077, 16 November 2026) passed in 2 minutes 47 seconds, and still found a defect the unit suite had missed: `investigations.mode` was never written, so the API reported a rule-based run as `llm`. The column is now stored, and the job checks it.
+
+## The pieces
+
+| Piece | File | Role |
+|---|---|---|
+| `e2e` job | `.github/workflows/ci.yml` | Builds the image, creates the kind cluster, runs the script |
+| Driver script | `scripts/e2e-kind.sh` | Loads the image, applies the lab, installs the chart, checks the cluster |
+| API test | `scripts/e2e_kind.py` | Signs in and drives MOKS over HTTP, standard library only |
+| Chart values | `deploy/helm/moks/values-kind.yaml` | Chart defaults, plus one environment and no LLM |
+| Broken workload | `lab/02-crashloop-config.yaml` | `payments` exits at start-up on a bad config value |
+| Restart target | `lab/e2e-phase3.yaml` | `moks-e2e`, a healthy nginx Deployment the executor may restart |
+| Audit check | `moks verify-audit` | Recomputes the audit hash chain over everything the run wrote |
+
+## Step 1: the job
+
+```yaml
+# .github/workflows/ci.yml
+e2e:
+  runs-on: ubuntu-24.04-arm
+  timeout-minutes: 30
+  steps:
+    - uses: actions/checkout@v7
+      with: {persist-credentials: false}
+    - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e   # v5.1.0
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069   # v4.4.1
+    - name: Build
+      run: docker buildx build --load --build-arg GIT_COMMIT=${{ github.sha }} -t moks:e2e .
+    - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376   # v1.15.2
+      with: {cluster_name: kind}
+    - name: Investigate and remediate on a real cluster
+      env:
+        IMAGE: moks:e2e
+      run: scripts/e2e-kind.sh
+```
+
+Notes on the choices:
+
+- **arm64 runner.** The workflow's release job builds the default image for arm64, so the e2e job builds and runs it natively on GitHub's arm64 runner, with no emulation.
+- **Third-party actions pinned to a commit,** with the release in a comment. The workflow's header says Dependabot moves both. `helm/kind-action` at `ea822c7` is v1.15.2.
+- **The image is built, not pulled.** `--load` puts it in the runner's Docker, and the script side-loads it into kind, so the test runs the exact commit under review.
+- **`cluster_name: kind`.** The action's default name is `chart-testing`; the script expects `kind`, and its kubectl context becomes `kind-kind`.
+
+The job doesn't pin a kind version, so it gets the action's default. The action's README lists `v0.33.0` as the default, and the repo's comments say that means `kindest/node` v1.37.0.
+
+## Step 2: refuse to run anywhere else
+
+The first thing `scripts/e2e-kind.sh` does is make sure it's talking to kind:
+
+```bash
+set -euo pipefail
+: "${IMAGE:?set IMAGE to a locally built MOKS image, as repository:tag}"
+context="$(kubectl config current-context)"
+[[ "$context" == kind-* ]] || { echo "refusing: the current context is not a kind cluster" >&2; exit 1; }
+```
+
+The script installs a chart, creates users and restarts Deployments. If someone runs it on a laptop with the wrong context selected, it should refuse rather than do that to a real cluster. Every script that writes to a cluster should have a guard like this.
+
+## Step 3: start the broken workload first
+
+```bash
+step "load $IMAGE into the cluster"
+kind load docker-image "$IMAGE" --name "${KIND_CLUSTER:-kind}"
+
+# The lab goes first. The crash loop then has restarted by the time MOKS looks, and a previous container's logs
+# exist only after a restart.
+kubectl apply -f "$here/lab/00-namespace.yaml"
+kubectl apply -f "$here/lab/02-crashloop-config.yaml" -f "$here/lab/e2e-phase3.yaml"
+```
+
+The order is deliberate. A container's previous logs only exist after it has restarted. Starting the lab before installing MOKS means that by the time MOKS investigates, `payments` has crashed at least once and its last words are readable.
+
+The broken workload is small and honest. A ConfigMap holds a typo, and the container refuses to start:
+
+```yaml
+# lab/02-crashloop-config.yaml (trimmed)
+data:
+  PAYMENT_MODE: lve                     # BUG: must be "live" or "sandbox"
+...
+          args:
+            - |
+              case "$PAYMENT_MODE" in
+                live|sandbox) echo '{"level":"info","event":"ready"}'; while true; do sleep 3600; done ;;
+                *) echo "{\"level\":\"fatal\",\"event\":\"config_invalid\",\"message\":\"invalid PAYMENT_MODE=$PAYMENT_MODE (expected live|sandbox)\"}"; exit 78 ;;
+              esac
+```
+
+Both lab containers run as non-root with read-only root filesystems and dropped capabilities, so they pass the same security settings as real workloads.
+
+## Step 4: install the chart as it ships
+
+```bash
+api_ip="$(kubectl -n default get endpointslices -l kubernetes.io/service-name=kubernetes \
+  -o jsonpath='{.items[0].endpoints[0].addresses[0]}')"
+service_ip="$(kubectl -n default get service kubernetes -o jsonpath='{.spec.clusterIP}')"
+helm upgrade --install moks "$here/deploy/helm/moks" -n "$NS" -f "$here/deploy/helm/moks/values-kind.yaml" \
+  --set image.repository="${IMAGE%:*}" --set image.tag="${IMAGE##*:}" \
+  --set-json "networkPolicy.apiServer={\"cidrs\":[\"$service_ip/32\",\"$api_ip/32\"],\"ports\":[443,6443]}"
+kubectl -n "$NS" rollout status statefulset/moks-postgres --timeout=300s
+for workload in moks-api moks-worker moks-executor; do
+  kubectl -n "$NS" rollout status "deployment/$workload" --timeout=420s
+done
+```
+
+The interesting part is the NetworkPolicy. MOKS's chart lists the API server's addresses explicitly in its egress rules, and those differ per cluster. The script reads both the `kubernetes` Service's ClusterIP and the real endpoint address, and passes them in. If the policy were wrong, MOKS couldn't reach the API server, and the investigation would fail.
+
+`values-kind.yaml` changes as little as possible, so the test runs the chart as users would install it:
+
+```yaml
+# deploy/helm/moks/values-kind.yaml (trimmed)
+config:
+  env: production          # the settings validation a real install passes: a session secret, no dev sign-in
+  authMode: local
+
+# No LLM provider is seeded, so investigations are rule-based: the job needs no credentials and no network
+# beyond the cluster, and its result does not depend on a model.
+seed:
+  environments:
+    - name: kind
+      is_production: false
+      allowed_namespaces: ["*"]
+      denied_namespaces: ["kube-system"]
+      connectors:
+        - type: kubernetes
+          name: in-cluster
+          config: {mode: in_cluster, timeout_seconds: 15, executor: {mode: in_cluster}}
+
+executor:
+  enabled: true
+  namespaces: [moks-sre-lab]
+```
+
+`config.env: production` matters: it turns on the same settings validation a real install passes, so the test can't pass on a development shortcut. And the executor may write in `moks-sre-lab` only; the chart binds a Role in each namespace listed.
+
+## Step 5: create an admin the documented way
+
+```bash
+password="$(openssl rand -hex 16)"
+printf '%s\n' "$password" | kubectl -n "$NS" exec -i deployment/moks-api -c api -- \
+  moks create-user "$EMAIL" --password-stdin --grant admin
+```
+
+A random password per run, passed on stdin so it never appears in the process list or the logs.
+
+## Step 6: drive MOKS through its HTTP API
+
+`scripts/e2e_kind.py` uses only Python's standard library, so it runs on the runner without installing anything. It talks to MOKS through a port-forward, signs in with a password, and carries the session cookie and CSRF token by hand. Its docstring explains why: "The session cookie is Secure, and this talks plain HTTP to a port-forward, so the cookie is carried by hand." Production cookie settings stay on; the test adapts instead.
+
+The investigation and its assertions:
+
+```python
+started = s.post("/investigations", {"question": "Why is payments crashing?", "environment": ENVIRONMENT,
+                                     "namespace": NAMESPACE, "minutes": 30})
+inv = wait_for("the investigation", INVESTIGATION_SECONDS, lambda: s.get(f"/investigations/{started['id']}"),
+               lambda i: i["status"] in ("completed", "failed", "cancelled"))
+...
+if inv["mode"] != "deterministic" or report.get("generated_by") != "rules":
+    fail(f"no LLM is configured, so this run should be stored as rule-based, not {inv['mode']}/{report.get('generated_by')}")
+```
+
+The checks, in order:
+
+1. The run completes and at least one Kubernetes read (`k8s_*` tool) succeeded against the API server.
+2. It's stored as rule-based, because no model is configured. This is the check the first run's bug added.
+3. The report names `payments` and `CrashLoopBackOff`.
+4. Every observed fact in the report cites evidence that was actually collected. Uncited or invented references fail the run.
+5. The container's own log line, `invalid PAYMENT_MODE`, is in the evidence. The script's comment explains why this matters: the pod spec uses `envFrom`, and MOKS can't read ConfigMaps, so the log is the only place the cause appears.
+
+Then the remediation:
+
+```python
+plan = s.post("/actions/plans", {"environment": ENVIRONMENT, "namespace": NAMESPACE, "action": "restart_deployment",
+                                 "target_kind": "Deployment", "target_name": "moks-e2e", "params": {},
+                                 "reason": "CI end-to-end test: one rolling restart on a kind cluster"})
+queued = s.post(f"/actions/plans/{plan['id']}/execute", {"plan_hash": plan["plan_hash"]})
+done = wait_for("the action plan", PLAN_SECONDS, lambda: s.get(f"/actions/plans/{plan['id']}"),
+                lambda p: p["status"] in PLAN_FINISHED)
+...
+status, _ = s.call("POST", f"/actions/plans/{plan['id']}/execute", {"plan_hash": plan["plan_hash"]}, expect=(409,))
+```
+
+It checks that a restart outside production by an administrator needs no second approval, that the executor reports `succeeded` with a validated rollout, and that executing the same plan again is refused with HTTP 409. Replay protection is easy to get wrong and easy to forget to test.
+
+## Step 7: ask the cluster, not the agent
+
+An agent saying "I restarted it" isn't proof. The script checks the Deployment directly:
+
+```bash
+revision_after="$(kubectl -n "$LAB" get deployment moks-e2e \
+  -o jsonpath='{.metadata.annotations.deployment\.kubernetes\.io/revision}')"
+restarted_at="$(kubectl -n "$LAB" get deployment moks-e2e \
+  -o jsonpath='{.spec.template.metadata.annotations.kubectl\.kubernetes\.io/restartedAt}')"
+[[ "$revision_after" -eq $((revision_before + 1)) && -n "$restarted_at" ]] \
+  || { echo "FAIL  the Deployment was not restarted exactly once" >&2; exit 1; }
+```
+
+Exactly one new revision, with a `restartedAt` annotation. Not zero (nothing happened) and not two (something ran twice).
+
+## Step 8: verify the audit trail
+
+```bash
+kubectl -n "$NS" exec deployment/moks-api -c api -- moks verify-audit
+```
+
+Every tool call, the sign-in and the plan execution wrote rows to MOKS's hash-chained audit table. The last step recomputes the chain over all of them. The first run verified 27 audit records.
+
+## When it fails: print what a person would look at
+
+The script traps `EXIT` and, on failure, dumps the things you'd check by hand:
+
+```bash
+diagnose() {
+  set +e
+  kubectl get pods -A -o wide
+  kubectl -n "$NS" get events --sort-by=.lastTimestamp | tail -n 40
+  for pod in $(kubectl -n "$NS" get pods -o name); do
+    kubectl -n "$NS" describe "$pod" | sed -n '/^Init Containers:/,$p' | head -n 80
+    kubectl -n "$NS" logs "$pod" --all-containers --tail=120 --prefix
+  done
+  kubectl -n "$LAB" get deployments,pods -o wide
+}
+```
+
+The cluster is gone when the job ends, so anything not printed is lost. Init containers get special attention because each MOKS pod runs its migrations in one, retrying until PostgreSQL answers.
+
+## Verify it works
+
+A green run writes a step summary headed "MOKS on kind", with one line per passed check. [YOUR DETAIL: paste the step summary of a recent green run]
+
+From the repository's Actions history, read on 11 December 2026: 316 CI runs, 41% of them successful, with a median run time of 9.6 minutes. [YOUR DETAIL: whether that's the whole workflow or e2e alone, and what the failures were, if you want to say]
+
+To run it yourself, against a kind cluster of your own (the script refuses any other context):
+
+```bash
+kind create cluster
+docker buildx build --load -t moks:e2e . && IMAGE=moks:e2e scripts/e2e-kind.sh
+```
+
+## Common problems
+
+- **A newer kind changed what the test sees.** The repo's `terminal` job, which proves NetworkPolicy isolation on kind, is pinned to kind v0.31.0 and kubectl v1.35.0. Its comment records that on kind v0.33.0 (node v1.37.0, the default from kind-action v1.15.2) a session pod reached `169.254.169.254:80` through the policy and the job failed, while v0.31.0 blocks it. The cause isn't understood yet, so the pin stays until the isolation test passes on the newer kind. My recommendation: if a test asserts that something is *blocked*, pin kind and the node image, because a default changing under you can turn a pass into a false pass.
+- **Wrong API server addresses in NetworkPolicy.** Read them from the cluster, as the script does, rather than hard-coding a CIDR.
+- **Timeouts that are too tight.** The script waits up to 300 s for PostgreSQL and 420 s per Deployment, because each pod migrates in an init container that retries until the database answers.
+- **Tests that pass because the agent says so.** Check the cluster independently, as in Step 7.
+
+## What this test doesn't show
+
+From `docs/TESTING.md`, and worth repeating because "end to end" invites over-reading:
+
+- Anything about the production cluster, or about an LLM: no model plans, reads or writes a report here.
+- Any action other than `restart_deployment`. Scale, rollback, patches, pull requests, recovery after a failed validation and second-person approval still run against the in-memory writer only.
+- That the NetworkPolicy blocks anything. Passing shows that what it allows is enough; the `terminal` job's isolation test is the one that proves blocking.
+- Prometheus, Loki, Grafana, Git or AWS connectors: the kind environment has a Kubernetes connector only.
+
+## What I'd do next
+
+- **Make e2e gate the release.** Today the `release` job needs only `check`, so a failing e2e doesn't stop `latest` from being pushed by itself. [YOUR DETAIL: whether branch protection requires it]
+- **Add a second action,** such as `scale_deployment` with a limit, and a plan that needs another person's approval.
+- **Run one scenario with a model,** against a small, cheap alias, on a schedule rather than every pull request, so model regressions show up without making every PR depend on a provider.
+- **Pin kind in the e2e job too,** for the same reason as the terminal job.
+
+## Summary
+
+- One CI job installs the real Helm chart on kind, with NetworkPolicy, RBAC and PostgreSQL, on every pull request and push.
+- It investigates a crash-looping lab workload with no model and checks evidence, citations and the real log line.
+- The executor restarts a Deployment through an action plan; a replay is refused; `kubectl` confirms exactly one new revision.
+- `moks verify-audit` checks the hash-chained audit trail of the whole run.
+- Its first run found a bug the unit tests had missed.
+
+## FAQ
+
+**Why not test against a shared dev cluster?** It's slower to reset, shared state makes failures hard to reproduce, and a script that restarts Deployments shouldn't point at anything that matters. kind gives every run a clean cluster.
+
+**Why no LLM in the test?** So the job needs no credentials, no network beyond the cluster, and its result doesn't depend on a model's mood. The model is tested separately; this job tests everything around it.
+
+**Does `kind load docker-image` work on arm64 runners?** It does in this job, which runs on `ubuntu-24.04-arm` and builds the image natively there.

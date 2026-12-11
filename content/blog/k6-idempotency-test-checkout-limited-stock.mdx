@@ -1,0 +1,255 @@
+---
+title: "k6 Idempotency Test for a Checkout: Double-Submit, Replayed Callbacks and the Last Item in Stock"
+slug: k6-idempotency-test-checkout-limited-stock
+description: "Using k6 to prove a double-clicked checkout makes one order and three units sell exactly three times, and what a 2-VU local run doesn't prove."
+seoTitle: "k6 Idempotency Test: Double-Submit and Last Item in Stock"
+seoDescription: "A k6 idempotency test for checkout: parallel duplicate orders with one Idempotency-Key, replayed payment callbacks and an oversell check on limited stock."
+author: jithendar-dharmapuri
+category: devops-sre
+tags: [k6, Load Testing, Idempotency, Checkout, Inventory, Python, FastAPI, Testing, RoboShop AI]
+contentType: tutorial
+status: draft
+related:
+  - blog/roboshop-ai-gateway
+  - blog/roboshop-ai-microservices
+  - blog/roboshop-ai-architecture
+sources:
+  - title: "roboshop-ai-app: tests/load/load.js (the k6 script)"
+    url: https://github.com/mrjithendar/roboshop-ai-app/blob/master/tests/load/load.js
+    publisher: GitHub (mrjithendar)
+  - title: "roboshop-ai-app: tests/load/VERIFICATION.md (local verification, 2026-10-23)"
+    url: https://github.com/mrjithendar/roboshop-ai-app/blob/master/tests/load/VERIFICATION.md
+    publisher: GitHub (mrjithendar)
+  - title: "roboshop-ai-app: tests/load/README.md (isolated k6 load lab)"
+    url: https://github.com/mrjithendar/roboshop-ai-app/blob/master/tests/load/README.md
+    publisher: GitHub (mrjithendar)
+  - title: "k6 http.batch"
+    url: https://grafana.com/docs/k6/latest/javascript-api/k6-http/batch/
+    publisher: Grafana Labs
+  - title: "k6 constant-arrival-rate executor"
+    url: https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/constant-arrival-rate/
+    publisher: Grafana Labs
+  - title: "k6 releases"
+    url: https://github.com/grafana/k6/releases
+    publisher: GitHub (Grafana Labs)
+---
+
+<Todo>Drafted 2026-12-11 by Claude from the mrjithendar/roboshop-ai-app code and official docs; nothing was run.
+
+Target keyword: k6 idempotency test. Secondary: k6 http.batch duplicate requests; idempotency-key checkout test; prevent overselling inventory test; k6 thresholds correctness checks.
+
+Before publishing:
+1. Every number in this post comes from files in tests/load/.runs/ (summary.json, verification.json, environment.json) and tests/load/VERIFICATION.md, all from local runs on a laptop with 2 VUs against the mock lab. Keep that framing. Nothing here ran against the k3s cluster.
+2. [YOUR DETAIL: has the Isolated mocked load smoke workflow (.github/workflows/load-smoke.yml) run green on a pull request? If yes, link or describe one run; don't invent a count.]
+3. [YOUR DETAIL: did you ever run the PostgreSQL commerce tests (tests/commerce/test_postgres.py) and see the oversell test pass? If yes, paste the pytest line.]
+4. [YOUR DETAIL: was there a real incident or worry (double charge, oversell) that led to these scenarios? One or two sentences, or drop the line.]
+5. Optional: run the idempotency and limited-stock scenarios once more and paste the k6 stdout line and verification.json, using the command in "Run it yourself".
+6. Re-check versions: the repo pins k6 1.3.0 (tests/load/install-k6.py); the k6 docs are on 2.4.x as of December 2026. Confirm http.batch and the thresholds syntax behave the same on the version you mention.
+7. Add a diagram: two VUs, the checkout journey (cart, shipping, order, duplicate batch, verify, verify replay), and the verify step reading the ledger snapshot.</Todo>
+
+Two bugs scare me most in any checkout. A customer double-clicks Pay, or their phone retries on a bad connection, and they get two orders and two charges. Or two customers buy the last item at the same moment and you sell it twice. Neither shows up when you click through the shop yourself. Both are about concurrency.
+
+This post shows how the k6 load lab in my RoboShop AI repository tests both: an `Idempotency-Key` on every checkout, the same request fired twice in parallel with `http.batch`, payment callbacks replayed, and three units of stock fought over by concurrent journeys. Then a verify step reads what was actually written and fails the run on a duplicate order or an oversell.
+
+I'll be precise about what was run, because it's easy to overclaim with load tests. The checks below ran **locally, on a laptop, with 2 virtual users for 2 seconds**, against a mock lab, not against my k3s cluster. That's enough to prove the test catches the bug class. It says nothing about capacity.
+
+::toc
+
+## Why k6 for a correctness test
+
+k6 is usually sold as a throughput tool, but the useful part here is different: it runs real concurrent clients, each with its own cookie jar, and it lets a threshold fail the whole run. That turns "did we double-charge?" into a pass/fail gate.
+
+The lab's thresholds in `tests/load/load.js` are mostly about correctness, not speed:
+
+```javascript
+const thresholds={unexpected_failures:[`rate<${__ENV.MAX_UNEXPECTED_RATE||0.01}`],correctness_failures:['count==0'],completed_journeys:['count>0']};
+for(const op of operations)thresholds[`operation_latency{operation:${op}}`]=[`p(95)<${__ENV.P95_MS||(op==='chat'?16000:3000)}`];
+if(!['rate-limit','limited-stock'].includes(scenario))thresholds.admission_rejections=[`count<=${__ENV.MAX_REJECTIONS||0}`];
+```
+
+`correctness_failures: count==0` is the one that matters. The README calls the latency limits "provisional test gates, not measured SLOs", and that's the right way to read them.
+
+## What the lab is (and isn't)
+
+`tests/load/lab.py` starts real processes on loopback: the gateway (FastAPI), the user service for sessions, the payment service with the real Razorpay adapter talking to an in-memory Razorpay-protocol mock, and the AI services with mocked inference. It creates synthetic users, each with its own SKU, plus one shared SKU called `LOAD-LIMITED` with exactly three units.
+
+| Piece | Real or mock in the lab |
+|---|---|
+| Gateway checkout, cart and verify handlers | Real |
+| Payment service and its HMAC callback check | Real, against a Razorpay-protocol mock; no money moves |
+| Commerce storage | The **single-writer JSON** backend, not PostgreSQL |
+| MongoDB | MongoMock |
+| Shipping quotes, catalogue upstream | Fixtures |
+
+That storage row is the big caveat. The JSON backend serialises writes with a process lock. My PostgreSQL backend uses row locks and conditional updates, and the k6 lab doesn't exercise it. The repo has separate PostgreSQL tests for that, covered below.
+
+The script also refuses to aim at anything real. It needs an explicit `TARGET_ALLOWLIST`, rejects any URL containing `jithendar.com`, and checks a test-only identity route on the target before sending a single measured request:
+
+```javascript
+if(!allowed.includes(base)||!/^https?:\/\/[^/@?#]+(?::\d+)?$/.test(base)||/jithendar\.com/i.test(base))throw Error('Explicit isolated target allowlist required; deployed domains rejected');
+```
+
+## The double-submit test
+
+Every checkout attempt gets a key unique to the run, the virtual user and the iteration:
+
+```javascript
+// tests/load/load.js, checkout()
+const key=run+'-'+execution.vu.idInTest+'-'+execution.scenario.iterationInTest;
+const first=send('POST','/api/payments/orders',{},'checkout',{'Idempotency-Key':key});
+```
+
+Then, in the `idempotency` scenario only, it sends the very same request twice more, in parallel. `http.batch` issues requests in parallel over multiple TCP connections, so the two duplicates really do race each other on the server:
+
+```javascript
+if(scenario==='idempotency'){
+  const request={method:'POST',url:base+'/api/payments/orders',body:'{}',
+    params:{headers:{Origin:base,'Content-Type':'application/json','Idempotency-Key':key}, ...}};
+  for(const response of http.batch([request,request])){
+    const duplicate=measure(response,'checkout');
+    if(!assert(duplicate.ok&&duplicate.body.order?.id===order.id,'concurrent replays return one logical order'))return false;
+  }
+}
+```
+
+The assertion isn't "got a 200". It's "got a 200 **and** the same order id as the first call". A server that happily creates a second order passes a status check and fails this one.
+
+After paying, it replays the payment callback, the way a provider's webhook retry or a refreshed confirmation page would:
+
+```javascript
+const result=send('POST','/api/payments/verify',callback,'verify');
+if(!assert(result.ok&&result.body.paymentCaptured===true,'mock capture verified by real payment service'))return false;
+if(scenario==='idempotency'){const replay=send('POST','/api/payments/verify',callback,'verify');assert(replay.ok&&replay.body.id===order.id,'callback replay remains same order');}
+```
+
+The callback is signed with HMAC-SHA256 using a test-only secret from the fixtures, so the real payment service validates it exactly as it would a real one.
+
+## What makes the server idempotent
+
+The test is only half the story. In the gateway, `checkout()` looks the key up before doing anything else, and returns the existing order if there is one (`services/ai-gateway/server.py`, trimmed):
+
+```python
+def checkout(self, id, key, quote_token=None):
+    with self.store.lock:
+        order = copy.deepcopy(self.store.existing_payment(id, key))
+    if order:
+        log_event("checkout_reused", orderId=order["id"], state=order["status"])
+    if order and order["status"] == "paid":
+        return {"order": public_order(order)}
+    ...
+    order, created = self.store.reserve_payment(id, key, products, ...)
+```
+
+`reserve_payment` checks again under the cart lock, so two racing requests can't both get past the lookup. And `existing_payment` does one more thing worth copying: if the session already has a **pending** order, a request with a different key resolves to that order too, and the new key is recorded as an alias for it. A user who opens checkout in two tabs still gets one order.
+
+Keys are validated before anything else: `[a-zA-Z0-9-]{16,80}`, or the request gets a 400. In the PostgreSQL store the mapping lives in its own table, `commerce_checkout_keys (session_id, key, order_id)`, inserted in the same transaction as the order.
+
+## The last-item-in-stock test
+
+The `limited-stock` scenario sends every virtual user after the same SKU, `LOAD-LIMITED`, which has three units. Running out is expected, so a 400 or 409 on checkout is counted as an admission rejection, not a failure, and the journey still counts as completed:
+
+```javascript
+const sku=scenario==='limited-stock'?'LOAD-LIMITED':user().sku;
+...
+const first=send('POST','/api/payments/orders',{},'checkout',{'Idempotency-Key':key});
+if(!first.ok)return first.admission&&scenario==='limited-stock';
+```
+
+k6 can tell you how many requests got which status. It can't tell you what the server actually persisted. That's what `lab.py verify` is for. It reads the test-owned ledger snapshot after the run and fails on three things:
+
+```python
+# tests/load/lab.py, verify() (trimmed)
+for order in orders:
+    key = (order.get('session'), order.get('key'))
+    if key in pairs: errors.append('duplicate logical checkout')
+    ...
+if any(q > capacities.get(s, 0) for s, q in used.items()): errors.append('oversold inventory')
+...
+if len(receipts) != len(set(receipts)): errors.append('duplicate provider receipt')
+```
+
+Duplicate logical checkouts, oversold inventory and duplicate provider receipts. The last one reads the payment mock's own report, so it catches a double charge even if the shop's ledger looks fine.
+
+On the server side, the PostgreSQL store reserves stock with a conditional update that can't go below zero, after locking the inventory rows in SKU order so two carts with opposite SKUs can't deadlock:
+
+```python
+# services/ai-gateway/postgres_store.py, reserve_payment (trimmed)
+for p in sorted(products, key=lambda p: p['sku']):
+    c.execute('SELECT sku FROM commerce_inventory WHERE sku=%s AND mode=%s FOR UPDATE', ...)
+...
+result = c.execute('UPDATE commerce_inventory SET reserved=reserved+%s WHERE sku=%s AND mode=%s '
+                   'AND capacity-sold-reserved >= %s', (qty, sku, mode, qty))
+if result.rowcount != 1:
+    raise HttpError(409, 'Stock changed. Update your cart before checking out.')
+```
+
+Again: the k6 lab exercised the JSON store, not this code. The PostgreSQL path has its own tests in `tests/commerce/test_postgres.py`, including `test_multiple_processes_cannot_oversell_limited_stock` and `test_duplicates_and_cart_mutations_are_fenced_across_replicas`. [YOUR DETAIL: whether you've run these and seen them pass]
+
+## What the local runs showed
+
+`tests/load/VERIFICATION.md` records the final local runs on 23 October 2026: macOS on ARM64, Python 3.11, checksum-verified k6 1.3.0, the generator on the same machine as the services. Each scenario ran with two VUs, a two-second window, one second of warm-up and one second of pacing. No deployed endpoint, paid model or real payment was used.
+
+The committed summaries in `tests/load/.runs/` give the detail:
+
+| Run | Completed journeys | Checks | Logical orders | Units reserved or sold | Verify errors |
+|---|---|---|---|---|---|
+| `load-final-idempotency` | 4 | 20 passed, 0 failed | 4 | 4 | none |
+| `load-final-limited-stock` | 4 | 6 passed, 0 failed | 3 | 3 | none |
+
+So in the idempotency run, four journeys each sent a checkout plus two parallel duplicates and a replayed callback, and four orders exist. In the limited-stock run, four journeys competed for three units: three orders, one admission rejection (`admission_rejections` count 1), nothing oversold.
+
+For completeness, the checkout operation's p95 in those runs was about 50 ms (idempotency) and 56 ms (limited stock), from `summary.json`. I'm including those only to show the harness records them. With a handful of requests, a laptop, mocks and a JSON file for storage, they mean nothing about production.
+
+:::callout{type="info" title="A failure that was the harness, not the app"}
+VERIFICATION.md also records that earlier chat smoke runs failed because the harness expected a `status` field the widget intentionally leaves out, and that faster pacing hit the gateway's own rate limit. The fix was to correct the success predicate, not the service. Worth remembering: when a correctness test fails, check the test first.
+:::
+
+## Run it yourself
+
+From the repository root (commands from `tests/load/README.md` and `VERIFICATION.md`):
+
+```bash
+python3 -m venv tests/load/.venv
+tests/load/.venv/bin/pip install -r tests/load/requirements.txt
+tests/load/.venv/bin/python tests/load/install-k6.py       # pinned k6, SHA-256 checked
+
+for scenario in idempotency limited-stock; do
+  WARMUP_SECONDS=1 PACE_SECONDS=1 tests/load/.venv/bin/python tests/load/lab.py run \
+    --run-id "load-check-${scenario}" --scenario "$scenario" --seconds 2 --vus 2 \
+    --k6 tests/load/.tools/k6
+  tests/load/.venv/bin/python tests/load/lab.py cleanup --run-id "load-check-${scenario}"
+done
+```
+
+Each run writes `summary.json`, `verification.json` and `environment.json` under `tests/load/.runs/<run-id>/`. Private fixtures and raw logs stay in that folder and are git-ignored.
+
+[YOUR DETAIL: paste the k6 stdout line and verification.json of a fresh idempotency run]
+
+There's also a pull-request workflow, `.github/workflows/load-smoke.yml`, that runs the same small scenarios on a GitHub-hosted runner with 1 VU and healthy mocks, and uploads only the sanitised summaries.
+
+## Common problems
+
+- **A replay returns 200 but a different order.** That's the bug this test exists for. Check that the key lookup happens under the same lock (or in the same transaction) as order creation, not just before it.
+- **The limited-stock run fails `unexpected_failures`.** Make sure "out of stock" comes back as 400 or 409. Anything else (a 500, a timeout) is counted as unexpected, as it should be.
+- **Everything is a 429.** The gateway's 300 requests per minute per client limit is still on in the lab. The lab maps each synthetic session to its own client identity; unknown sessions share the peer address and get throttled.
+- **Green k6, red verify.** Believe verify. k6 sees responses; verify sees what was written.
+
+## What I'd do next
+
+- Point the same scenarios at an isolated deployment backed by PostgreSQL and Redis, so the row-lock path gets concurrent HTTP load too, not just unit tests.
+- Add more VUs to the limited-stock run. With two VUs the race window is small; more contention makes an oversell bug more likely to surface.
+- Record a proper report with `tests/load/results-template.md` for any run I'd quote numbers from.
+
+## Summary
+
+- Test idempotency with the same key sent in parallel (`http.batch`), and assert the **same order id**, not just a 200.
+- Replay the payment callback and check it resolves to the same order.
+- Count "sold out" as an expected rejection in the stock test, and treat everything else as a failure.
+- Verify what was persisted after the run: duplicate orders, oversold stock, duplicate provider receipts.
+- My runs were 2 VUs for 2 seconds on a laptop against a mock lab with JSON storage. They validate the harness and the bug class, not capacity, and they didn't touch the cluster.
+
+## FAQ
+
+**Why not just use a unique constraint on the key?** You should, and the PostgreSQL store does (`commerce_checkout_keys`). The k6 test checks the whole path, including what the API returns to the second caller.
+
+**Do I need k6 for this?** Any tool that fires real concurrent requests works. k6's thresholds and per-VU cookie jars make it convenient.

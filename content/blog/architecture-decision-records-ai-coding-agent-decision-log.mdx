@@ -1,0 +1,202 @@
+---
+title: "Architecture decision records with an AI coding agent: what 179 entries in my log show"
+slug: architecture-decision-records-ai-coding-agent-decision-log
+description: "I counted and read every entry in the decision log an AI coding agent kept for my CMS: what got decided, what was reversed, and what I'd change."
+seoTitle: "Architecture Decision Records With an AI Coding Agent"
+seoDescription: "An analysis of 179 decision records an AI coding agent wrote for moks-cms: themes, reversals, superseded entries, gaps in the numbering, and lessons."
+author: jithendar-dharmapuri
+category: ai-agents
+tags: [Architecture Decision Records, ADR, AI Coding Agents, Software Architecture, Documentation, CrewAI, LiteLLM, Next.js]
+contentType: analysis
+status: draft
+related:
+  - blog/how-i-built-jithendar-com
+  - blog/lancedb-cloudflare-r2-seo-agent-admin-browser
+  - blog/crewai-flows-crews-jithendar-com-seo-agent
+  - blog/four-ai-systems-one-cluster
+sources:
+  - title: "moks-cms docs/seo/DECISIONS.md"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/docs/seo/DECISIONS.md
+    publisher: GitHub
+  - title: "moks-cms docs/news/DECISIONS.md"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/docs/news/DECISIONS.md
+    publisher: GitHub
+  - title: "Documenting Architecture Decisions"
+    url: https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions
+    publisher: Cognitect
+---
+
+<Todo>Drafted 2026-12-11 by Claude from the mrjithendar/moks-cms decision logs (docs/seo/DECISIONS.md, docs/news/DECISIONS.md) and Nygard's ADR post; nothing was run. All counts come from the files as of the commit cloned on 2026-12-11.
+
+Target keyword: architecture decision records ai coding agent. Secondary: adr log examples; ai agent architecture decisions; decision log superseded; documenting architecture decisions with ai.
+
+Before publishing:
+1. [YOUR DETAIL] blanks: which coding agent (and model) wrote the entries; how you briefed it (one brief per version branch? a standing AGENTS.md?); whether you read every entry as it landed; the one reversal you regret or are glad of.
+2. Re-count on the day you publish, since the log keeps growing: `grep -c '^## D-' docs/seo/DECISIONS.md` and the distinct-ID count in "How I counted". Update the title if the number changes.
+3. Decide whether to fix the duplicated D-128 entry and to note the unused numbers in the log itself, and update the "numbering" section if you do.
+4. Confirm the DECISIONS.md links resolve on github.com (repository public, branch master).
+5. Add a diagram: the supersession chains (D-06 → D-21 → D-148; D-47 → D-91 → D-103; D-105 → D-114 → D-117; D-117 → D-165 → D-167; D-109 → D-110).
+</Todo>
+
+My CMS, moks-cms, has a file called `docs/seo/DECISIONS.md`. It started as a short list of places where the implementation didn't follow the brief I'd given an AI coding agent. Today it's about 50,000 words long and holds 179 numbered decisions, from "Docs live in `services/www/docs/seo/`" to "Topic discovery runs once an hour".
+
+Most writing about architecture decision records (ADRs) is about how a team should write them. This is the other side: what a log actually looks like after a few weeks of an agent writing entries against a fast-changing set of briefs, read end to end. I counted the entries, followed every "supersedes" and "withdrawn by", and grouped what was decided.
+
+It's for engineers who already use a coding agent on a real codebase and wonder whether asking it to keep a decision log is worth it. Everything below comes from the text of the two logs in the moks-cms repository. I didn't use commit history.
+
+::toc
+
+## What the log is
+
+The file's own header says what an entry is: "what the brief asked, what the repository actually has, what was done and why." So it began as a deviation log, not a design document. The agent wrote down where it departed from my brief and why, so I could check its reasoning later.
+
+The repository's `AGENTS.md` is "standing context and rules for every agent run in the `moks-cms` repository". Its phase report template has a "Decisions made + rationale" section, and the log refers to me throughout as "the owner". The very first entry is the agent explaining why it committed at all:
+
+> `services/www/AGENTS.md` says agents leave changes uncommitted. The owner's brief for this project explicitly asks for one commit per phase ... The brief is the more specific, more recent instruction, so commits are made **only on the feature branch**.
+
+That's a good first entry: a conflict between two instructions, the rule it used to pick one, and the limit it put on itself.
+
+[YOUR DETAIL: which coding agent and model wrote these entries, and how you briefed it]
+
+## How I counted
+
+I counted headings that start with `## D-`, then distinct IDs, in `docs/seo/DECISIONS.md`:
+
+| Measure | Value |
+|---|---|
+| `## D-` headings | 180 |
+| Distinct decision IDs | 179 |
+| Highest number | D-185 |
+| Numbers never used | D-125, D-129, D-133, D-135, D-136, D-137 |
+| Entries that appear twice | D-128 (the two copies are identical) |
+| Words in the distinct entries | about 50,300 |
+| Median entry length | 227 words |
+
+A second, smaller log, `docs/news/DECISIONS.md`, holds 15 entries (N-01 to N-15) for the AI news desk, written before that code moved to its own repository. With it, the two logs hold 194 distinct decisions. The rest of this post is about the main log unless I say otherwise.
+
+So the honest number is 179, not 185. The gap between the highest number and the count is itself a finding, and I come back to it below.
+
+## How the log grew
+
+The file is split by version, each a feature branch named in its section heading:
+
+| Section | Entries | What it covered |
+|---|---|---|
+| v1 (the first SEO platform) | 20 (D-01 to D-20) | Search Console and GA4 sync, scoring, reports, no publishing |
+| v2 (drafts and review UI) | 20 (D-21 to D-40) | Claude drafts, approval, IndexNow, internal links |
+| v3 (orchestration) | 13 (D-41 to D-53) | a Python agent service, pgvector, LangGraph, dependency rules |
+| v4 (CrewAI and MCP) | 12 (D-54 to D-65) | CrewAI flows, the admin MCP server, report checks |
+| v5 and everything after | 114 (D-66 onward) | ML, RAG, backups, LiteLLM, images, editorial automation, admin layout |
+
+Two things changed as it grew.
+
+**Entries got much longer.** The first 20 have a median of about 54 words. The last 40 have a median of about 510. Early entries record one choice ("Charts are dependency-free SVG"). Later ones record a whole feature: what, why, how it runs, known limits, release order, tests. The longest, D-179, is over 1,000 words.
+
+**The source of decisions moved to me.** 52 headings name the owner as the source: "owner request", "owner brief", "owner decision" or "owner plan". None of the first 40 entries do. In v1 and v2 the agent was mostly reconciling my brief with the existing code. From v5 on, many entries record something I asked for mid-stream and how it was fitted in. Several entries quote me directly, for example D-119: "remove pgvector index and route to qdrant for all."
+
+The structure tightened too. 54 entries have an explicit **Why.** label, 61 mention the brief, and 52 mention tests.
+
+## What got decided: five themes
+
+Grouping 179 entries is a judgement call, so I won't give counts per theme. These are the five threads that run through the whole log, with the entries that carry them.
+
+### 1. Reuse what the repository already has
+
+The early entries are almost all "use the existing thing":
+
+- **D-02:** no Kubernetes CronJobs; the existing in-process worker schedules SEO jobs, with a lease row in Postgres. The entry explains why not `pg_try_advisory_lock`: behind PgBouncer, a session lock can be released on a different pooled connection, where the unlock silently does nothing.
+- **D-04 and D-29:** the existing `audit_log` table instead of a new `seo_audit_logs`.
+- **D-05:** a settings row in the existing `setting` table, not a new table.
+- **D-07:** Google APIs over REST with a hand-signed JWT, because the `googleapis` package "(~100 MB installed) would be the largest dependency in the app".
+
+This is what I'd want from any engineer joining a codebase. The agent was explicit about it, and each entry names the existing file it reused.
+
+### 2. Nothing publishes without a person, until I chose otherwise
+
+Publishing is the clearest thread through the log, and it shows a principle being loosened on purpose:
+
+- **D-06 (v1):** "the SEO platform **never calls `updatePost` or `publishPost`**". Accepting an edit writes to the editor's working copy, and a test asserts that no SEO module imports a publishing function.
+- **D-21 (v2):** "supersedes D-06 for approved drafts only". An explicit "Approve & publish" may now make a page live, through the same function as the editor's Update button.
+- **D-43 (v3):** the approval gate lives in the web app, not the agent, because "anything that can call `/runs/{id}/resume` could forge one".
+- **D-148:** editorial automation gets a publishing policy the admin chooses: `auto`, `approval`, `drafts`, or never chosen, in which case nothing is scheduled. The entry also records that an earlier pull request had made calendar items schedule themselves "with no policy, no pause, no limits and no decision recorded", which "contradicted D-94 and AGENTS.md rule 10".
+
+That last entry is the log doing its job. Behaviour had drifted from a recorded decision, and the next decision named the drift and put a policy in its place.
+
+### 3. Check the model's output in code
+
+Several entries refuse to trust model output:
+
+- **D-25:** internal links are never written by Claude.
+- **D-59:** report numbers are checked mechanically. Every number in the narrative must equal a labelled fact at the precision written, or the run fails and the narrative is neither stored nor emailed.
+- **N-13 (news log):** one quality retry is not attempted.
+
+### 4. Dependencies and images: smaller, pinned, justified
+
+- **D-41:** "the newest stable release that's at least two weeks old", enforced for transitive dependencies with `tool.uv.exclude-newer = "2 weeks"`.
+- **D-53:** a deliberate exception to that rule for a security fix that was 10 days old, because "a released security fix beats the waiting period".
+- **D-47:** CrewAI's unused LanceDB dependency excluded; "the production venv went from 761 to 469 MB".
+- **D-68:** an image size gate against a committed baseline.
+
+### 5. One of everything
+
+A late theme is consolidation, and most of it came from me: one settings area (D-106), one LLM gateway (D-110), one article index (D-119), one report system (D-102), "Flows and crews only" (D-99, which quotes "Make only crews, flows, no jobs, merge it.").
+
+## What was reversed
+
+Nygard's original ADR post says that if a decision is reversed, "we will keep the old one around, but mark it as superseded." The log does this, mostly. These are the chains I could follow from the text:
+
+| Chain | What happened |
+|---|---|
+| D-06 → D-21 → D-148 | never publish → publish on explicit approval → an automation policy the admin picks |
+| D-47 → D-91 → D-103 | LanceDB excluded → LanceDB on R2 for memory and the article index → removed again |
+| D-105 → D-114 → D-117 | one image for the site and the agent → a second runner image → two images, each built only when its code changed |
+| D-117 → D-165 → D-167 | deploy only what changed → a release restarts the whole namespace → a rolling update of only the workloads running the new images |
+| D-109 → D-110 | LiteLLM as gateway, off by default with exceptions → LiteLLM as the only gateway, no provider, key or budget in the CMS |
+| D-45 → D-119 | pgvector with direct SQL → moks-rag's Qdrant as the only article index |
+
+The LanceDB chain is the best example of the log earning its keep. D-91 says up front: "This reverses two earlier rules, on purpose: D-47 (LanceDB not installed) and 'one database: the existing PostgreSQL holds the vectors, no vector database'". Nine days later D-103 removes it, with reasons measured in the system: nothing searched the copy, a query on the R2 copy took about 730 ms against 3.5 ms in pgvector, and the copy drifted (a deleted article's chunks stayed). D-91, D-92 and D-93 now each open with "**Withdrawn by D-103 (2026-11-26): LanceDB is removed.** Kept for the record." I wrote up the LanceDB experiment itself in [LanceDB on Cloudflare R2 next to pgvector](/blog/lancedb-cloudflare-r2-seo-agent-admin-browser).
+
+D-165 and D-167 carry the same date in the log. D-165 made every release restart the whole namespace. D-167 records why that was wrong: a website-only release "also restarted the practice dispatcher and executor and the SEO agent, whose images had not changed", and each restart was a burst of new pods and killed whatever the agent was running. My own words are in the entry: "moks-cms should rolling update not restart".
+
+Not every reversal is marked at the old entry. D-110 says it "Supersedes D-109's 'off by default'", but D-109's heading has no marker. D-114 says it "changes D-105", and D-105 doesn't say so. A reader who lands on the old entry first won't know it's out of date. In Nygard's format the old record's status changes; here, only some old records were edited.
+
+## Numbering: gaps and a duplicate
+
+Nygard also says ADRs "will be numbered sequentially and monotonically. Numbers will not be reused." The log breaks this in two small ways:
+
+- **Six numbers were never used.** D-125, D-129, D-133, D-135, D-136 and D-137 don't appear anywhere in the repository's docs. The surrounding entries come from one owner plan with numbered parts (P1, P2, P3 ...), and the D numbers around them are out of order in the file (D-147 appears before D-143, which appears before D-128). My reading is that numbers were reserved for planned items and some were never written up. The log doesn't say.
+- **D-128 appears twice,** word for word, about 270 lines apart.
+
+Neither breaks anything. Both mean that "the highest number" and "the number of decisions" differ, and that cross-references can't be trusted blindly. A check in CI (unique IDs, no gaps, every "supersedes D-n" matched by a marker on D-n) would have caught all of it.
+
+## What I'd change
+
+These are my recommendations from reading it, not things the repository does:
+
+1. **Separate "deviation from the brief" from "architecture decision".** Many entries are small choices (a popover built in-repo, where docs live) next to decisions that change how the system runs. A `kind:` line would let me read only the second group.
+2. **Make status a field.** "Withdrawn", "superseded", "narrowed" are written in prose today. A `Status:` line on every entry, updated when a later entry changes it, is the part of Nygard's format I'd add first.
+3. **Lint the log.** IDs unique and in order, every reference to an existing ID, every supersession recorded at both ends.
+4. **Cap entry length.** A 1,000-word entry is a design document. Link to one instead, and keep the record to context, decision and consequences.
+5. **Keep quoting the owner.** The entries that quote my request word for word are the easiest to judge later, because I can see whether the agent read me right.
+
+## What it was worth
+
+[YOUR DETAIL: whether you read entries as they landed, and one time the log stopped you from repeating a mistake or helped you undo one]
+
+From the text alone, three things stand out. The agent recorded its own conflicts between instructions instead of quietly picking one (D-01, D-148). Reversals came with measurements (D-103's 730 ms against 3.5 ms). And the log stayed readable as an argument: almost every entry says why, not only what.
+
+## Summary
+
+- `docs/seo/DECISIONS.md` in moks-cms holds 179 distinct decisions, numbered up to D-185, about 50,000 words; the news desk's log adds 15 more.
+- It began as a deviation log (what the brief asked, what the repository has, what was done) and became a record of most architectural choices.
+- Entries grew from a median of about 54 words in the first 20 to about 510 in the last 40, and the source shifted from the agent's reconciliation to my requests (52 headings name the owner).
+- Six supersession chains are easy to follow; some old entries carry no marker.
+- Six numbers were skipped and one entry is duplicated, so the highest ID overstates the count.
+
+## FAQ
+
+**Is this a set of ADRs in Nygard's sense?** Partly. Most entries have context, a decision and consequences, and reversed entries are kept. It lacks a status field and strict numbering.
+
+**Did the agent decide all of this on its own?** No. 52 headings name me as the source, and the rest record how the agent implemented a brief I wrote. The log shows its reasoning, not its autonomy.
+
+**Would I ask an agent to keep one again?** Yes, with the changes above.

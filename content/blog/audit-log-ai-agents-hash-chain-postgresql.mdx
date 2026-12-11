@@ -1,0 +1,362 @@
+---
+title: "Audit Log for AI Agents: A Tamper-Evident Hash Chain in PostgreSQL"
+slug: audit-log-ai-agents-hash-chain-postgresql
+description: "How my AI SRE agent records every tool call in an append-only PostgreSQL table, hash-chained by a trigger, and what that can and can't prove."
+seoTitle: "Audit Log for AI Agents: Hash Chains in PostgreSQL"
+seoDescription: "An append-only, hash-chained audit log for an AI SRE agent: the trigger, the advisory lock, the grants, the verifier, the tests, and the limits."
+author: jithendar-dharmapuri
+category: ai-agents
+tags: [AI Agents, Audit Log, PostgreSQL, Security, Hash Chain, SRE, Kubernetes, Tamper Evidence]
+contentType: tutorial
+status: draft
+related:
+  - blog/four-ai-systems-one-cluster
+  - blog/moks-rag-and-skills-design
+  - blog/cloudnativepg-postgres-cluster-minikube-terraform
+  - blog/moks-sre-github-actions-ci-cd-pipeline
+sources:
+  - title: "Migration 0001 (audit_events, hash function and triggers)"
+    url: https://github.com/mrjithendar/moks-sre-agent/blob/master/backend/moks/migrations/versions/0001_initial.py
+    publisher: mrjithendar/moks-sre-agent
+  - title: "moks/audit.py"
+    url: https://github.com/mrjithendar/moks-sre-agent/blob/master/backend/moks/audit.py
+    publisher: mrjithendar/moks-sre-agent
+  - title: "docs/SECURITY.md (Audit)"
+    url: https://github.com/mrjithendar/moks-sre-agent/blob/master/docs/SECURITY.md
+    publisher: mrjithendar/moks-sre-agent
+  - title: "moks/db_roles.py"
+    url: https://github.com/mrjithendar/moks-sre-agent/blob/master/backend/moks/db_roles.py
+    publisher: mrjithendar/moks-sre-agent
+  - title: "Explicit locking: advisory locks"
+    url: https://www.postgresql.org/docs/current/explicit-locking.html
+    publisher: PostgreSQL
+  - title: "Binary string functions (sha256)"
+    url: https://www.postgresql.org/docs/current/functions-binarystring.html
+    publisher: PostgreSQL
+  - title: "CREATE TRIGGER"
+    url: https://www.postgresql.org/docs/current/sql-createtrigger.html
+    publisher: PostgreSQL
+  - title: "Transaction isolation"
+    url: https://www.postgresql.org/docs/current/transaction-iso.html
+    publisher: PostgreSQL
+  - title: "Locking objects with Object Lock"
+    url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html
+    publisher: AWS
+---
+
+<Todo>Drafted 2026-12-11 by Claude from the mrjithendar/moks-sre-agent code (migration 0001, moks/audit.py, moks/db_roles.py, moks/cli.py, moks/api/admin.py, tests/test_audit_redaction_detectors.py, docs/SECURITY.md, docs/TESTING.md) and the PostgreSQL docs; nothing was run.
+
+Target keyword: audit log for ai agents. Secondary: tamper-evident audit log postgresql, hash chain audit trail, append-only table postgres, ai agent observability security.
+
+Before publishing:
+1. Run `moks verify-audit` against the live database on the Contabo cluster and paste the output where marked (the last live check in the repo is 270 records on 2026-10-30, on mk4).
+2. [YOUR DETAIL: how many audit rows MOKS has today, and how long `moks verify-audit` takes on them.]
+3. [YOUR DETAIL: whether you have started exporting checkpoints off the cluster. The repo describes it as a recommendation, not something built; keep the "What I'd do next" wording unless that changed.]
+4. Confirm the production database is still the shared CloudNativePG cluster (`postgres.bundled: false` in values-hetzner.yaml) and which PostgreSQL version it runs (PostgreSQL 18 on the cluster); the e2e and backup tests in the repo ran PostgreSQL 17.
+5. Screenshot the Admin page's "Verify chain" result, with nothing sensitive in view.
+6. Add a diagram: four rows, each with chain_seq, prev_hash and hash, arrows from each hash to the next row's prev_hash, and a tampered row breaking the arrow after it.</Todo>
+
+An AI agent that can read your cluster, and in some cases change it, needs a record of what it did that you can trust after the fact. "The model asked for `scale_deployment` in namespace `payments`, policy refused it" is the kind of line you want to find during an incident review, and you want to know nobody quietly edited it since.
+
+MOKS, my AI SRE agent, writes every tool call (allowed or denied), sign-in, approval and configuration change to one table, `audit_events`. PostgreSQL itself refuses to update or delete rows in it, and a trigger links each row to the previous one with a SHA-256 hash, so an edit that gets past the first guard shows up when the chain is recomputed.
+
+This post walks through the real code: the table, the hash function, the trigger, the grants, the verifier and the tests. It's for anyone building an agent with tools who wants an audit trail stronger than log lines, without running a separate ledger service. I'll also be clear about what this design does not protect against, because "tamper-evident" is easy to oversell.
+
+::toc
+
+## Why an AI agent needs its own audit log
+
+Application logs aren't enough, for three reasons:
+
+- **Logs are lossy and editable.** They rotate, they get sampled, and whoever runs the log store can delete lines.
+- **The agent's decisions span systems.** One investigation calls Kubernetes, Prometheus and Loki tools. The question "what did the agent do for this user, in this environment" needs one place with one schema.
+- **Denials matter as much as actions.** If a prompt injection in a log line makes the model ask for something it shouldn't, the refusal is evidence. MOKS records those as `tool.call` rows with `decision="deny"`.
+
+MOKS still writes an `audit` JSON line to stdout for every record. The table is the one meant to be trusted.
+
+## The pieces
+
+| Piece | Where | What it does |
+|---|---|---|
+| `audit_events` table | migration `0001_initial.py` | One row per event, plus `chain_seq`, `prev_hash`, `hash` |
+| `moks_audit_row_hash()` | migration 0001 | SHA-256 over the previous hash, the sequence number and the row's content |
+| `audit_events_chain` trigger | migration 0001 | BEFORE INSERT: takes a lock, links the row to the last one, sets its hash |
+| `audit_events_no_update`, `audit_events_no_truncate` | migration 0001 | Raise `audit_events is append-only` on UPDATE, DELETE and TRUNCATE |
+| Grants | `moks/db_roles.py` | Every runtime role gets `SELECT, INSERT` on `audit_events`, nothing more |
+| `audit.record()` | `moks/audit.py` | The one way the app writes; redacts details first |
+| `audit.verify_chain()` | `moks/audit.py` | Recomputes every hash in order, reports the first broken link |
+| `moks verify-audit`, `GET /admin/audit/verify`, "Verify chain" button | `moks/cli.py`, `moks/api/admin.py`, the Admin page | Three ways to run the verifier |
+
+## Step 1: the table
+
+The columns describe who did what, where, and with what result (from migration 0001, trimmed to the columns that matter here):
+
+```sql
+CREATE TABLE audit_events (
+    id bigserial PRIMARY KEY,
+    ts timestamptz NOT NULL DEFAULT now(),
+    actor_id uuid,
+    actor_email varchar(320),
+    action varchar(80) NOT NULL,
+    resource_type varchar(60),
+    resource_id varchar(200),
+    environment varchar(100),
+    namespace varchar(253),
+    decision varchar(10) NOT NULL DEFAULT 'n/a' CHECK (decision IN ('allow','deny','n/a')),
+    outcome varchar(20) NOT NULL DEFAULT 'success',
+    details jsonb NOT NULL DEFAULT '{}',
+    ip varchar(64),
+    request_id varchar(64),
+    chain_seq bigint NOT NULL DEFAULT 0,
+    prev_hash varchar(64) NOT NULL DEFAULT '',
+    hash varchar(64) NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX audit_chain ON audit_events (chain_seq);
+```
+
+`decision` is constrained to three values, so a denial can't be spelled four ways. The unique index on `chain_seq` turns out to matter for concurrency; more on that below. (A later migration, 0004, widened `outcome` to `varchar(30)`.)
+
+## Step 2: the row hash
+
+One SQL function computes a row's hash, and both the insert trigger and the verifier call it, so they can never disagree about the format:
+
+```sql
+CREATE FUNCTION moks_audit_row_hash(prev text, seq bigint, r audit_events) RETURNS text
+LANGUAGE sql STABLE AS $$
+  SELECT encode(sha256(convert_to(concat_ws('|',
+    prev, seq::text,
+    to_char(r.ts AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US'),
+    coalesce(r.actor_id::text, ''), coalesce(r.actor_email, ''), r.action,
+    coalesce(r.resource_type, ''), coalesce(r.resource_id, ''),
+    coalesce(r.environment, ''), coalesce(r.namespace, ''),
+    r.decision, r.outcome, r.details::text, coalesce(r.ip, ''), coalesce(r.request_id, '')
+  ), 'UTF8')), 'hex')
+$$;
+```
+
+Details that make this stable:
+
+- **The timestamp is formatted explicitly,** in UTC to the microsecond. The session's time zone or `DateStyle` can't change the hash.
+- **`details` is `jsonb`,** and PostgreSQL stores jsonb in a normalised form, so `details::text` comes out the same however the JSON was written.
+- **NULLs become empty strings** with `coalesce`, so a missing value hashes predictably.
+- **The previous hash and the sequence number come first,** which is what makes it a chain: change any earlier row and every later hash is wrong.
+
+`sha256()` is built into PostgreSQL (11 and later), so there's no extension to install.
+
+## Step 3: the chain trigger
+
+```sql
+CREATE FUNCTION moks_audit_chain() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  last_hash text;
+  last_seq bigint;
+BEGIN
+  -- Serialise appends so every row links to the row committed before it.
+  PERFORM pg_advisory_xact_lock(7273110);
+  SELECT hash, chain_seq INTO last_hash, last_seq FROM audit_events ORDER BY chain_seq DESC LIMIT 1;
+  NEW.chain_seq := coalesce(last_seq, 0) + 1;
+  NEW.prev_hash := coalesce(last_hash, repeat('0', 64));
+  NEW.hash := moks_audit_row_hash(NEW.prev_hash, NEW.chain_seq, NEW);
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER audit_events_chain BEFORE INSERT ON audit_events
+  FOR EACH ROW EXECUTE FUNCTION moks_audit_chain();
+```
+
+The interesting line is the advisory lock. Two transactions inserting at once would both read the same "last row" and both link to it, forking the chain. `pg_advisory_xact_lock` is held until the inserting transaction commits or rolls back, so the second inserter waits until the first row is committed, then reads it and links to it. The first row in the table links to 64 zeros.
+
+Because the trigger fills in `chain_seq`, `prev_hash` and `hash` itself, the application can't supply its own values for them. Whatever it sends is overwritten.
+
+:::callout{type="info" title="My reading of the concurrency edge case"}
+This is my analysis, not something the repo states. Under PostgreSQL's default READ COMMITTED isolation, the trigger's SELECT runs after the lock is taken and sees the row committed just before. A transaction running at REPEATABLE READ or SERIALIZABLE might use an older snapshot and miss that row. If it did, it would compute a `chain_seq` that already exists, and the unique index `audit_chain` would reject the insert with an error. That's the right failure: a failed write, not a silent fork.
+:::
+
+The cost is that audit writes are serialised across the whole database. For an SRE agent writing a few rows per investigation, that's nothing. For a high-volume API it would be a bottleneck, and you'd want per-stream chains or batched checkpoints instead.
+
+## Step 4: refuse updates, deletes and truncates
+
+```sql
+CREATE FUNCTION moks_audit_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'audit_events is append-only';
+END $$;
+
+CREATE TRIGGER audit_events_no_update BEFORE UPDATE OR DELETE ON audit_events
+  FOR EACH ROW EXECUTE FUNCTION moks_audit_immutable();
+CREATE TRIGGER audit_events_no_truncate BEFORE TRUNCATE ON audit_events
+  FOR EACH STATEMENT EXECUTE FUNCTION moks_audit_immutable();
+```
+
+TRUNCATE needs its own statement-level trigger, because it doesn't fire row-level DELETE triggers. Leaving it out is the classic hole in "append-only" tables.
+
+The migration's `downgrade()` refuses too: `0001 cannot be downgraded: it would destroy the audit log. Restore from backup instead.`
+
+## Step 5: grants, so the app can only append
+
+Triggers stop UPDATE and DELETE, but a role that owns the table can disable triggers. So none of MOKS's running pods connect as the owner. `moks/db_roles.py` defines one role per component (`moks_api`, `moks_worker`, `moks_executor`, `moks_backup`, `moks_terminal`), starts every role from nothing, and then grants:
+
+```python
+# moks/db_roles.py (excerpt)
+APPEND = "SELECT, INSERT"
+out += [f"GRANT {APPEND} ON audit_events TO {r}" for r in ROLES]
+```
+
+The file's docstring states the rule: runtime pods never hold the schema owner's credentials, and every table must be classified here (a test enforces it), so a new table is denied until someone decides who may touch it.
+
+## Step 6: writing from the application
+
+Every write goes through one function. The two details that matter:
+
+```python
+# moks/audit.py (trimmed)
+async def record(db: AsyncSession | None, *, action: str, decision: str = "n/a",
+                 outcome: str = "success", details: dict[str, Any] | None = None, **fields) -> None:
+    """Append one audit record. With db=None it is written in its own transaction, so a
+    denial is recorded even when the caller's transaction is rolled back."""
+    row = AuditEvent(action=action, decision=decision, outcome=outcome,
+                     details=redact_obj(details or {}), ...)
+    if db is None:
+        async with session_scope() as s:
+            s.add(row)
+    else:
+        db.add(row)
+```
+
+- **`details` is redacted before it's stored.** Tool arguments can contain bearer tokens or connection strings, and an audit row is forever. The test `test_audit_details_are_redacted` checks that a `password` key and a bearer token never reach the table.
+- **Denials get their own transaction** (`db=None`). If the request that was refused rolls back, the record of the refusal must not roll back with it.
+
+Here's what a denied tool call looks like at the call site, in `moks/tools/executor.py`:
+
+```python
+await audit.record(
+    None, action="tool.call", actor_id=self.ctx.principal.user_id, actor_email=self.ctx.principal.email,
+    resource_type="tool", resource_id=tool[:200], environment=self.ctx.environment.name,
+    decision="deny", outcome="denied",
+    details={"reason": reason, "kind": kind, "args": args, "investigation_id": ...},
+)
+```
+
+Allowed calls are recorded too, with the evidence reference and duration, so a report's citation can be traced to the exact call that produced it.
+
+## Step 7: verifying the chain
+
+```python
+# moks/audit.py
+async def verify_chain(db: AsyncSession) -> dict[str, Any]:
+    """Recompute every hash in chain order. Returns the first broken link, if any."""
+    result = await db.execute(text("""
+        SELECT chain_seq, prev_hash, hash,
+               lag(hash) OVER (ORDER BY chain_seq) AS expected_prev,
+               moks_audit_row_hash(prev_hash, chain_seq, a) AS recomputed
+        FROM audit_events a ORDER BY chain_seq
+    """))
+    count = 0
+    for seq, prev, h, expected_prev, recomputed in result:
+        count += 1
+        if expected_prev is None:
+            expected_prev = "0" * 64
+        if prev != expected_prev or h != recomputed:
+            return {"ok": False, "checked": count, "broken_at": seq}
+    return {"ok": True, "checked": count}
+```
+
+Two checks per row: its stored `prev_hash` must equal the previous row's `hash` (the `lag` window), and its stored `hash` must equal a fresh computation over its current content. An edited row fails the second check; a deleted row breaks the first check on the row after it.
+
+You can run it three ways:
+
+```bash
+moks verify-audit                       # CLI; exits 1 if the chain is broken
+curl -s https://<your-moks>/moks/api/admin/audit/verify   # needs audit.read and a session
+```
+
+and from the Admin page's **Verify chain** button. The backup restore drill also verifies the chain of the restored copy as part of its smoke test, which catches a backup that was altered or restored badly.
+
+## Verify it works
+
+The repo's tests prove both halves. Append-only:
+
+```python
+async def test_audit_chain_is_append_only_and_verifiable():
+    for i in range(3):
+        await audit.record(None, action="test.event", details={"i": i})
+    async with session_scope() as db:
+        assert (await audit.verify_chain(db))["ok"]
+    for stmt in ("UPDATE audit_events SET action = 'x'", "DELETE FROM audit_events", "TRUNCATE audit_events"):
+        with pytest.raises(Exception, match="append-only"):
+            async with session_scope() as db:
+                await db.execute(text(stmt))
+```
+
+And tamper evidence, simulating someone who can disable the trigger:
+
+```python
+async def test_audit_tampering_is_detected():
+    await audit.record(None, action="test.tamper", details={"amount": 1})
+    async with session_scope() as db:
+        # A superuser can bypass the trigger; the hash chain still reveals the edit.
+        await db.execute(text("ALTER TABLE audit_events DISABLE TRIGGER audit_events_no_update"))
+        await db.execute(text("UPDATE audit_events SET details = '{\"amount\": 1000}' WHERE action = 'test.tamper'"))
+        await db.execute(text("ALTER TABLE audit_events ENABLE TRIGGER audit_events_no_update"))
+    async with session_scope() as db:
+        result = await audit.verify_chain(db)
+    assert result["ok"] is False
+```
+
+The end-to-end CI job on kind ends with `moks verify-audit` over every record the run wrote (27 on the first run, per `docs/TESTING.md`). On the live system, `docs/TESTING.md` records a read-only check on 30 October 2026: `moks verify-audit`: ok, 270 records.
+
+Today's output on the cluster:
+
+```bash
+kubectl -n moks-sre exec deploy/moks-api -c api -- moks verify-audit
+```
+
+[YOUR DETAIL: paste the output of the command above]
+
+## What this does not protect against
+
+`docs/SECURITY.md` is blunt about it, and so am I: this is **tamper evidence, not tamper proofing**.
+
+A PostgreSQL superuser, or the role that owns the table, can disable the triggers, rewrite a row, and then recompute every hash after it. The chain will verify, because the attacker rebuilt it with the same public function. Hash chains only prove that the chain is internally consistent; they don't prove it's the chain you had yesterday.
+
+What closes that gap is an anchor the database's admins can't change. The repo describes two options, neither of which is built yet:
+
+- **Export rows and checkpoints off the cluster.** Periodically copy new rows (`WHERE chain_seq > last`) to S3 with Object Lock in compliance mode, or to a separate logging account, and keep the latest `hash` somewhere independent. Any later rewrite no longer matches the archived checkpoint.
+- **Ship the `audit` JSON log lines** that MOKS already writes to stdout to a write-once store.
+
+Other limits worth knowing:
+
+- **Changing the hash function invalidates history.** If you add a column to `audit_events`, it isn't covered by the hash until you change `moks_audit_row_hash`, and changing it makes every old row fail verification. My recommendation: version the hash format and record the version with each row before you ever need to change it.
+- **Verification reads the whole table.** That's fine at thousands of rows. At millions, verify from the last trusted checkpoint instead.
+- **Redaction is pattern-based.** It's a safety net, not a guarantee that no secret ever lands in `details`.
+
+## Common problems
+
+| Symptom | Cause |
+|---|---|
+| `audit_events is append-only` from a migration or script | Something tried UPDATE, DELETE or TRUNCATE. Fix the caller; don't disable the trigger. |
+| `duplicate key value violates unique constraint "audit_chain"` | Two inserts computed the same `chain_seq`. Check the inserting session's isolation level (see the callout above). |
+| `verify_chain` returns `broken_at` | A row was changed or removed outside the triggers, or a restore missed rows. Compare with a backup or an exported checkpoint before trusting anything after that `chain_seq`. |
+| Writes slow down under load | Every insert waits for the advisory lock. Look for long transactions that write an audit row early and commit late. |
+
+## What I'd do next
+
+- Export checkpoints off the cluster, as above. A daily job that writes `{chain_seq, hash}` to an Object Lock bucket would be enough to catch a full rewrite. [YOUR DETAIL: plans or status]
+- Add a Prometheus metric for the last verification result, and alert on `ok: false`.
+- Version the hash format before the first schema change to the table.
+
+## Summary
+
+- One append-only table, `audit_events`, holds every agent tool call, allowed or denied, plus sign-ins, approvals and configuration changes.
+- A BEFORE INSERT trigger, serialised by an advisory lock, sets `chain_seq`, `prev_hash` and a SHA-256 `hash` over the row.
+- Triggers refuse UPDATE, DELETE and TRUNCATE; runtime roles only have `SELECT, INSERT`.
+- `verify_chain` recomputes every link and is exposed as a CLI, an API endpoint and a button, and runs in CI and restore drills.
+- It detects edits made by bypassing the triggers, but not a superuser who rewrites the whole chain. That needs an off-cluster anchor.
+
+## FAQ
+
+**Why not use a blockchain or a ledger database?** A hash chain in the database you already run gives most of the value for an agent's audit trail. The missing piece, an external anchor, is a cheap export, not a new system.
+
+**Why put the logic in triggers instead of the application?** So every writer gets it, including scripts and future code paths, and so the application can't set its own hash.
+
+**Does the hash include the row's `id`?** No. It covers `chain_seq` and the row's content. `id` is a bigserial with no meaning of its own here.

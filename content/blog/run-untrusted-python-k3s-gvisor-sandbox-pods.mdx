@@ -1,0 +1,338 @@
+---
+title: "Run Untrusted Code on Kubernetes with gVisor: A Fresh Pod per Job, a Redis Queue and k3s NetworkPolicies"
+slug: run-untrusted-python-k3s-gvisor-sandbox-pods
+description: "How I run strangers' Python on k3s: a Redis queue, one locked-down pod per job, deny-all NetworkPolicies, admission policies and gVisor as an opt-in layer."
+seoTitle: "Run Untrusted Code on Kubernetes with gVisor on k3s"
+seoDescription: "Self-hosted sandbox for untrusted Python on k3s: a pod per job, deny-all NetworkPolicy, ValidatingAdmissionPolicy, a Redis queue and gVisor RuntimeClass."
+author: jithendar-dharmapuri
+category: kubernetes
+tags: [Kubernetes, k3s, gVisor, Sandbox, Security, NetworkPolicy, ValidatingAdmissionPolicy, Redis, Python, RuntimeClass]
+contentType: tutorial
+status: draft
+related:
+  - blog/opa-gatekeeper-kubernetes-policies-jithendar-com
+  - blog/valkey-redis-sentinel-minikube-terraform
+  - blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac
+  - blog/contabo-k3s-terraform-ansible-github-actions
+sources:
+  - title: "practice-programming: Python practice code execution sandbox (threat model and runbook)"
+    url: https://github.com/mrjithendar/practice-programming/blob/master/docs/PYTHON_PRACTICE_EXECUTOR.md
+    publisher: GitHub (mrjithendar)
+  - title: "practice-programming: executor Kubernetes manifests"
+    url: https://github.com/mrjithendar/practice-programming/tree/master/kubernetes
+    publisher: GitHub (mrjithendar)
+  - title: "Installation (apt repository and release tarball)"
+    url: https://gvisor.dev/docs/user_guide/install
+    publisher: gVisor
+  - title: "Containerd Quick Start"
+    url: https://gvisor.dev/docs/user_guide/containerd/quick_start
+    publisher: gVisor
+  - title: "Containerd Advanced Configuration (runsc config file)"
+    url: https://gvisor.dev/docs/user_guide/containerd/configuration
+    publisher: gVisor
+  - title: "Networking (disabling external networking)"
+    url: https://gvisor.dev/docs/user_guide/networking
+    publisher: gVisor
+  - title: "Advanced Options / Configuration (containerd templates, alternative runtimes)"
+    url: https://docs.k3s.io/advanced
+    publisher: k3s
+  - title: "Networking Services (embedded network policy controller)"
+    url: https://docs.k3s.io/networking/networking-services
+    publisher: k3s
+  - title: "Runtime Class"
+    url: https://kubernetes.io/docs/concepts/containers/runtime-class/
+    publisher: Kubernetes
+  - title: "RuntimeClass API reference (node.k8s.io/v1)"
+    url: https://kubernetes.io/docs/reference/kubernetes-api/node/runtime-class-v1/
+    publisher: Kubernetes
+---
+
+<Todo>Drafted 2026-12-11 by Claude from the mrjithendar/practice-programming code and official docs; nothing was run.
+
+Target keyword: run untrusted code kubernetes gvisor. Secondary: gvisor k3s; runtimeclass gvisor containerd; kubernetes code execution sandbox; networkpolicy deny all egress.
+
+Before publishing:
+1. IMPORTANT: the repo runs the executor on the default runtime today (`EXECUTOR_RUNTIME_CLASS: ""` in kubernetes/practice-executor-40-executor.yaml) and gVisor is not installed on the Contabo nodes. The gVisor section is written as a recommendation. If you install it before publishing, rewrite that section with what you did and paste real output.
+2. [YOUR DETAIL: is "Allow running and submitting code" switched on at jithendar.com/python-practice today, and since when?]
+3. [YOUR DETAIL: why you chose a pod per job over a pool of warm sandboxes, in a sentence, if there was a reason beyond simplicity]
+4. Paste the output of `scripts/verify-practice-sandbox.sh` run against contabo-k3s (every PASS line). Optional, if gVisor gets installed: the same with `RUNTIME_CLASS=gvisor-nonet`.
+5. Paste the output of `kubectl -n jithendar get pods -l app.kubernetes.io/name=practice-sandbox -w` while a practice run happens, to show a pod appearing and going.
+6. [YOUR DETAIL: real pod start time on Contabo, default runtime. The repo doc estimates about 1 s for runc and 1 to 3 s for gVisor; measure before quoting either.]
+7. Re-check on the day: gVisor install page (the release format changed in 2026: tarball with a gvisor-bin/ folder), the k3s template name (`config-v3.toml.tmpl` for containerd 2.x; confirm with `k3s ctr version` on a node), and that k3s's containerd finds `containerd-shim-runsc-v1` on its PATH after an apt install.
+8. Confirm whether restarting the k3s agent on a worker keeps running containers (it should, the shims keep running), before advising it in the text.
+9. Add a diagram: browser, site (grades), executor API, Valkey queue, dispatcher, one sandbox pod per job with no network, and where each control sits.</Todo>
+
+Anyone with a free account on this site can type Python into a box and press Run. That code ends up running on the same k3s cluster that serves the blog, its database and its secrets. So I have to assume every submission is hostile: a fork bomb, a loop that never ends, a script that tries to read the service-account token or call the Kubernetes API.
+
+This post walks through how my `practice-programming` repository handles that: a small API that never runs code, a Redis-backed queue, a dispatcher that starts one fresh, locked-down pod per job, deny-all NetworkPolicies, admission policies that stop the dispatcher from being turned into a weapon, and gVisor as an extra kernel layer you can switch on with a RuntimeClass.
+
+Managed platforms have their own answer to this (GKE has a sandbox feature built on gVisor). This is the self-hosted version on plain k3s, written for people running their own cluster who want to see every piece. One thing up front, because it matters: on my Contabo cluster the sandbox pods run on the default runtime today, with gVisor wired in but switched off. I'll show both, and say which is which.
+
+::toc
+
+## Why not just sandbox it in Python?
+
+The tempting shortcut is `exec()` with a filtered set of builtins, or an audit hook that blocks `open` and `socket`. The design doc in the repo rules that out in one line: restricted-Python approaches are routinely bypassed. Python's introspection gives an attacker too many ways back to the real builtins.
+
+So the trust boundary is the pod, not the Python process. The runner inside the pod still adds limits (more on that below), but its own docstring says it plainly: a child process running as the same user could interfere with the parent, which can only spoil its own result. The pod is what has to hold.
+
+## The architecture
+
+Everything runs in namespace `jithendar`, next to the site. That was a deliberate decision recorded in the repo, and it's why the admission policies further down matter so much.
+
+| Piece | What it does | Can it run code? | Kubernetes rights |
+|---|---|---|---|
+| Site (Next.js) | Auth, quotas, builds the job (code and test inputs), grades outputs against expected values | No | None for this |
+| `practice-executor-api` (FastAPI) | Token auth, per-user limits, puts jobs on the queue | No | None, no token mounted |
+| Valkey (Redis-compatible) | The queue, leases, rate-limit counters | No | n/a |
+| `practice-dispatcher` | Takes jobs, creates one sandbox pod per job, reads its log, deletes it | No | Create, get, list, delete pods; read pod logs, in `jithendar` only |
+| Sandbox pod | Runs `runner.py` with the user's code | Yes | None, no token mounted |
+
+The important property: the sandbox receives test **inputs only**. Expected outputs never leave the web app, and grading happens there. Even if someone forges a perfect result line, it only contains their outputs, which are compared server-side with values their code never saw.
+
+## Step 1: the queue
+
+The queue is `executor/app/queue.py`, using `redis.asyncio` against the cluster's shared Valkey. The key layout is in the module docstring, and it's worth reading because each key exists for a failure case:
+
+```text
+job:{id}            hash: status, request, result, error, attempts, user, cancel
+idem:{user}:{key}   job id for an idempotency key (a retried request returns the same job)
+queue               list of queued job ids (LPUSH in, BLMOVE out to `processing`)
+processing          list of job ids a dispatcher has taken
+leases              zset job id -> lease expiry; expired means the dispatcher died
+active:{user}       zset (per-user concurrency)
+rl:{user}:{minute}  counter (per-user rate limit)
+block:{user}        set while a user is temporarily blocked
+```
+
+A dispatcher takes work with `BLMOVE` from `queue` to `processing` in one atomic step, then writes a lease that it renews every 5 seconds while the pod runs. If a dispatcher dies mid-job, any other dispatcher's reaper sees the expired lease and puts the job back:
+
+```python
+# executor/app/queue.py (trimmed)
+async def take(self, timeout: float = 2.0):
+    raw = await self.r.blmove(f"{P}queue", f"{P}processing", timeout, "RIGHT", "LEFT")
+    ...
+    pipe.hset(f"{P}job:{job_id}", mapping={"status": "running", "started_at": now, "attempts": attempts})
+    pipe.zadd(f"{P}leases", {job_id: now + self.s.lease_seconds})
+```
+
+There's one gap the code closes explicitly: a dispatcher that dies between the `BLMOVE` and writing the lease leaves a job in `processing` with no lease, where neither the queue nor the lease reaper looks. `_stranded()` notes such jobs the first time it sees them and hands them back if they're still unleased a full lease period (120 seconds by default) later.
+
+Admission control happens before anything is queued. The defaults in `kubernetes/practice-executor-40-executor.yaml`:
+
+```yaml
+EXECUTOR_DISPATCHER_CONCURRENCY: "4"
+EXECUTOR_PER_USER_CONCURRENCY: "2"
+EXECUTOR_PER_USER_PER_MINUTE: "30"
+EXECUTOR_MAX_QUEUE: "200"
+```
+
+A user whose runs keep hitting the time or memory limit gets blocked for 15 minutes (`EXECUTOR_ABUSE_THRESHOLD`, 25 hits in 10 minutes by default). Infrastructure failures, like an image pull error, are retried once (`max_attempts = 2`) and then reported as "Could not run" without touching the user's progress.
+
+## Step 2: one fresh pod per job
+
+`executor/app/backends.py` builds the pod in a pure function, `pod_spec()`, so the tests can assert every hardening field. Trimmed:
+
+```python
+spec = {
+    "serviceAccountName": "practice-sandbox",
+    "automountServiceAccountToken": False,
+    "enableServiceLinks": False,
+    "restartPolicy": "Never",
+    "activeDeadlineSeconds": deadline,
+    "hostNetwork": False, "hostPID": False, "hostIPC": False,
+    # No cluster DNS: nothing should even look names up.
+    "dnsPolicy": "None",
+    "dnsConfig": {"nameservers": ["127.0.0.1"]},
+    "securityContext": {"runAsNonRoot": True, "runAsUser": 65532, "runAsGroup": 65532,
+                        "seccompProfile": {"type": "RuntimeDefault"}},
+    "containers": [{
+        "name": "run",
+        "env": [{"name": "JOB_PAYLOAD", "value": payload}, {"name": "PYTHONHASHSEED", "value": "0"}],
+        "resources": {"limits": {"cpu": "1", "memory": "512Mi", "ephemeral-storage": "32Mi"}},
+        "securityContext": {"allowPrivilegeEscalation": False, "privileged": False,
+                            "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}},
+        "volumeMounts": [{"name": "tmp", "mountPath": "/tmp"}],
+    }],
+    "volumes": [{"name": "tmp", "emptyDir": {"medium": "Memory", "sizeLimit": "16Mi"}}],
+}
+if s.runtime_class:
+    spec["runtimeClassName"] = s.runtime_class
+```
+
+The pod also carries `sidecar.istio.io/inject: "false"`. An Istio sidecar would be an init container, which the admission policy rejects, and there's nothing for it to proxy anyway.
+
+Inside the pod, `sandbox/runner.py` forks a child per test case. Each child gets `RLIMIT_AS`, `RLIMIT_CPU`, `RLIMIT_FSIZE`, `RLIMIT_NOFILE` and no core dumps, and its stdout and stderr go to pipes the parent drains and truncates, so user code can't write to the pod log. The parent prints exactly one line, `<<<RESULT:{nonce}>>>{json}`, and the dispatcher reads it from the pod log, then deletes the pod with a grace period of 0. A cleanup loop deletes sandbox pods a crashed dispatcher left behind.
+
+Why a whole pod per job rather than a long-lived sandbox? Nothing survives from one submission to the next: no files in `/tmp`, no stray processes, no state another user's code could read. [YOUR DETAIL: anything else that drove this choice]
+
+## Step 3: cut the network with NetworkPolicy
+
+Under the default runtime, the network isolation is a NetworkPolicy that selects sandbox pods and allows nothing, in either direction:
+
+```yaml
+# kubernetes/practice-executor-50-networkpolicies.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: practice-sandbox, namespace: jithendar }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: practice-sandbox } }
+  policyTypes: ["Ingress", "Egress"]
+```
+
+No `ingress` or `egress` rules means deny all. That only works if something enforces NetworkPolicy. On k3s, the embedded network policy controller (built on kube-router's netpol library) does, unless the server was started with `--disable-network-policy`. My Contabo cluster doesn't disable it. If you run k3s with your own CNI and that flag, check your CNI enforces policies before trusting this.
+
+The API and dispatcher have their own policies: the API accepts traffic only from the site's pods on port 8080 and may only reach Valkey and cluster DNS. The dispatcher may reach Valkey, DNS and the Kubernetes API server.
+
+:::callout{type="warning" title="The API server's address is not the Service address"}
+A pod calls the API at the `kubernetes` Service address, but a NetworkPolicy sees the address after it's translated: the control plane's own IP and port 6443. On my old Hetzner cluster that was a private address. On Contabo it's the master's public IP, so after the move the dispatcher went into CrashLoopBackOff with `httpx.ConnectError` while listing its pods (the repo records this on 30 November 2026). Now the policy that allows the API has the label `kube-api-egress: "true"`, and `scripts/kube-api-egress.py` rewrites its `ipBlock` on every deploy from EndpointSlice `default/kubernetes`, one `/32` per address.
+:::
+
+## Step 4: stop the dispatcher becoming a weapon
+
+This is the part most sandbox write-ups skip. The dispatcher can create pods in `jithendar`, and pod-create rights in a namespace normally mean access to every Secret in it: create a pod that mounts the site's Secret, read the log, done. If the dispatcher is ever compromised, RBAC alone doesn't help.
+
+So `kubernetes/practice-executor-15-admission.yaml` adds a ValidatingAdmissionPolicy (GA since Kubernetes 1.30) that matches any pod created by the dispatcher, labelled as a sandbox, or running as `practice-sandbox`, and denies it unless it looks exactly like a sandbox. A few of its rules:
+
+```yaml
+validations:
+  - expression: "!has(object.spec.runtimeClassName) || object.spec.runtimeClassName == 'gvisor-nonet'"
+    message: "sandbox pods must use the default runtime or RuntimeClass gvisor-nonet"
+  - expression: "has(object.spec.automountServiceAccountToken) && object.spec.automountServiceAccountToken == false"
+    message: "sandbox pods must not mount a service-account token"
+  - expression: "!has(object.spec.volumes) || object.spec.volumes.all(v, has(v.emptyDir))"
+    message: "only emptyDir volumes (no Secrets, ConfigMaps, projected tokens or host paths)"
+  - expression: "object.spec.containers.all(c, !has(c.envFrom) && (!has(c.env) || c.env.all(e, !has(e.valueFrom))))"
+    message: "no environment from Secrets, ConfigMaps or the downward API"
+  - expression: "has(object.spec.activeDeadlineSeconds) && object.spec.activeDeadlineSeconds <= 300"
+    message: "sandbox pods need a deadline of at most 300 s"
+```
+
+The binding uses `validationActions: ["Deny"]`. A second policy, `practice-dispatcher-deletes`, lets the dispatcher delete only pods labelled `practice-sandbox`, so it can't take the site down either.
+
+A third policy describes the pod more tightly (image from `ghcr.io/mrjithendar/practice-sandbox`, one container, all capabilities dropped, `RuntimeDefault` seccomp, sized scratch space) but only with `["Warn", "Audit"]`. The comment in the file explains why it's separate: a rule that doesn't evaluate on your Kubernetes version would stop every sandbox pod if it denied. They hit exactly that with a CEL check on `resources.limits`, which doesn't type-check on Kubernetes 1.37. CPU and memory limits are enforced by a ResourceQuota instead:
+
+```yaml
+# kubernetes/practice-executor-20-quota.yaml
+spec:
+  scopes: ["Terminating"]
+  hard:
+    pods: "8"
+    limits.cpu: "8"
+    limits.memory: 5Gi
+```
+
+The `Terminating` scope counts only pods with `activeDeadlineSeconds` set. In `jithendar` only sandbox pods have one, so the quota caps them without touching the site or its database, and a quota on `limits.*` rejects any pod in that scope without limits.
+
+## Step 5: gVisor as the second kernel
+
+Everything above still shares the node's Linux kernel. Namespaces, seccomp and dropped capabilities shrink what's reachable, but a kernel bug reachable through the default seccomp profile is a node compromise. The repo's design doc says so as a known residual risk, and says to prefer gVisor wherever it can be installed.
+
+gVisor's `runsc` puts a user-space kernel between the container and the host. The repo is wired for it already: a RuntimeClass whose handler is gVisor with networking turned off.
+
+```yaml
+# kubernetes/practice-executor-05-runtimeclass.yaml
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: gvisor-nonet
+handler: runsc-nonet
+overhead:
+  podFixed:
+    cpu: 50m
+    memory: 64Mi
+```
+
+With `runsc` running with `network = "none"`, a sandbox pod only sees a loopback interface, whatever the NetworkPolicy does. The executor accepts exactly two values for `EXECUTOR_RUNTIME_CLASS`: empty (the default runtime) or `gvisor-nonet`.
+
+Here's the honest status. The install script in the repo, `scripts/install-gvisor-mk4.sh`, was written for my old Minikube cluster (it `docker exec`s into node containers). When the cluster moved to k3s in November, gVisor wasn't reinstalled, so execution switched to the default runtime with gVisor as opt-in. On the Contabo cluster it's still off. What follows is how I'd turn it on for k3s, checked against the gVisor and k3s docs, not something I've run there yet.
+
+**Install runsc on every node.** The gVisor docs prefer the apt repository; it installs `runsc` and `containerd-shim-runsc-v1`:
+
+```bash
+curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" \
+  | sudo tee /etc/apt/sources.list.d/gvisor.list > /dev/null
+sudo apt-get update && sudo apt-get install -y runsc
+```
+
+If you download releases by hand instead, note the format changed in 2026: a release is now one tarball per architecture with `runsc`, the shim and a `gvisor-bin/` folder that must stay next to `runsc`. The old per-binary URLs are what the repo script's comment says now return 404.
+
+**Write the runsc config with networking off:**
+
+```toml
+# /etc/containerd/runsc-nonet.toml
+[runsc_config]
+  network = "none"
+```
+
+gVisor's docs explain that every key under `[runsc_config]` becomes a `runsc` flag, so this is `--network=none`.
+
+**Add the handler through a k3s containerd template.** k3s generates its own containerd config, so don't edit `config.toml` directly. Put a template next to it that extends the base one. For containerd 2.x, which current k3s ships, the file is `config-v3.toml.tmpl`:
+
+```toml
+# /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl
+{{ template "base" . }}
+
+[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc-nonet]
+  runtime_type = "io.containerd.runsc.v1"
+[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc-nonet.options]
+  TypeUrl = "io.containerd.runsc.v1.options"
+  ConfigPath = "/etc/containerd/runsc-nonet.toml"
+```
+
+k3s auto-detects some alternative runtimes (crun, the NVIDIA ones, several Wasm shims) and creates RuntimeClasses for them. `runsc` isn't on that list, which is why the template and the repo's own RuntimeClass are needed. Restart the k3s agent on each node, one at a time, in a quiet period.
+
+**Switch the executor over** by setting `EXECUTOR_RUNTIME_CLASS: gvisor-nonet` in the ConfigMap and rolling the dispatcher. If a node lacks the handler, the pod fails with "no runtime for" and the dispatcher reports "sandbox did not start in time ... is gVisor installed on the node?".
+
+The design doc also explains why gVisor rather than Kata Containers: Kata needs KVM, and gVisor's `systrap` platform runs without it. On a host with KVM, Kata or Firecracker are the stronger option.
+
+## Verify it
+
+Don't trust any of this until it's proven from inside a sandbox pod. `scripts/verify-practice-sandbox.sh` starts a probe pod shaped like the dispatcher's and checks, from inside, that the API server (Service and node address), the kubelet, cluster DNS, the site, Valkey, the cloud metadata endpoint and the internet are all unreachable, that names don't resolve, that no token is mounted and that it runs as UID 65532. Then it runs server-side dry runs as the dispatcher: a pod like the dispatcher's is admitted, one with another RuntimeClass is rejected, and one that reads the site's Secret is refused.
+
+```bash
+scripts/verify-practice-sandbox.sh                          # default runtime
+RUNTIME_CLASS=gvisor-nonet scripts/verify-practice-sandbox.sh  # once gVisor is installed
+```
+
+[YOUR DETAIL: paste the output of `scripts/verify-practice-sandbox.sh` against contabo-k3s]
+
+Under gVisor it adds two checks: the kernel in `/proc/version` is gVisor's, and the only interface is `lo`.
+
+Watching it work is also useful:
+
+```bash
+kubectl -n jithendar get pods -l app.kubernetes.io/name=practice-sandbox -w
+```
+
+[YOUR DETAIL: paste the output while a practice run happens]
+
+## Common problems
+
+- **The dispatcher crash-loops after a cluster move.** The NetworkPolicy to the API server holds the old control-plane address. Re-run the deploy so `kube-api-egress.py` rewrites it, or fix the `ipBlock` by hand.
+- **Every sandbox pod is denied.** A ValidatingAdmissionPolicy rule that fails to type-check on your Kubernetes version denies everything. Keep new rules in the warn-only policy until `apiserver_validating_admission_policy_check_total` shows only `allow` for them.
+- **"sandbox capacity reached".** The ResourceQuota allows 8 sandbox pods and the dispatcher runs 4 jobs at a time. Scale replicas and quota together.
+- **The network checks pass on one cluster and fail on another.** Re-run the verify script after any CNI or cluster change. Under the default runtime, NetworkPolicy is the only network wall.
+
+## What I'd do next
+
+- Install gVisor on the Contabo nodes and make `gvisor-nonet` the default, as the design doc recommends.
+- Move the warn-only admission rules to `Deny` once the audit metric shows they always pass.
+- Add private hidden tests through the admin. The seed problems' hidden tests are in a public repository, so they're hidden in the product but not secret.
+
+## Summary
+
+- The pod is the trust boundary. Don't sandbox Python with Python.
+- Send the sandbox inputs only, and grade outside it.
+- A Redis list moved atomically with `BLMOVE`, plus leases, keeps jobs from being lost when a dispatcher dies.
+- One fresh pod per job: no token, no DNS, read-only root, non-root, no capabilities, a deadline.
+- A deny-all NetworkPolicy is the network wall under the default runtime; k3s enforces it with its embedded controller.
+- Admission policies keep pod-create rights from becoming Secret-read rights.
+- gVisor adds a second kernel; on k3s you add it with a containerd template and a RuntimeClass.
+
+## FAQ
+
+**Is a NetworkPolicy enough without gVisor?** For the network, yes, if your cluster enforces it and you've verified it from inside a pod. It doesn't protect against a kernel exploit; that's what gVisor is for.
+
+**Can I use the same setup for other languages?** The runtimes are a map from runtime id to sandbox image (`EXECUTOR_RUNTIMES`). A new language needs its own image and runner speaking the same result protocol.
