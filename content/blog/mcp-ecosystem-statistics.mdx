@@ -1,0 +1,154 @@
+---
+title: "MCP Statistics 2026: How Many Model Context Protocol Servers Exist and How Fast They Grow"
+slug: mcp-ecosystem-statistics
+description: "How many MCP servers are published in the official registry, how fast the number grows each month, what they connect to, and what the big directories count. Counted from the registry's own API."
+seoTitle: "MCP Statistics 2026: Number of MCP Servers and Growth"
+seoDescription: "88,725 servers in the official MCP Registry on 11 December 2026, growth by month, package types, popular categories, directory counts and key Model Context Protocol dates."
+author: jithendar-dharmapuri
+category: ai-agents
+tags: [MCP, Model Context Protocol, AI Agents, MCP Servers, Statistics]
+contentType: analysis
+status: draft
+related:
+  - blog/roboshop-ai-mcp-server
+  - blog/fastapi-and-fastmcp-ai-projects
+sources:
+  - title: "Official MCP Registry API"
+    url: https://registry.modelcontextprotocol.io/v0.1/servers
+    publisher: Model Context Protocol
+  - title: "Introducing the Model Context Protocol"
+    url: https://www.anthropic.com/news/model-context-protocol
+    publisher: Anthropic
+  - title: "MCP joins the Agentic AI Foundation"
+    url: https://blog.modelcontextprotocol.io/posts/2025-12-09-mcp-joins-agentic-ai-foundation/
+    publisher: Model Context Protocol
+  - title: "Donating the Model Context Protocol and establishing the Agentic AI Foundation"
+    url: https://anthropic.com/news/donating-the-model-context-protocol-and-establishing-of-the-agentic-ai-foundation
+    publisher: Anthropic
+  - title: "MCP specification: versioning"
+    url: https://modelcontextprotocol.io/docs/learn/versioning
+    publisher: Model Context Protocol
+  - title: "MCP specification: changelog"
+    url: https://modelcontextprotocol.io/specification/latest/changelog
+    publisher: Model Context Protocol
+  - title: "Glama MCP server directory"
+    url: https://glama.ai/mcp/servers
+    publisher: Glama
+  - title: "mcp.so directory"
+    url: https://mcp.so/
+    publisher: mcp.so
+---
+
+<Todo>Statistics page, drafted 2026-12-11. Target keywords (no volume data yet): mcp statistics; how many mcp servers are there; mcp server count; model context protocol adoption; mcp growth. Registry counts come from paging through the official registry API on 11 December 2026, 05:45 to 05:58 UTC; the crawl script and raw pages are not in the repository yet, so add them under docs/ before publishing so the numbers can be checked. Before publishing: (1) Fill in the SDK downloads and GitHub stars, which couldn't be read from this session (commands in Methodology). (2) PulseMCP's count is from a search result title, not its page: open pulsemcp.com/servers and confirm it, or drop the row. (3) The jump from September 2026 onwards may include bulk or automated publishing: look at a sample of October and November entries and say so in "What the numbers mean" if many are near-duplicates. (4) Re-run the count on publish day and change "Last updated".</Todo>
+
+**Last updated: 11 December 2026.** The Model Context Protocol (MCP) went from an Anthropic announcement in November 2024 to the standard way AI agents connect to tools. Numbers about it are mostly quoted second-hand. This page counts servers directly from the official MCP Registry's public API and keeps the other figures next to their sources.
+
+::toc
+
+## Key statistics
+
+- **88,725 MCP servers** were listed in the official MCP Registry on 11 December 2026, counted by unique server name. The registry held 341,477 entries counting every version.
+- **87,419 of them are active** and 1,305 are marked deprecated.
+- **25,313 new servers were published in November 2026** alone, the most of any month so far.
+- **The registry grew about 88 times in a year**, from 887 servers at the end of November 2025 to 78,499 at the end of November 2026, counting servers still listed.
+- **62,132 servers (70%) offer a remote endpoint** that an agent can call over the network, and 31,879 ship an installable package.
+- **npm is the most common package type** with 22,423 servers, then PyPI with 6,458.
+- **MCP has been run by the Agentic AI Foundation** under the Linux Foundation since 9 December 2025.
+
+## Servers in the official registry, by month
+
+Each server is placed in the month its oldest still-listed version was published. Servers that were deleted don't appear, so early months are slightly undercounted.
+
+| Month | New servers | Total at month end |
+|---|---|---|
+| September 2025 | 439 | 439 |
+| October 2025 | 282 | 721 |
+| November 2025 | 166 | 887 |
+| December 2025 | 260 | 1,147 |
+| January 2026 | 369 | 1,516 |
+| February 2026 | 1,102 | 2,618 |
+| March 2026 | 1,880 | 4,498 |
+| April 2026 | 2,506 | 7,004 |
+| May 2026 | 2,974 | 9,978 |
+| June 2026 | 3,786 | 13,764 |
+| July 2026 | 5,005 | 18,769 |
+| August 2026 | 6,479 | 25,248 |
+| September 2026 | 11,785 | 37,033 |
+| October 2026 | 16,153 | 53,186 |
+| November 2026 | 25,313 | 78,499 |
+| 1–11 December 2026 | 10,226 | 88,725 |
+
+## How servers are distributed
+
+| Package type (latest versions) | Servers |
+|---|---|
+| npm | 22,423 |
+| PyPI | 6,458 |
+| MCP bundle (mcpb) | 3,067 |
+| OCI container image | 2,685 |
+| NuGet | 211 |
+| Cargo | 202 |
+
+What servers connect to, by keywords in their title and description. These are keyword matches, not official categories, and a server can match more than one:
+
+| Keywords | Servers |
+|---|---|
+| Stripe, payment | 1,579 |
+| database, Postgres, SQL, MySQL, SQLite, Mongo | 1,434 |
+| web search, scrape | 1,115 |
+| AWS, Azure, GCP, cloud | 986 |
+| browser, Playwright, Puppeteer | 890 |
+| GitHub | 527 |
+| Slack | 112 |
+| Kubernetes, k8s | 90 |
+
+## What directories count
+
+Directories count different things (some list every GitHub repository that mentions MCP), so these numbers can't be added together or compared directly with the registry.
+
+| Directory | Servers listed | Read on |
+|---|---|---|
+| Official MCP Registry | 88,725 unique servers | 11 December 2026 |
+| Glama | 141,904 servers ("updated 2026-12-11 05:45") | 11 December 2026 |
+| mcp.so | 21,163 servers, 1,819 of them remote | 11 December 2026 |
+| PulseMCP | [CHECK: about 21,440+, from a search result title] | |
+
+## Adoption beyond the registry
+
+| Figure | Value | Source and date |
+|---|---|---|
+| Monthly SDK downloads (Python and TypeScript) | 97M+ | Anthropic, 9 December 2025 |
+| Active public MCP servers | more than 10,000 | Anthropic, 9 December 2025 |
+| npm downloads of @modelcontextprotocol/sdk, last month | [YOUR NUMBER] | npm API |
+| PyPI downloads of mcp, last month | [YOUR NUMBER] | pypistats.org |
+| GitHub stars, modelcontextprotocol/servers | [YOUR NUMBER] | GitHub API |
+
+## Key dates
+
+| Date | Event |
+|---|---|
+| 5 November 2024 | First specification revision (2024-11-05) |
+| 25 November 2024 | Anthropic announces the Model Context Protocol |
+| 26 March 2025 | Specification revision 2025-03-26 |
+| 18 June 2025 | Specification revision 2025-06-18 |
+| September 2025 | Earliest entries still visible in the official registry (8 September 2025) |
+| 25 November 2025 | Specification revision 2025-11-25: async operations, statelessness, server identity, official extensions |
+| 9 December 2025 | MCP donated to the Agentic AI Foundation, a directed fund under the Linux Foundation co-founded by Anthropic, Block and OpenAI |
+| 28 July 2026 | Specification revision 2026-07-28, the current one: stateless, with a mandatory server/discover and tasks moved to an extension |
+
+## What the numbers mean
+
+- **Growth accelerated in the second half of 2026.** About 72% of all listed servers were published from September 2026 on.
+- **Remote servers dominate.** Seven in ten listed servers can be called over the network without installing anything.
+- **Infrastructure is a small slice.** Kubernetes servers number in the dozens, which is where my own work sits.
+
+## Methodology
+
+- **Registry counts:** I paged through `https://registry.modelcontextprotocol.io/v0.1/servers?limit=100` on 11 December 2026 between 05:45 and 05:58 UTC and counted the entries, unique names, entries marked latest, their status, remotes and package types. Months come from each entry's `publishedAt`.
+- **Keyword counts:** a regular expression over the title and description of the 88,724 latest entries. Server names are left out because most use the `io.github.*` namespace and would all match "GitHub".
+- **SDK downloads and stars** (to fill in): `curl https://api.npmjs.org/downloads/point/last-month/@modelcontextprotocol/sdk`, `curl https://pypistats.org/api/packages/mcp/recent`, and `gh api repos/modelcontextprotocol/servers --jq .stargazers_count`.
+- **Directory counts** are each directory's own claim on its own page.
+
+## Cite this page
+
+> Jithendar Dharmapuri, "MCP Statistics 2026: How Many Model Context Protocol Servers Exist", jithendar.com, last updated 11 December 2026, https://jithendar.com/blog/mcp-ecosystem-statistics

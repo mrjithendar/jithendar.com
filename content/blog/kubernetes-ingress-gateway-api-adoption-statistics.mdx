@@ -1,0 +1,152 @@
+---
+title: "Kubernetes Ingress and Gateway API Statistics 2026: Life After ingress-nginx"
+slug: kubernetes-ingress-gateway-api-adoption-statistics
+description: "The numbers behind the move off ingress-nginx: retirement dates, how much of the cloud native world it ran, Gateway API releases and conformant implementations, survey figures and image pulls for the alternatives."
+seoTitle: "Ingress NGINX Retirement and Gateway API Adoption Statistics"
+seoDescription: "ingress-nginx ran about half of cloud native environments before its March 2026 retirement. Gateway API releases, 16 conformant controllers, CNCF survey figures and Docker pulls for Traefik, Kong and Envoy."
+author: jithendar-dharmapuri
+category: kubernetes
+tags: [Kubernetes, Ingress, Gateway API, ingress-nginx, Traefik, Kong, Envoy Gateway, Istio, Statistics]
+contentType: analysis
+status: draft
+related:
+  - blog/traefik-minikube-architecture-implementation
+  - blog/istio-service-mesh-minikube-features-setup-troubleshooting
+  - blog/lets-encrypt-k3s-cert-manager-automatic-renewal
+sources:
+  - title: "Ingress NGINX Retirement: What You Need to Know"
+    url: https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/
+    publisher: Kubernetes
+  - title: "Ingress NGINX: Statement from the Kubernetes Steering and Security Response Committees"
+    url: https://www.kubernetes.io/blog/2026/01/29/ingress-nginx-statement/
+    publisher: Kubernetes
+  - title: "Ingress NGINX retirement: experience from end users"
+    url: https://www.cncf.io/blog/2026/04/16/ingress-nginx-retirement-experience-from-end-users/
+    publisher: CNCF
+  - title: "Gateway API v1.4"
+    url: https://www.kubernetes.io/blog/2025/11/06/gateway-api-v1-4/
+    publisher: Kubernetes
+  - title: "Gateway API v1.5"
+    url: https://kubernetes.io/blog/2026/04/21/gateway-api-v1-5/
+    publisher: Kubernetes
+  - title: "Gateway API v1.6"
+    url: https://kubernetes.io/blog/2026/08/03/gateway-api-v1-6-release/
+    publisher: Kubernetes
+  - title: "Gateway API implementations"
+    url: https://gateway-api.sigs.k8s.io/implementations/
+    publisher: Kubernetes SIG Network
+  - title: "ingress2gateway 1.0"
+    url: https://kubernetes.io/blog/2026/03/20/ingress2gateway-1-0-release
+    publisher: Kubernetes
+  - title: "CNCF Annual Cloud Native Survey 2025"
+    url: https://www.linuxfoundation.org/hubfs/Research%20Reports/CNCF_Annual_Survey_Report_1.15.26.pdf
+    publisher: CNCF and Linux Foundation Research
+  - title: "Kubernetes established as the de facto operating system for AI"
+    url: https://www.cncf.io/announcements/2026/01/20/kubernetes-established-as-the-de-facto-operating-system-for-ai-as-production-use-hits-82-in-2025/
+    publisher: CNCF
+  - title: "Current trends in cloud native technologies (NGINX Annual Survey 2025)"
+    url: https://www.f5.com/company/blog/nginx/current-trends-in-cloud-native-technologies-platform-engineering-and-ai
+    publisher: F5
+  - title: "Docker Hub API"
+    url: https://hub.docker.com/v2/repositories/library/traefik/
+    publisher: Docker
+---
+
+<Todo>Statistics page, drafted 2026-12-11. Target keywords (no volume data yet): ingress nginx retirement; ingress nginx alternatives; gateway api adoption; gateway api implementations; migrate ingress nginx to gateway api. Before publishing: (1) GitHub stars couldn't be read from this session: fill in that table with the command under Methodology, or remove it. (2) Fill in "My own move" from your Kong migration, or remove that section. (3) The CNCF end-user post's date is taken from its URL (16 April 2026); confirm it on the page. (4) Re-read the implementations page and the Docker Hub counts on publish day and change "Last updated".</Todo>
+
+**Last updated: 11 December 2026.** For years, ingress-nginx was the default way into a Kubernetes cluster. Its maintainers retired it in March 2026, and every team that ran it had to choose something else. This page collects the figures behind that move, each from the project's or publisher's own page.
+
+::toc
+
+## Key statistics
+
+- **About half of cloud native environments** relied on ingress-nginx, according to the Kubernetes Steering and Security Response Committees (29 January 2026).
+- **March 2026** was the end of ingress-nginx maintenance. After it there are no releases, bug fixes or security patches, though existing installs keep working.
+- **About 60% of CERN's deployments** relied on ingress-nginx at the end of 2025, as CERN told the CNCF.
+- **16 gateway controllers are fully conformant** with Gateway API, and 5 more partially, on the official implementations page (read 11 December 2026).
+- **Gateway API shipped v1.5.0 on 27 February 2026 and v1.6.0 on 30 June 2026,** moving TLSRoute, ListenerSet, TCPRoute and UDPRoute into the Standard channel.
+- **ingress2gateway 1.0** (20 March 2026) translates over 30 common ingress-nginx annotations, up from 3 before 1.0.
+- **82% of container users** ran Kubernetes in production in 2025, up from 66% in 2023 (CNCF Annual Survey 2025).
+- **3.63 billion pulls** of the official Traefik image on Docker Hub, the most of any ingress or gateway image checked.
+
+## The ingress-nginx retirement timeline
+
+| Date | Event | Source |
+|---|---|---|
+| 11 November 2025 | Retirement announced by SIG Network and the Security Response Committee; best-effort maintenance until March 2026 | Kubernetes blog |
+| 29 January 2026 | Steering and Security Response Committees call it "critical infrastructure for about half of cloud native environments" and confirm the March 2026 end | Kubernetes blog |
+| 20 March 2026 | ingress2gateway 1.0 released, covering over 30 ingress-nginx annotations | Kubernetes blog |
+| March 2026 | End of maintenance: no further releases or security fixes | Kubernetes blog |
+| 16 April 2026 | CNCF publishes migration experiences from CERN, Boeing and a large tech company | CNCF blog |
+
+## Gateway API releases
+
+| Version | Released | What moved to Standard |
+|---|---|---|
+| v1.4 | announced 6 November 2025 | [CHECK on the release post] |
+| v1.5.0 | 27 February 2026 | ListenerSet, TLSRoute, HTTPRoute CORS filter, client certificate validation, certificate selection for TLS origination, ReferenceGrant |
+| v1.6.0 | 30 June 2026 | TCPRoute and UDPRoute |
+| v1.7.0 | [CHECK: release date] | conformance tests v1.7.0 are cited on the implementations page |
+
+## Who implements Gateway API
+
+From the official implementations page, read on 11 December 2026:
+
+| Group | Count | Implementations |
+|---|---|---|
+| Conformant gateway controllers | 16 | Agentgateway, Airlock Microgateway, Bohdaq's rust-web-server, Cilium, Envoy Gateway, GKE, Gravitee, Higress, Istio, Kgateway, Kong Operator, NGINX Gateway Fabric, Portus, Traefik Proxy, Turna, minkgw |
+| Partially conformant gateway controllers | 5 | Calico, Lexfrei's Cloudflare Tunnel Gateway Controller, N42, Varnish, WSO2 |
+| Conformant service meshes | 2 | Cilium, Istio |
+| Partially conformant service meshes | 1 | Google Cloud Service Mesh |
+
+## Popularity of the alternatives
+
+Docker Hub pull counts, all time, read on 11 December 2026:
+
+| Image | Pulls |
+|---|---|
+| traefik (official image) | 3,632,397,503 |
+| kong/kong-gateway | 928,668,874 |
+| kong (official image) | 366,418,864 |
+| envoyproxy/gateway | 82,245,457 |
+| haproxytech/kubernetes-ingress | 76,446,925 |
+
+Pull counts include every CI run and node restart, so they measure how often an image is downloaded, not how many teams use it. Images hosted on other registries (ingress-nginx and Istio on registry.k8s.io and gcr.io, Cilium on quay.io) aren't comparable this way.
+
+GitHub stars:
+
+| Repository | Stars |
+|---|---|
+| kubernetes/ingress-nginx | [YOUR NUMBER] |
+| kubernetes-sigs/gateway-api | [YOUR NUMBER] |
+| envoyproxy/gateway | [YOUR NUMBER] |
+| traefik/traefik | [YOUR NUMBER] |
+| Kong/kong | [YOUR NUMBER] |
+| istio/istio | [YOUR NUMBER] |
+| cilium/cilium | [YOUR NUMBER] |
+
+## Survey figures
+
+| Figure | Value | Source |
+|---|---|---|
+| Container users running Kubernetes in production | 82% (66% in 2023) | CNCF Annual Survey 2025, 628 respondents, September 2025 |
+| Organizations hosting generative AI models that use Kubernetes for inference | 66% | CNCF Annual Survey 2025 |
+| Istio and Envoy in the survey's graduated-projects figure | 36% and 33% | CNCF Annual Survey 2025, p. 18 |
+| Respondents who deploy API gateways | 86% | F5 NGINX Annual Survey 2025 |
+
+No publisher I found gives an independent market share for ingress controllers. Vendor claims, such as Traefik's statement that IBM Cloud, Nutanix, OVHcloud, SUSE and TIBCO are moving to it, are left out of the tables for that reason.
+
+## My own move
+
+[YOUR NUMBER: what you ran before (Traefik and Istio ingress on Minikube), what you moved to (Kong Gateway at the edge, Istio kept as the mesh), how many Ingress or route objects changed, and how long the cut-over took]
+
+## Methodology
+
+- **Official sources first:** dates and quotes come from kubernetes.io, gateway-api.sigs.k8s.io and cncf.io. Survey figures come from the publisher's own report or post.
+- **Docker Hub counts:** `curl -s https://hub.docker.com/v2/repositories/library/traefik/ | jq .pull_count`, and the same for each image, on 11 December 2026.
+- **GitHub stars** (to fill in): `gh api repos/kubernetes/ingress-nginx --jq .stargazers_count`, and the same for each repository.
+- **Implementation counts** are the entries on the implementations page in each group, counted on 11 December 2026. The page shows no last-updated date.
+
+## Cite this page
+
+> Jithendar Dharmapuri, "Kubernetes Ingress and Gateway API Statistics 2026: Life After ingress-nginx", jithendar.com, last updated 11 December 2026, https://jithendar.com/blog/kubernetes-ingress-gateway-api-adoption-statistics

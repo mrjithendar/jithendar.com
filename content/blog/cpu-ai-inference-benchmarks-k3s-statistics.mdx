@@ -1,0 +1,113 @@
+---
+title: "AI on Plain CPUs: Embedding and LLM Speed on Small k3s Nodes (2026 Benchmarks)"
+slug: cpu-ai-inference-benchmarks-k3s-statistics
+description: "How fast bge-m3 embeddings and small LLMs run on ordinary cloud CPUs with no GPU: chunks per second, query latency, tokens per second and memory, measured on my own k3s nodes."
+seoTitle: "CPU AI Inference Benchmarks: bge-m3 and Small LLMs on k3s"
+seoDescription: "Measured bge-m3 embedding speed, query latency and memory on Arm and x86 cloud CPUs, plus tokens per second for small LLMs on Ollama, from a real k3s cluster with no GPU."
+author: jithendar-dharmapuri
+category: ai-engineering
+tags: [Benchmarks, CPU Inference, bge-m3, Ollama, Embeddings, k3s, Kubernetes, Statistics]
+contentType: analysis
+status: draft
+related:
+  - blog/bge-m3-ollama-pgvector-moks-sre-retire-opensearch
+  - blog/shared-hybrid-rag-platform-qdrant-bge-m3-k3s-hetzner
+  - blog/switch-embedding-model-bge-m3-seo-agent-jithendar-com
+  - blog/hetzner-to-contabo-k3s-cloud-cost-comparison
+sources:
+  - title: "BAAI/bge-m3 model card"
+    url: https://huggingface.co/BAAI/bge-m3
+    publisher: Hugging Face
+  - title: "bge-m3 in the Ollama library"
+    url: https://ollama.com/library/bge-m3
+    publisher: Ollama
+  - title: "qwen3 in the Ollama library"
+    url: https://ollama.com/library/qwen3
+    publisher: Ollama
+  - title: "qwen2.5 in the Ollama library"
+    url: https://ollama.com/library/qwen2.5
+    publisher: Ollama
+  - title: "llama3.2 in the Ollama library"
+    url: https://ollama.com/library/llama3.2
+    publisher: Ollama
+---
+
+<Todo>Statistics page, drafted 2026-12-11. Target keywords (no volume data yet): bge-m3 cpu performance; embedding model cpu benchmark; ollama cpu tokens per second; llm on cpu without gpu; arm64 vs x86 inference. The Hetzner cax21 row is your own measurement from 19 November 2026 (see the bge-m3 and pgvector article). Every other number on this page is yours to measure: fill in each [YOUR NUMBER] with the commands in "How to measure it", on the Contabo Cloud VPS 6 workers, then delete rows you don't measure. Model sizes are from the Ollama library pages as saved on 10 December 2026. Publish only once at least the Contabo embedding row and one LLM row are filled.</Todo>
+
+**Last updated: 11 December 2026.** Most AI benchmarks are run on GPUs. Most small teams and side projects run on plain CPUs. This page measures what a few cores and a few gigabytes actually deliver for embeddings and small language models, on the same kind of cloud servers people run k3s on, with no GPU and no tuning beyond the defaults.
+
+::toc
+
+## Key statistics
+
+- **About 0.7 chunks per second** for bge-m3 embeddings on a Hetzner cax21 (4 Arm vCPUs, 8 GB), with chunks of about 325 tokens: roughly **230 tokens per second**.
+- **About 650 ms** for one warm bge-m3 query embedding on the same node, and **about 5 seconds** to load the model cold.
+- **About 1.3 GiB of memory** resident for bge-m3 (the 567m F16 build, 1.2 GB on disk), with about **3.5 of 4 cores busy** while embedding.
+- **About 45 seconds** to embed a batch of 32 chunks, so a 3,000-chunk corpus takes over an hour on one node.
+- **[YOUR NUMBER: chunks per second]** for the same bge-m3 build on a Contabo Cloud VPS 6 (6 x86 vCPUs, 12 GB).
+- **[YOUR NUMBER: tokens per second]** generation speed for the smallest useful LLM, qwen3:0.6b, on the same Contabo node.
+
+## bge-m3 embeddings on CPU
+
+bge-m3 produces 1,024-dimension vectors and accepts inputs of up to 8,192 tokens (model card). I serve it with Ollama, one request at a time, with a 2,048-token context and no CPU limit on the pod.
+
+| Measure | Hetzner cax21, Arm64, 4 vCPU, 8 GB (19 Nov 2026) | Contabo Cloud VPS 6, x86, 6 vCPU, 12 GB |
+|---|---|---|
+| Ollama version | 0.40.16 | [YOUR NUMBER] |
+| Cold model load | about 5 s | [YOUR NUMBER] |
+| One warm query | about 650 ms | [YOUR NUMBER] |
+| Throughput, ~325-token chunks | about 0.7 chunks/s | [YOUR NUMBER] |
+| Throughput in tokens | about 230 tokens/s (derived: 0.7 × 325) | [YOUR NUMBER] |
+| Batch of 32 chunks | about 45 s | [YOUR NUMBER] |
+| Resident memory | about 1.3 GiB | [YOUR NUMBER] |
+| CPU busy while embedding | about 3.5 of 4 cores | [YOUR NUMBER] |
+| CPU steal while embedding | not measured | [YOUR NUMBER] |
+
+## Small LLMs on CPU
+
+Download sizes are from the Ollama library. Speeds are generation speed (`eval rate`) on one request, after a warm-up run.
+
+| Model (Ollama tag) | Size | Context | Tokens/s, Contabo Cloud VPS 6 | Time to first token | Memory |
+|---|---|---|---|---|---|
+| qwen2.5:0.5b | 398 MB | 32K | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| qwen3:0.6b | 523 MB | — | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| llama3.2:1b | 1.3 GB | 128K | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| qwen3:1.7b | 1.4 GB | — | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| llama3.2:3b | 2.0 GB | 128K | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| qwen3:4b | 2.5 GB | — | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+
+## What it means in practice
+
+- **One CPU embedder is a throughput ceiling, not a latency problem.** 650 ms per question is fine for search. Re-indexing a whole site during the day isn't, so bulk re-indexing belongs in a nightly job.
+- **Memory decides placement before CPU does.** bge-m3 needs about 1.3 GiB resident, which matters on 8 GB nodes running other workloads.
+- **Arm and x86 aren't directly comparable here** because the two servers also differ in vCPU count, memory and how much each vCPU is shared. [YOUR NUMBER: tokens per second per vCPU on each node, once both rows are filled].
+
+## How to measure it
+
+On a node with Ollama running, for embeddings (repeat 20 times and take the median):
+
+```bash
+time curl -s http://localhost:11434/api/embed \
+  -d '{"model":"bge-m3","input":"How do I renew a Let'"'"'s Encrypt certificate on k3s?"}' > /dev/null
+```
+
+For throughput, embed a batch of 32 real article chunks of about 325 tokens and divide 32 by the elapsed seconds. For memory and CPU, watch `kubectl top pod` in the model's namespace while the batch runs. For CPU steal, read `node_cpu_seconds_total{mode="steal"}` in Prometheus or `st` in `top` on the node.
+
+For a small LLM:
+
+```bash
+ollama run qwen3:0.6b --verbose "Explain what a Kubernetes liveness probe is in three sentences."
+```
+
+Run it once to warm up, then three times, and record the median `eval rate` (tokens per second) and `prompt eval duration`.
+
+## Methodology
+
+- **Hardware:** shared cloud vCPUs as sold, no GPU, no pinned cores. Node specs are the provider's list specs.
+- **Software:** Ollama with default settings, one request at a time, model fully loaded before timing.
+- **Source of each number:** the cax21 row was measured on my cluster on 19 November 2026 and first published in the [bge-m3 and pgvector article](/blog/bge-m3-ollama-pgvector-moks-sre-retire-opensearch). Model dimensions and input length come from the bge-m3 model card. Model sizes come from the Ollama library pages as saved on 10 December 2026.
+- **What "about" means:** single-run measurements, rounded. They aren't averages over many runs.
+
+## Cite this page
+
+> Jithendar Dharmapuri, "AI on Plain CPUs: Embedding and LLM Speed on Small k3s Nodes", jithendar.com, last updated 11 December 2026, https://jithendar.com/blog/cpu-ai-inference-benchmarks-k3s-statistics
