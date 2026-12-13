@@ -31,6 +31,7 @@ class Site:
         self.images: dict[str, str] = {}
         self.posts: dict[str, dict] = {}
         self.calendar = False  # a CMS that sends new articles to its editorial calendar first (moks-cms D-199)
+        self.live_key = True  # the key has posts:write, so live=1 may update a published post
         self.requests: list[tuple[str, str]] = []
         self.throttle = 0  # answer this many requests with 429 first
         self.has_api = True
@@ -120,12 +121,19 @@ def handler_for(site: Site):
                     return self.answer(200, {"data": {**result, "action": "created", "status": "draft", **extra}})
                 if query.get("mode") == ["create"]:
                     return self.answer(200, {"data": {**result, "action": "exists", "status": current["status"], "reason": f"/{ref} is already a post ({current['status']}); not changed"}})
-                if current["status"] != "draft":
-                    return self.answer(200, {"data": {**result, "action": "skipped", "status": current["status"], "reason": f"/{ref} is {current['status']}; edit it in Admin → Posts"}})
+                status = current["status"]
+                if status != "draft":
+                    live = query.get("live") == ["1"]
+                    if not (live and site.live_key):
+                        how = "this key can only edit drafts (scope posts:draft)" if live else "edit it in Admin → Posts"
+                        return self.answer(200, {"data": {**result, "action": "skipped", "status": status, "reason": f"/{ref} is {status}; {how}"}})
+                    blanks = re.findall(r"\[(?:YOUR|ASK)\b[^\]\n]*\]", text)
+                    if blanks:
+                        return self.answer(400, {"error": {"message": f"/{ref} is {status} and the file still has blanks to fill; the live post was not changed.", "issues": [f"body: {b}" for b in blanks]}})
                 if current["body"] == text:
-                    return self.answer(200, {"data": {**result, "action": "unchanged", "status": "draft"}})
+                    return self.answer(200, {"data": {**result, "action": "unchanged", "status": status}})
                 current["body"] = text
-                return self.answer(200, {"data": {**result, "action": "updated", "status": "draft"}})
+                return self.answer(200, {"data": {**result, "action": "updated", "status": status}})
 
             return self.answer(404)
 
@@ -269,6 +277,54 @@ class PushContent(unittest.TestCase):
         self.assertEqual(skipped.returncode, 0, "a published post that is left alone is not a failure")
         self.assertIn("| `/blog/first-post` | skipped | /blog/first-post is published; edit it in Admin → Posts |", skipped.stdout)
         self.assertNotIn("Edited after publishing.", self.site.posts["blog/first-post"]["body"])
+
+    def test_update_live_updates_a_published_post_from_its_file(self) -> None:
+        post = self.write_post("blog", "live-post")
+        self.run_script("--no-images", post)
+        self.site.posts["blog/live-post"]["status"] = "published"
+        self.write_post("blog", "live-post", "Fixed after publishing.")
+        out = self.run_script("--no-images", "--update-live", post)
+        self.assertEqual(out.returncode, 0, out.stderr + out.stdout)
+        self.assertIn("| `/blog/live-post` | updated (live, published) |", out.stdout)
+        self.assertIn("Fixed after publishing.", self.site.posts["blog/live-post"]["body"])
+        self.assertEqual(self.site.posts["blog/live-post"]["status"], "published")
+        self.assertIn("| `/blog/live-post` | unchanged (live, published) |", self.run_script("--no-images", "--update-live", post).stdout)
+        # Drafts and new posts go as before.
+        new = self.write_post("blog", "new-post")
+        self.assertIn("| `/blog/new-post` | created |", self.run_script("--no-images", "--update-live", new).stdout)
+
+    def test_update_live_fails_when_the_key_cannot_change_live_posts(self) -> None:
+        post = self.write_post("blog", "live-post")
+        self.run_script("--no-images", post)
+        self.site.posts["blog/live-post"]["status"] = "published"
+        self.site.live_key = False
+        self.write_post("blog", "live-post", "Fixed after publishing.")
+        out = self.run_script("--no-images", "--update-live", post)
+        self.assertEqual(out.returncode, 1, "a live post that was asked to change and did not fails the run")
+        self.assertIn("/blog/live-post was not updated: /blog/live-post is published; this key can only edit drafts (scope posts:draft)", out.stdout)
+        self.assertNotIn("Fixed after publishing.", self.site.posts["blog/live-post"]["body"])
+
+    def test_update_live_reports_blanks_the_site_refuses(self) -> None:
+        post = self.write_post("blog", "live-post")
+        self.run_script("--no-images", post)
+        self.site.posts["blog/live-post"]["status"] = "published"
+        self.write_post("blog", "live-post", "Commits: [YOUR NUMBER].")
+        out = self.run_script("--no-images", "--update-live", post)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("blanks to fill; the live post was not changed. · body: [YOUR NUMBER]", out.stdout)
+        self.assertNotIn("[YOUR NUMBER]", self.site.posts["blog/live-post"]["body"])
+
+    def test_update_live_links_a_live_post_to_a_new_post_that_names_it_back(self) -> None:
+        live = self.write_post("blog", "a-live")
+        self.run_script("--no-images", live)
+        self.site.posts["blog/a-live"]["status"] = "published"
+        live = self.write_post("blog", "a-live", "Now links the new post.", related="blog/b-new")
+        new = self.write_post("blog", "b-new", related="blog/a-live, blog/c-new")
+        third = self.write_post("blog", "c-new", related="blog/b-new")
+        out = self.run_script("--no-images", "--update-live", live, new, third)
+        self.assertEqual(out.returncode, 0, out.stderr + out.stdout)
+        self.assertIn("related: [blog/b-new]", self.site.posts["blog/a-live"]["body"], "the live post ends up with its related post")
+        self.assertEqual(self.site.posts["blog/a-live"]["status"], "published")
 
     def test_says_when_a_new_article_went_to_the_editorial_calendar(self) -> None:
         self.site.calendar = True
