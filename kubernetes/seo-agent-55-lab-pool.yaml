@@ -2,13 +2,16 @@
 # every sandbox lab run (the light ones are per-run sidecars, KAN-96). A run gets its own AWS account, topic/index
 # prefix, realm or Google Cloud project, made before its command and deleted after it by the lab runner.
 #
-# OFF until the owner decides (lab plan, step 7): every Deployment here has 0 replicas and no memory or CPU set.
-# To use an emulator: set its replicas (and resources) here, and list it in SEO_LAB_POOL_EMULATORS in
-# seo-agent-config (seo-agent-40-seo-agent.yaml). Owner decisions: pool memory and CPU, moto (sidecar) or LocalStack as
-# the AWS default, which emulators to run. LocalStack: some services need LOCALSTACK_AUTH_TOKEN (optional Secret
-# lab-pool-localstack below).
+# ON since 2026-12-14, from zero (moks-cms D-245): every Deployment scales 0 ↔ 1 with KEDA on its own key of the agent's
+# /internal/lab/demand, so only the emulators a run needs start, and each goes back to zero 600 s after its last run.
+# The agent waits for their Ready pods before the run's Job (SEO_LAB_POOL_WAKE_SECONDS). Which emulators runs may use is
+# SEO_LAB_POOL_EMULATORS in seo-agent-config (seo-agent-40-seo-agent.yaml): all but LocalStack, whose image needs
+# LOCALSTACK_AUTH_TOKEN (owner-only; optional Secret lab-pool-localstack below); `aws` commands use the moto sidecar.
+# Resources (requests = limits), the idle time and the wake time were chosen under the owner's delegation of
+# 2026-12-14 (moks-cms D-245); the owner may change them.
 #
-# Images are pinned by digest; each was checked to have linux/amd64 and linux/arm64 (2026-12-14). Only sandbox lab
+# Images only from GHCR (owner decision 2026-12-14): ghcr.io/mrjithendar/lab-emulators, copied with the same digest
+# by moks-cms workflow mirror-lab-emulators.yml (the comment names the source); linux/amd64 and linux/arm64 checked. Only sandbox lab
 # pods reach the pool (NetworkPolicy lab-pool); the pool reaches only DNS. Test credentials only (emulators).
 apiVersion: apps/v1
 kind: Deployment
@@ -17,7 +20,7 @@ metadata:
   namespace: jithendar
   labels: { app: lab-pool-localstack, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
 spec:
-  replicas: 0
+  # No replicas: KEDA owns the count (ScaledObjects at the end, D-245).
   selector: { matchLabels: { app: lab-pool-localstack } }
   template:
     metadata:
@@ -27,7 +30,7 @@ spec:
       enableServiceLinks: false
       containers:
         - name: localstack
-          image: localstack/localstack:2026.11.3@sha256:e6b9e018ef4198d00bb9e49cdf53a9caa407fd9d0a584bb7bc54fb73a8d21698
+          image: ghcr.io/mrjithendar/lab-emulators:localstack-2026.11.3@sha256:e6b9e018ef4198d00bb9e49cdf53a9caa407fd9d0a584bb7bc54fb73a8d21698  # localstack/localstack:2026.11.3
           env:
             - { name: PERSISTENCE, value: "0" }
             - { name: GATEWAY_LISTEN, value: "0.0.0.0:4566" }
@@ -35,6 +38,7 @@ spec:
             - secretRef: { name: lab-pool-localstack, optional: true }  # LOCALSTACK_AUTH_TOKEN, if the owner adds one
           ports: [{ name: aws, containerPort: 4566, protocol: TCP }]
           readinessProbe: { httpGet: { path: /_localstack/health, port: aws }, periodSeconds: 10 }
+          resources: { requests: { cpu: "500m", memory: 1Gi }, limits: { cpu: "500m", memory: 1Gi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
 ---
 apiVersion: v1
@@ -54,7 +58,7 @@ metadata:
   namespace: jithendar
   labels: { app: lab-pool-redpanda, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
 spec:
-  replicas: 0
+  # No replicas: KEDA owns the count (ScaledObjects at the end, D-245).
   selector: { matchLabels: { app: lab-pool-redpanda } }
   template:
     metadata:
@@ -64,12 +68,14 @@ spec:
       enableServiceLinks: false
       containers:
         - name: redpanda
-          image: redpandadata/redpanda:v26.3.2@sha256:ba4172f2ca0b196344b96a41e0ce557ddd3fab46523b0724df313ab87886ecdd
+          image: ghcr.io/mrjithendar/lab-emulators:redpanda-v26.3.2@sha256:ba4172f2ca0b196344b96a41e0ce557ddd3fab46523b0724df313ab87886ecdd  # redpandadata/redpanda:v26.3.2
           args:
             - redpanda
             - start
             - --mode=dev-container
             - --smp=1
+            - --memory=768M  # inside the 1Gi limit (D-245)
+            - --reserve-memory=0M
             - --kafka-addr=0.0.0.0:9092
             - --advertise-kafka-addr=lab-pool-redpanda.jithendar.svc.cluster.local:9092
             - --pandaproxy-addr=0.0.0.0:8082
@@ -78,6 +84,7 @@ spec:
             - { name: kafka, containerPort: 9092, protocol: TCP }
             - { name: proxy, containerPort: 8082, protocol: TCP }
           readinessProbe: { tcpSocket: { port: kafka }, periodSeconds: 10 }
+          resources: { requests: { cpu: "500m", memory: 1Gi }, limits: { cpu: "500m", memory: 1Gi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
 ---
 apiVersion: v1
@@ -99,7 +106,7 @@ metadata:
   namespace: jithendar
   labels: { app: lab-pool-opensearch, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
 spec:
-  replicas: 0
+  # No replicas: KEDA owns the count (ScaledObjects at the end, D-245).
   selector: { matchLabels: { app: lab-pool-opensearch } }
   template:
     metadata:
@@ -109,14 +116,16 @@ spec:
       enableServiceLinks: false
       containers:
         - name: opensearch
-          image: opensearchproject/opensearch:3.10.1@sha256:02358b2be62b268a404a54581184d027ac0dfa8f875be15fe4c4fa3f8884f464
+          image: ghcr.io/mrjithendar/lab-emulators:opensearch-3.10.1@sha256:02358b2be62b268a404a54581184d027ac0dfa8f875be15fe4c4fa3f8884f464  # opensearchproject/opensearch:3.10.1
           env:
             - { name: discovery.type, value: single-node }
             - { name: DISABLE_SECURITY_PLUGIN, value: "true" }
             - { name: DISABLE_INSTALL_DEMO_CONFIG, value: "true" }
             - { name: action.destructive_requires_name, value: "false" }  # a run's indices are deleted by prefix
+            - { name: OPENSEARCH_JAVA_OPTS, value: "-Xms512m -Xmx512m" }  # half of the 1536Mi limit is heap (D-245)
           ports: [{ name: http, containerPort: 9200, protocol: TCP }]
           readinessProbe: { httpGet: { path: /_cluster/health, port: http }, periodSeconds: 10 }
+          resources: { requests: { cpu: "1", memory: 1536Mi }, limits: { cpu: "1", memory: 1536Mi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
 ---
 apiVersion: v1
@@ -136,7 +145,7 @@ metadata:
   namespace: jithendar
   labels: { app: lab-pool-keycloak, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
 spec:
-  replicas: 0
+  # No replicas: KEDA owns the count (ScaledObjects at the end, D-245).
   selector: { matchLabels: { app: lab-pool-keycloak } }
   template:
     metadata:
@@ -146,7 +155,7 @@ spec:
       enableServiceLinks: false
       containers:
         - name: keycloak
-          image: quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
+          image: ghcr.io/mrjithendar/lab-emulators:keycloak-26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43  # quay.io/keycloak/keycloak:26.8.2
           args: ["start-dev", "--http-port=8080"]
           env:
             # An emulator's throwaway admin (start-dev, in-memory database): the lab runner makes and deletes one realm per run.
@@ -154,6 +163,7 @@ spec:
             - { name: KC_BOOTSTRAP_ADMIN_PASSWORD, value: admin }
           ports: [{ name: http, containerPort: 8080, protocol: TCP }]
           readinessProbe: { tcpSocket: { port: http }, periodSeconds: 10 }
+          resources: { requests: { cpu: "1", memory: 1Gi }, limits: { cpu: "1", memory: 1Gi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
 ---
 apiVersion: v1
@@ -173,7 +183,7 @@ metadata:
   namespace: jithendar
   labels: { app: lab-pool-gcp, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
 spec:
-  replicas: 0
+  # No replicas: KEDA owns the count (ScaledObjects at the end, D-245).
   selector: { matchLabels: { app: lab-pool-gcp } }
   template:
     metadata:
@@ -183,16 +193,18 @@ spec:
       enableServiceLinks: false
       containers:
         - name: pubsub
-          image: gcr.io/google.com/cloudsdktool/google-cloud-cli:595.0.0-emulators-20261211@sha256:c6ba7578294aaf0f4cf7cb26bd267b1d21d57726ff14df20d8794a41d86a7d7b
+          image: ghcr.io/mrjithendar/lab-emulators:gcloud-emulators-595.0.0@sha256:c6ba7578294aaf0f4cf7cb26bd267b1d21d57726ff14df20d8794a41d86a7d7b  # gcr.io/google.com/cloudsdktool/google-cloud-cli:595.0.0-emulators-20261211
           command: ["gcloud", "beta", "emulators", "pubsub", "start", "--host-port=0.0.0.0:8085"]
           ports: [{ name: pubsub, containerPort: 8085, protocol: TCP }]
           readinessProbe: { tcpSocket: { port: pubsub }, periodSeconds: 10 }
+          resources: { requests: { cpu: "250m", memory: 512Mi }, limits: { cpu: "250m", memory: 512Mi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
         - name: firestore
-          image: gcr.io/google.com/cloudsdktool/google-cloud-cli:595.0.0-emulators-20261211@sha256:c6ba7578294aaf0f4cf7cb26bd267b1d21d57726ff14df20d8794a41d86a7d7b
+          image: ghcr.io/mrjithendar/lab-emulators:gcloud-emulators-595.0.0@sha256:c6ba7578294aaf0f4cf7cb26bd267b1d21d57726ff14df20d8794a41d86a7d7b  # gcr.io/google.com/cloudsdktool/google-cloud-cli:595.0.0-emulators-20261211
           command: ["gcloud", "emulators", "firestore", "start", "--host-port=0.0.0.0:8086"]
           ports: [{ name: firestore, containerPort: 8086, protocol: TCP }]
           readinessProbe: { tcpSocket: { port: firestore }, periodSeconds: 10 }
+          resources: { requests: { cpu: "250m", memory: 512Mi }, limits: { cpu: "250m", memory: 512Mi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
 ---
 apiVersion: v1
@@ -217,7 +229,7 @@ metadata:
   namespace: jithendar
   labels: { app: lab-pool-rabbitmq, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
 spec:
-  replicas: 0
+  # No replicas: KEDA owns the count (ScaledObjects at the end, D-245).
   selector: { matchLabels: { app: lab-pool-rabbitmq } }
   template:
     metadata:
@@ -227,7 +239,7 @@ spec:
       enableServiceLinks: false
       containers:
         - name: rabbitmq
-          image: rabbitmq:4.4.1-management-alpine@sha256:e9c134e8b52728c318298028ece105cee663df795de370155869843fcdd04a1a
+          image: ghcr.io/mrjithendar/lab-emulators:rabbitmq-4.4.1-management@sha256:e9c134e8b52728c318298028ece105cee663df795de370155869843fcdd04a1a  # rabbitmq:4.4.1-management-alpine
           env:
             - { name: RABBITMQ_DEFAULT_USER, value: lab }
             - { name: RABBITMQ_DEFAULT_PASS, value: lab }
@@ -235,6 +247,7 @@ spec:
             - { name: amqp, containerPort: 5672, protocol: TCP }
             - { name: management, containerPort: 15672, protocol: TCP }
           readinessProbe: { tcpSocket: { port: amqp }, periodSeconds: 10 }
+          resources: { requests: { cpu: "250m", memory: 512Mi }, limits: { cpu: "250m", memory: 512Mi } }
           securityContext: { runAsUser: 999, runAsGroup: 999, allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
 ---
 apiVersion: v1
@@ -256,7 +269,7 @@ metadata:
   namespace: jithendar
   labels: { app: lab-pool-nats, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
 spec:
-  replicas: 0
+  # No replicas: KEDA owns the count (ScaledObjects at the end, D-245).
   selector: { matchLabels: { app: lab-pool-nats } }
   template:
     metadata:
@@ -266,12 +279,13 @@ spec:
       enableServiceLinks: false
       containers:
         - name: nats
-          image: nats:2.15.3-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
+          image: ghcr.io/mrjithendar/lab-emulators:nats-2.15.3-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a  # nats:2.15.3-alpine
           args: ["--port", "4222", "--http_port", "8222"]  # core NATS only: JetStream off (no per-run storage)
           ports:
             - { name: nats, containerPort: 4222, protocol: TCP }
             - { name: monitor, containerPort: 8222, protocol: TCP }
           readinessProbe: { httpGet: { path: /healthz, port: monitor }, periodSeconds: 10 }
+          resources: { requests: { cpu: "100m", memory: 128Mi }, limits: { cpu: "100m", memory: 128Mi } }
           securityContext: { runAsUser: 1000, runAsGroup: 1000, allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
 ---
 apiVersion: v1
@@ -291,7 +305,7 @@ metadata:
   namespace: jithendar
   labels: { app: lab-pool-clickhouse, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
 spec:
-  replicas: 0
+  # No replicas: KEDA owns the count (ScaledObjects at the end, D-245).
   selector: { matchLabels: { app: lab-pool-clickhouse } }
   template:
     metadata:
@@ -301,7 +315,7 @@ spec:
       enableServiceLinks: false
       containers:
         - name: clickhouse
-          image: clickhouse/clickhouse-server:26.11.19.9@sha256:a581b6745403c57466aff97858daf571e8fc0c897ac9c758e133f506345cadd5
+          image: ghcr.io/mrjithendar/lab-emulators:clickhouse-26.11.19.9@sha256:a581b6745403c57466aff97858daf571e8fc0c897ac9c758e133f506345cadd5  # clickhouse/clickhouse-server:26.11.19.9
           env:
             - { name: CLICKHOUSE_USER, value: lab }
             - { name: CLICKHOUSE_PASSWORD, value: lab }
@@ -310,6 +324,7 @@ spec:
             - { name: http, containerPort: 8123, protocol: TCP }
             - { name: native, containerPort: 9000, protocol: TCP }
           readinessProbe: { httpGet: { path: /ping, port: http }, periodSeconds: 10 }
+          resources: { requests: { cpu: "500m", memory: 1Gi }, limits: { cpu: "500m", memory: 1Gi } }
           securityContext: { runAsUser: 101, runAsGroup: 101, allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
 ---
 apiVersion: v1
@@ -360,7 +375,7 @@ metadata:
   namespace: jithendar
   labels: { app: lab-pool-dex, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
 spec:
-  replicas: 0
+  # No replicas: KEDA owns the count (ScaledObjects at the end, D-245).
   selector: { matchLabels: { app: lab-pool-dex } }
   template:
     metadata:
@@ -370,10 +385,11 @@ spec:
       enableServiceLinks: false
       containers:
         - name: dex
-          image: ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+          image: ghcr.io/mrjithendar/lab-emulators:dex-v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab  # ghcr.io/dexidp/dex:v2.46.1
           args: ["dex", "serve", "/etc/dex/lab/config.yaml"]
           ports: [{ name: http, containerPort: 5556, protocol: TCP }]
           readinessProbe: { httpGet: { path: /dex/.well-known/openid-configuration, port: http }, periodSeconds: 10 }
+          resources: { requests: { cpu: "50m", memory: 64Mi }, limits: { cpu: "50m", memory: 64Mi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
           volumeMounts: [{ name: config, mountPath: /etc/dex/lab, readOnly: true }]
       volumes: [{ name: config, configMap: { name: lab-pool-dex } }]
@@ -397,7 +413,7 @@ metadata:
   namespace: jithendar
   labels: { app: lab-pool-openldap, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
 spec:
-  replicas: 0
+  # No replicas: KEDA owns the count (ScaledObjects at the end, D-245).
   selector: { matchLabels: { app: lab-pool-openldap } }
   template:
     metadata:
@@ -407,7 +423,7 @@ spec:
       enableServiceLinks: false
       containers:
         - name: openldap
-          image: osixia/openldap:2.6.15@sha256:b804ae8b3f3e50be7315916e929ad7b21897a2f7eb3a482096967f509c61d264
+          image: ghcr.io/mrjithendar/lab-emulators:openldap-2.6.15@sha256:b804ae8b3f3e50be7315916e929ad7b21897a2f7eb3a482096967f509c61d264  # osixia/openldap:2.6.15
           env:
             - { name: LDAP_ORGANISATION, value: Lab }
             - { name: LDAP_DOMAIN, value: lab.local }
@@ -415,6 +431,7 @@ spec:
             - { name: LDAP_TLS, value: "false" }
           ports: [{ name: ldap, containerPort: 389, protocol: TCP }]
           readinessProbe: { tcpSocket: { port: ldap }, periodSeconds: 10 }
+          resources: { requests: { cpu: "100m", memory: 128Mi }, limits: { cpu: "100m", memory: 128Mi } }
           securityContext:
             allowPrivilegeEscalation: false
             capabilities: { drop: [ALL], add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, NET_BIND_SERVICE] }
@@ -437,7 +454,7 @@ metadata:
   namespace: jithendar
   labels: { app: lab-pool-prometheus, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
 spec:
-  replicas: 0
+  # No replicas: KEDA owns the count (ScaledObjects at the end, D-245).
   selector: { matchLabels: { app: lab-pool-prometheus } }
   template:
     metadata:
@@ -447,7 +464,7 @@ spec:
       enableServiceLinks: false
       containers:
         - name: prometheus
-          image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+          image: ghcr.io/mrjithendar/lab-emulators:prometheus-v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c  # prom/prometheus:v3.17.0
           args:
             - --config.file=/etc/prometheus/prometheus.yml
             - --storage.tsdb.path=/prometheus
@@ -456,6 +473,7 @@ spec:
             - --web.enable-otlp-receiver
           ports: [{ name: http, containerPort: 9090, protocol: TCP }]
           readinessProbe: { httpGet: { path: /-/ready, port: http }, periodSeconds: 10 }
+          resources: { requests: { cpu: "200m", memory: 512Mi }, limits: { cpu: "200m", memory: 512Mi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
 ---
 apiVersion: v1
@@ -497,7 +515,7 @@ metadata:
   namespace: jithendar
   labels: { app: lab-pool-otel, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
 spec:
-  replicas: 0
+  # No replicas: KEDA owns the count (ScaledObjects at the end, D-245).
   selector: { matchLabels: { app: lab-pool-otel } }
   template:
     metadata:
@@ -507,12 +525,13 @@ spec:
       enableServiceLinks: false
       containers:
         - name: otel-collector
-          image: otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83
+          image: ghcr.io/mrjithendar/lab-emulators:otel-collector-0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83  # otel/opentelemetry-collector:0.167.0
           args: ["--config=/etc/otelcol/lab/config.yaml"]
           ports:
             - { name: otlp-grpc, containerPort: 4317, protocol: TCP }
             - { name: otlp-http, containerPort: 4318, protocol: TCP }
           readinessProbe: { tcpSocket: { port: otlp-http }, periodSeconds: 10 }
+          resources: { requests: { cpu: "100m", memory: 128Mi }, limits: { cpu: "100m", memory: 128Mi } }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
           volumeMounts: [{ name: config, mountPath: /etc/otelcol/lab, readOnly: true }]
       volumes: [{ name: config, configMap: { name: lab-pool-otel } }]
@@ -563,3 +582,270 @@ spec:
   egress:
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+
+---
+# Scale from zero (moks-cms D-245, as D-237): one ScaledObject per Deployment, on its own demand key. KEDA polls every
+# 30 s; cooldownPeriod 600 s = 10 minutes without a run needing it before it goes back to zero (owner delegated 2026-12-14).
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: lab-pool-localstack
+  namespace: jithendar
+  labels: { app: lab-pool-localstack, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  scaleTargetRef:
+    name: lab-pool-localstack
+  minReplicaCount: 0
+  maxReplicaCount: 1   # one copy: runs share it, each in its own space
+  cooldownPeriod: 600
+  triggers:
+    - type: metrics-api
+      metricType: AverageValue
+      metadata:
+        url: http://seo-agent.jithendar.svc.cluster.local:8080/internal/lab/demand
+        format: json
+        valueLocation: lab-pool-localstack
+        targetValue: "1"
+        activationTargetValue: "0"
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: lab-pool-redpanda
+  namespace: jithendar
+  labels: { app: lab-pool-redpanda, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  scaleTargetRef:
+    name: lab-pool-redpanda
+  minReplicaCount: 0
+  maxReplicaCount: 1   # one copy: runs share it, each in its own space
+  cooldownPeriod: 600
+  triggers:
+    - type: metrics-api
+      metricType: AverageValue
+      metadata:
+        url: http://seo-agent.jithendar.svc.cluster.local:8080/internal/lab/demand
+        format: json
+        valueLocation: lab-pool-redpanda
+        targetValue: "1"
+        activationTargetValue: "0"
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: lab-pool-opensearch
+  namespace: jithendar
+  labels: { app: lab-pool-opensearch, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  scaleTargetRef:
+    name: lab-pool-opensearch
+  minReplicaCount: 0
+  maxReplicaCount: 1   # one copy: runs share it, each in its own space
+  cooldownPeriod: 600
+  triggers:
+    - type: metrics-api
+      metricType: AverageValue
+      metadata:
+        url: http://seo-agent.jithendar.svc.cluster.local:8080/internal/lab/demand
+        format: json
+        valueLocation: lab-pool-opensearch
+        targetValue: "1"
+        activationTargetValue: "0"
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: lab-pool-keycloak
+  namespace: jithendar
+  labels: { app: lab-pool-keycloak, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  scaleTargetRef:
+    name: lab-pool-keycloak
+  minReplicaCount: 0
+  maxReplicaCount: 1   # one copy: runs share it, each in its own space
+  cooldownPeriod: 600
+  triggers:
+    - type: metrics-api
+      metricType: AverageValue
+      metadata:
+        url: http://seo-agent.jithendar.svc.cluster.local:8080/internal/lab/demand
+        format: json
+        valueLocation: lab-pool-keycloak
+        targetValue: "1"
+        activationTargetValue: "0"
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: lab-pool-gcp
+  namespace: jithendar
+  labels: { app: lab-pool-gcp, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  scaleTargetRef:
+    name: lab-pool-gcp
+  minReplicaCount: 0
+  maxReplicaCount: 1   # one copy: runs share it, each in its own space
+  cooldownPeriod: 600
+  triggers:
+    - type: metrics-api
+      metricType: AverageValue
+      metadata:
+        url: http://seo-agent.jithendar.svc.cluster.local:8080/internal/lab/demand
+        format: json
+        valueLocation: lab-pool-gcp
+        targetValue: "1"
+        activationTargetValue: "0"
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: lab-pool-rabbitmq
+  namespace: jithendar
+  labels: { app: lab-pool-rabbitmq, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  scaleTargetRef:
+    name: lab-pool-rabbitmq
+  minReplicaCount: 0
+  maxReplicaCount: 1   # one copy: runs share it, each in its own space
+  cooldownPeriod: 600
+  triggers:
+    - type: metrics-api
+      metricType: AverageValue
+      metadata:
+        url: http://seo-agent.jithendar.svc.cluster.local:8080/internal/lab/demand
+        format: json
+        valueLocation: lab-pool-rabbitmq
+        targetValue: "1"
+        activationTargetValue: "0"
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: lab-pool-nats
+  namespace: jithendar
+  labels: { app: lab-pool-nats, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  scaleTargetRef:
+    name: lab-pool-nats
+  minReplicaCount: 0
+  maxReplicaCount: 1   # one copy: runs share it, each in its own space
+  cooldownPeriod: 600
+  triggers:
+    - type: metrics-api
+      metricType: AverageValue
+      metadata:
+        url: http://seo-agent.jithendar.svc.cluster.local:8080/internal/lab/demand
+        format: json
+        valueLocation: lab-pool-nats
+        targetValue: "1"
+        activationTargetValue: "0"
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: lab-pool-clickhouse
+  namespace: jithendar
+  labels: { app: lab-pool-clickhouse, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  scaleTargetRef:
+    name: lab-pool-clickhouse
+  minReplicaCount: 0
+  maxReplicaCount: 1   # one copy: runs share it, each in its own space
+  cooldownPeriod: 600
+  triggers:
+    - type: metrics-api
+      metricType: AverageValue
+      metadata:
+        url: http://seo-agent.jithendar.svc.cluster.local:8080/internal/lab/demand
+        format: json
+        valueLocation: lab-pool-clickhouse
+        targetValue: "1"
+        activationTargetValue: "0"
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: lab-pool-dex
+  namespace: jithendar
+  labels: { app: lab-pool-dex, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  scaleTargetRef:
+    name: lab-pool-dex
+  minReplicaCount: 0
+  maxReplicaCount: 1   # one copy: runs share it, each in its own space
+  cooldownPeriod: 600
+  triggers:
+    - type: metrics-api
+      metricType: AverageValue
+      metadata:
+        url: http://seo-agent.jithendar.svc.cluster.local:8080/internal/lab/demand
+        format: json
+        valueLocation: lab-pool-dex
+        targetValue: "1"
+        activationTargetValue: "0"
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: lab-pool-openldap
+  namespace: jithendar
+  labels: { app: lab-pool-openldap, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  scaleTargetRef:
+    name: lab-pool-openldap
+  minReplicaCount: 0
+  maxReplicaCount: 1   # one copy: runs share it, each in its own space
+  cooldownPeriod: 600
+  triggers:
+    - type: metrics-api
+      metricType: AverageValue
+      metadata:
+        url: http://seo-agent.jithendar.svc.cluster.local:8080/internal/lab/demand
+        format: json
+        valueLocation: lab-pool-openldap
+        targetValue: "1"
+        activationTargetValue: "0"
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: lab-pool-prometheus
+  namespace: jithendar
+  labels: { app: lab-pool-prometheus, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  scaleTargetRef:
+    name: lab-pool-prometheus
+  minReplicaCount: 0
+  maxReplicaCount: 1   # one copy: runs share it, each in its own space
+  cooldownPeriod: 600
+  triggers:
+    - type: metrics-api
+      metricType: AverageValue
+      metadata:
+        url: http://seo-agent.jithendar.svc.cluster.local:8080/internal/lab/demand
+        format: json
+        valueLocation: lab-pool-prometheus
+        targetValue: "1"
+        activationTargetValue: "0"
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: lab-pool-otel
+  namespace: jithendar
+  labels: { app: lab-pool-otel, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  scaleTargetRef:
+    name: lab-pool-otel
+  minReplicaCount: 0
+  maxReplicaCount: 1   # one copy: runs share it, each in its own space
+  cooldownPeriod: 600
+  triggers:
+    - type: metrics-api
+      metricType: AverageValue
+      metadata:
+        url: http://seo-agent.jithendar.svc.cluster.local:8080/internal/lab/demand
+        format: json
+        valueLocation: lab-pool-otel
+        targetValue: "1"
+        activationTargetValue: "0"
