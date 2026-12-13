@@ -1,0 +1,451 @@
+---
+title: "LiteLLM vs Kong AI Gateway vs Envoy AI Gateway: A Hands-On Test Plan on k3s"
+slug: litellm-vs-kong-ai-gateway-vs-envoy-ai-gateway
+description: "A neutral comparison of LiteLLM, Kong AI Gateway and Envoy AI Gateway on k3s: what each is in December 2026, how to install it and how to choose."
+seoTitle: "LiteLLM vs Kong AI Gateway vs Envoy AI Gateway on k3s"
+seoDescription: "LiteLLM vs Kong AI Gateway vs Envoy AI Gateway (now Agent Router): what's open source, install on k3s, one test suite for routing to Claude, limits, cost."
+author: jithendar-dharmapuri
+category: ai-agents
+tags: [AI Gateway, LiteLLM, Kong, Envoy Gateway, Agent Router, Kubernetes, k3s, LLMOps, Claude, Gateway API]
+contentType: analysis
+status: draft
+related:
+  - blog/roboshop-ai-gateway
+  - blog/shared-hybrid-rag-platform-qdrant-bge-m3-k3s-hetzner
+  - blog/contabo-k3s-terraform-ansible-github-actions
+  - blog/crewai-flows-crews-jithendar-com-seo-agent
+sources:
+  - title: "Helm (LiteLLM proxy deployment)"
+    url: https://docs.litellm.ai/docs/proxy/deploy/helm
+    publisher: LiteLLM
+  - title: "Virtual Keys"
+    url: https://docs.litellm.ai/docs/proxy/virtual_keys
+    publisher: LiteLLM
+  - title: "Rate limits"
+    url: https://docs.litellm.ai/docs/proxy/rate_limits
+    publisher: LiteLLM
+  - title: "Budgets, Rate Limits"
+    url: https://docs.litellm.ai/docs/proxy/users
+    publisher: LiteLLM
+  - title: "Fallbacks, retries, timeouts, cooldowns"
+    url: https://docs.litellm.ai/docs/proxy/reliability
+    publisher: LiteLLM
+  - title: "OpenTelemetry integration"
+    url: https://docs.litellm.ai/docs/observability/opentelemetry_integration
+    publisher: LiteLLM
+  - title: "AI Proxy plugin"
+    url: https://developer.konghq.com/plugins/ai-proxy/
+    publisher: Kong
+  - title: "AI Proxy: chat route with Anthropic"
+    url: https://developer.konghq.com/plugins/ai-proxy/examples/anthropic-chat-route/
+    publisher: Kong
+  - title: "Set up AI Proxy with Anthropic in Kong Gateway"
+    url: https://developer.konghq.com/how-to/set-up-ai-proxy-with-anthropic
+    publisher: Kong
+  - title: "AI Proxy Advanced plugin"
+    url: https://developer.konghq.com/plugins/ai-proxy-advanced/
+    publisher: Kong
+  - title: "AI Rate Limiting Advanced plugin"
+    url: https://developer.konghq.com/plugins/ai-rate-limiting-advanced/
+    publisher: Kong
+  - title: "Rate Limiting plugin"
+    url: https://developer.konghq.com/plugins/rate-limiting/
+    publisher: Kong
+  - title: "Kong AI Gateway"
+    url: https://developer.konghq.com/ai-gateway/
+    publisher: Kong
+  - title: "Install AI Gateway with Docker"
+    url: https://developer.konghq.com/ai-gateway/install/docker/
+    publisher: Kong
+  - title: "Kong AI Gateway changelog"
+    url: https://developer.konghq.com/ai-gateway/changelog/
+    publisher: Kong
+  - title: "Kong Gateway source, tag 3.9.5 (bundled plugins and AI Proxy schema)"
+    url: https://github.com/Kong/kong/tree/3.9.5
+    publisher: Kong
+  - title: "Agent Router (formerly Envoy AI Gateway) README"
+    url: https://github.com/theagentrouter/agent-router
+    publisher: Agent Router
+  - title: "Prerequisites"
+    url: https://theagentrouter.ai/docs/getting-started/prerequisites
+    publisher: Agent Router
+  - title: "Installation"
+    url: https://theagentrouter.ai/docs/getting-started/installation/
+    publisher: Agent Router
+  - title: "Connect Anthropic"
+    url: https://theagentrouter.ai/docs/getting-started/connect-providers/anthropic/
+    publisher: Agent Router
+  - title: "Tracing"
+    url: https://theagentrouter.ai/docs/capabilities/observability/tracing/
+    publisher: Agent Router
+  - title: "Release notes"
+    url: https://theagentrouter.ai/release-notes/
+    publisher: Agent Router
+  - title: "AIGatewayRoute API types (v1.3.0)"
+    url: https://github.com/theagentrouter/agent-router/blob/v1.3.0/api/v1beta1/ai_gateway_route.go
+    publisher: Agent Router
+---
+
+<Todo>Drafted 2026-12-11 by Claude from official docs only; nothing was run on the cluster. Every result in this post is a blank until the tests are run.
+
+Target keyword: litellm vs kong ai gateway. Secondary: envoy ai gateway, ai gateway comparison, llm gateway kubernetes, agent router.
+
+Before publishing:
+1. The sibling post /blog/kong-gateway-istio-kubernetes-2026 is linked in the body but is not in existing-posts.txt yet. Publish it first or remove the link; it can't go in `related:` until it exists.
+2. [ASK JITHENDAR: which Kong image the cluster runs (kong:3.9.x open source, or kong/kong-gateway 3.16.x Enterprise in free mode), and whether you have or plan an AI license.] The Kong column and "How to choose" depend on it.
+3. [ASK JITHENDAR: the LiteLLM image tag in the rag namespace, and whether the test uses a separate LiteLLM release with a database (virtual keys need PostgreSQL).]
+4. [ASK JITHENDAR: which mock upstream you use for the latency and fallback tests.]
+5. [ASK JITHENDAR: whether the Gateway API CRDs are already installed on the cluster (by Istio or Kong) and at which version, before installing Envoy Gateway.]
+6. Run every test, fill the results table and the per-test blanks, paste real output where marked.
+7. Re-check versions on the day you publish: litellm 1.113.2, LiteLLM chart OCI path, kong 3.9.5 (OSS), kong/kong-gateway 3.16.0.5, kong/kong-ai-gateway 2.3.3, Agent Router v1.3.0 with Envoy Gateway v1.10.0.
+8. Check the exact LiteLLM chart values for the database (`database.writer.*`) against the chart's values.yaml before using them.
+9. Add a diagram: one client, three gateways side by side, one Anthropic account, one mock upstream, one OTel Collector.
+10. Don't add a winner to the title or summary unless the results support it.</Todo>
+
+Every comparison of AI gateways I found was written by a company that sells one of them. Each one concludes, unsurprisingly, that its own product wins. I wanted a test I could trust, so I'm running one on my own cluster.
+
+I have a reason to care. LiteLLM already sits in front of Claude in my `rag` namespace and serves Ask the Blog. I'm moving the site's edge to Kong, and Kong has its own AI gateway. And Envoy AI Gateway runs on Envoy Gateway and the Gateway API, which is where the Kubernetes ingress world is going. Before I put one of them in front of every model call on the site, I want to know what each actually does, what it costs me in latency and memory, and which features are open source.
+
+This post is the test plan and the comparison framework: what each gateway is in December 2026 (two of the three changed a lot this year), a short install on k3s, one test suite run identically against all three, and a feature table from the docs. The results table is empty until I've run it. I won't declare a winner without data.
+
+::toc
+
+## Three different kinds of gateway
+
+These are not three versions of the same product, and the differences explain most of the feature table.
+
+| | LiteLLM proxy | Kong AI Gateway | Envoy AI Gateway (Agent Router) |
+| --- | --- | --- | --- |
+| What it is | A Python application that speaks the OpenAI API and calls 100+ providers | Kong Gateway (Nginx/OpenResty) with AI plugins, or the new AI Gateway 2.x | A controller that configures Envoy through Envoy Gateway and the Gateway API |
+| Configured by | `config.yaml` plus an admin API and UI | Admin API, decK, or Kubernetes CRDs | Kubernetes CRDs only |
+| State | PostgreSQL for keys and spend, Redis for shared limits | PostgreSQL (or DB-less) | Kubernetes; Redis for global rate limits |
+| License | Open source core (an enterprise tier exists) | See below: it depends on the plugin | Apache 2.0 |
+| Version I checked (11 Dec 2026) | 1.113.2 | OSS `kong:3.9.5`; Enterprise 3.16.0.5; AI Gateway 2.3.3 | v1.3.0 on Envoy Gateway v1.10.0 |
+
+### LiteLLM
+
+LiteLLM's proxy takes OpenAI-format requests and translates them for each provider. It's the one I know: in my [RAG platform](/blog/shared-hybrid-rag-platform-qdrant-bge-m3-k3s-hetzner) it runs with one master key, no database and `disable_spend_logs: true`, which means none of its key, budget or spend features are switched on today. Those features need a PostgreSQL database and virtual keys.
+
+### Kong: two products and three licenses
+
+Kong is the hardest to describe correctly, so here is exactly what I found:
+
+- **The open-source image stops at 3.9.** On Docker Hub, the latest `kong` (open source) tag is 3.9.5. Its source bundles six AI plugins: `ai-proxy`, `ai-prompt-decorator`, `ai-prompt-template`, `ai-prompt-guard`, `ai-request-transformer` and `ai-response-transformer`.
+- **AI Proxy is in that list.** It proxies to one provider and model per plugin instance, supports Anthropic and streaming, and can log token statistics and cost to Kong's logging plugins. Kong's own how-to for AI Proxy with Anthropic says "This tutorial requires Kong Gateway Enterprise", so expect Kong's docs to assume Enterprise.
+- **The features that make it a gateway are licensed.** AI Proxy Advanced (load balancing, retries, fallback across providers, circuit breaker) and AI Rate Limiting Advanced (limits on tokens or cost) both carry "AI License Required" and "only available as part of our AI Gateway Enterprise offering".
+- **AI Gateway 2.x is new.** Its docs describe it as a new entity model (V2) that replaces the plugin model (V1): you configure AI Model and AI Model Provider entities with `deck ai sync` instead of plugins. The on-prem image is `kong/kong-ai-gateway:2.3.3` (30 November 2026), it needs `KONG_LICENSE_DATA`, and Kubernetes support through Kong Operator is a Tech Preview.
+
+So "Kong AI Gateway" can mean the free AI Proxy plugin, the licensed plugins on Kong Gateway Enterprise, or the licensed AI Gateway 2.x. I test what I can run, and label each column. The edge migration itself is in [Kong Gateway with Istio on Kubernetes](/blog/kong-gateway-istio-kubernetes-2026).
+
+### Envoy AI Gateway is now Agent Router
+
+Envoy AI Gateway was renamed **Agent Router** with v1.2.0 on 6 October 2026, and the repository moved to `theagentrouter/agent-router`. The README is explicit that nothing you deploy changed: the CRDs (`AIGatewayRoute`, `AIServiceBackend`, `BackendSecurityPolicy`), the `aigateway.envoyproxy.io` API group, the `envoy-ai-gateway-system` namespace and the `docker.io/envoyproxy/ai-gateway-*` images and charts all keep their names. I use both names in this post because people still search for the old one.
+
+It runs as an external processor next to Envoy proxies that Envoy Gateway manages. Routing, retries and rate limits are Envoy Gateway features; Agent Router adds the AI parts: reading the model from the request body, translating between API schemas, counting tokens and injecting provider credentials.
+
+## The test bed
+
+All three run on the same cluster, the Contabo k3s cluster (k3s v1.37.2+k3s1, one control plane and three workers). The rules that keep the test fair:
+
+| Rule | Why |
+| --- | --- |
+| Same client, same prompts, same model IDs (`claude-sonnet-5-5`, `claude-haiku-5-5`) | Differences come from the gateway, not the request |
+| Each gateway gets its own namespace, no Istio sidecar | The mesh adds a hop I don't want in the latency numbers |
+| Clients reach each gateway through `kubectl port-forward` or a ClusterIP from a test pod | Same network path for all three |
+| Latency tests hit an in-cluster mock, not Anthropic | Provider latency varies far more than any gateway's overhead |
+| One run of each test per gateway per day, three days | One bad minute shouldn't decide anything |
+| Default settings unless a test needs a change, and every change is listed | Tuned versus untuned is not a fair fight |
+
+[ASK JITHENDAR: test pod image and load tool (for example k6 or oha), and the mock upstream used]
+
+## Install on k3s
+
+Short versions, each checked against the official docs on 11 December 2026. Secrets are placeholders.
+
+### LiteLLM
+
+The Helm chart is published as an OCI artifact:
+
+```bash
+kubectl create namespace litellm
+kubectl -n litellm create secret generic litellm-env \
+  --from-literal=ANTHROPIC_API_KEY=REPLACE_ME
+kubectl -n litellm create secret generic litellm-master-key-secret \
+  --from-literal=master-key=sk-REPLACE_ME
+
+helm upgrade --install litellm oci://ghcr.io/berriai/litellm/chart/litellm \
+  --namespace litellm --values litellm-values.yaml --wait --timeout 30m
+```
+
+The parts of `litellm-values.yaml` that the test depends on:
+
+```yaml
+masterKey:
+  secretName: litellm-master-key-secret
+  secretKey: master-key
+gateway:
+  envSecrets: [litellm-env]
+  config:
+    proxy_config:
+      model_list:
+        - model_name: claude-sonnet
+          litellm_params:
+            model: anthropic/claude-sonnet-5-5
+            api_key: os.environ/ANTHROPIC_API_KEY
+        - model_name: claude-haiku
+          litellm_params:
+            model: anthropic/claude-haiku-5-5
+            api_key: os.environ/ANTHROPIC_API_KEY
+      router_settings:
+        fallbacks:
+          - claude-sonnet: ["claude-haiku"]
+      litellm_settings:
+        num_retries: 1
+        turn_off_message_logging: true
+# database.writer: PostgreSQL on the shared CloudNativePG cluster, needed for virtual keys
+```
+
+Virtual keys need `DATABASE_URL` (PostgreSQL) and a master key; LiteLLM keys start with `sk-`. Per-key limits shared across replicas need Redis; without it, each instance keeps its own counters.
+
+### Kong (open-source AI Proxy)
+
+On the Kong that already runs the edge, one Service, one Route and the plugin, in decK format:
+
+```yaml
+_format_version: "3.0"
+services:
+  - name: ai-claude
+    url: http://localhost:32000   # placeholder: ai-proxy sets the real upstream
+    routes:
+      - name: ai-claude-chat
+        paths: ["/ai/v1/chat/completions"]
+        plugins:
+          - name: ai-proxy
+            config:
+              route_type: llm/v1/chat
+              auth:
+                header_name: x-api-key
+                header_value: ${{ env "DECK_ANTHROPIC_API_KEY" }}
+              model:
+                provider: anthropic
+                name: claude-sonnet-5-5
+                options:
+                  anthropic_version: "2023-06-01"
+                  max_tokens: 1024
+                  input_cost: REPLACE_ME    # USD per 1M input tokens
+                  output_cost: REPLACE_ME   # USD per 1M output tokens
+              logging:
+                log_statistics: true
+                log_payloads: false
+          - name: key-auth
+          - name: rate-limiting
+            config:
+              minute: 60
+              policy: local
+              limit_by: consumer
+consumers:
+  - username: test-client-a
+    keyauth_credentials:
+      - key: REPLACE_ME
+```
+
+In the 3.9.5 source, `anthropic_version` is required for the Anthropic provider, `response_streaming` defaults to `allow`, and `max_request_body_size` defaults to 8 KiB, which a long prompt will exceed. The `rate-limiting` plugin counts requests, not tokens. [ASK JITHENDAR: add the AI Proxy Advanced and AI Rate Limiting Advanced config here if you test the licensed column]
+
+### Envoy AI Gateway (Agent Router)
+
+Agent Router v1.3.0 needs Kubernetes 1.32 or newer and Envoy Gateway v1.10.0 or newer. Envoy Gateway first, with Agent Router's values and the rate-limit add-on:
+
+```bash
+helm upgrade -i eg oci://docker.io/envoyproxy/gateway-helm \
+  --version v1.10.0 \
+  --namespace envoy-gateway-system --create-namespace \
+  -f https://raw.githubusercontent.com/theagentrouter/agent-router/v1.3.0/manifests/envoy-gateway-values.yaml \
+  -f https://raw.githubusercontent.com/theagentrouter/agent-router/v1.3.0/examples/token_ratelimit/envoy-gateway-values-addon.yaml
+kubectl wait --timeout=2m -n envoy-gateway-system deployment/envoy-gateway --for=condition=Available
+
+helm upgrade -i aieg-crd oci://docker.io/envoyproxy/ai-gateway-crds-helm \
+  --version v1.3.0 --namespace envoy-ai-gateway-system --create-namespace
+helm upgrade -i aieg oci://docker.io/envoyproxy/ai-gateway-helm \
+  --version v1.3.0 --namespace envoy-ai-gateway-system --create-namespace
+kubectl wait --timeout=2m -n envoy-ai-gateway-system deployment/ai-gateway-controller --for=condition=Available
+```
+
+The rate-limit add-on points Envoy Gateway's rate-limit service at Redis (`redis.redis-system.svc.cluster.local:6379` in the example). I'd point it at my Valkey instead: [ASK JITHENDAR: Valkey Service name, and whether Envoy's rate-limit service works with Sentinel]
+
+Then the route to Claude. A GatewayClass, Gateway, EnvoyProxy and a `ClientTrafficPolicy` that raises the buffer limit (Envoy Gateway's default is 32 KiB, too small for AI requests) come from the basic example; the Anthropic part is:
+
+```yaml
+apiVersion: aigateway.envoyproxy.io/v1beta1
+kind: AIGatewayRoute
+metadata:
+  name: claude
+  namespace: ai-test
+spec:
+  parentRefs:
+    - name: ai-test
+      kind: Gateway
+      group: gateway.networking.k8s.io
+  rules:
+    - matches:
+        - headers:
+            - type: Exact
+              name: x-ai-eg-model
+              value: claude-sonnet-5-5
+      backendRefs:
+        - name: anthropic
+---
+apiVersion: aigateway.envoyproxy.io/v1beta1
+kind: AIServiceBackend
+metadata:
+  name: anthropic
+  namespace: ai-test
+spec:
+  schema:
+    name: Anthropic
+  backendRef:
+    name: anthropic
+    kind: Backend
+    group: gateway.envoyproxy.io
+---
+apiVersion: aigateway.envoyproxy.io/v1beta1
+kind: BackendSecurityPolicy
+metadata:
+  name: anthropic-apikey
+  namespace: ai-test
+spec:
+  targetRefs:
+    - group: aigateway.envoyproxy.io
+      kind: AIServiceBackend
+      name: anthropic
+  type: AnthropicAPIKey
+  anthropicAPIKey:
+    secretRef:
+      name: anthropic-apikey   # Secret with key "apiKey"
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata:
+  name: anthropic
+  namespace: ai-test
+spec:
+  endpoints:
+    - fqdn:
+        hostname: api.anthropic.com
+        port: 443
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: anthropic-tls
+  namespace: ai-test
+spec:
+  targetRefs:
+    - group: gateway.envoyproxy.io
+      kind: Backend
+      name: anthropic
+  validation:
+    wellKnownCACertificates: "System"
+    hostname: api.anthropic.com
+```
+
+The `x-ai-eg-model` header isn't something the client sends: the API reference for the route says the model name "is extracted from the request content before the routing decision". The Anthropic connection guide tests with a plain OpenAI-style `POST /v1/chat/completions`.
+
+## The test suite
+
+Seven tests, the same for each gateway. Each one says what passes and what I record.
+
+**T1. OpenAI-compatible routing to Claude.** `POST /v1/chat/completions` with `model` set and a short prompt. Pass: a 200 with an OpenAI-shaped body and `usage` filled in. I also record what each gateway does when the client asks for a model the route doesn't serve.
+
+```bash
+curl -s "$GATEWAY_URL/v1/chat/completions" \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TEST_KEY" \
+  -d '{"model": "claude-sonnet-5-5", "messages": [{"role": "user", "content": "Reply with one word: ok"}]}'
+```
+
+(Kong's path is `/ai/v1/chat/completions` from the route above, and LiteLLM's model name is the alias `claude-sonnet`.)
+
+**T2. Fallback.** The primary target is an in-cluster mock that returns HTTP 500; the secondary is real Claude. Pass: the client gets a 200 without retrying itself. I record how the gateway reports the fallback (headers, logs, spans) and the extra time. LiteLLM's proxy strips its `mock_testing_fallbacks` flag, so a real failing upstream is the honest test. Agent Router does this with backend `priority` plus an Envoy Gateway `BackendTrafficPolicy` retry, and can rename the model per backend with `modelNameOverride`. Kong needs AI Proxy Advanced.
+
+**T3. Per-key limits.** Two clients, two keys. Client A is limited to 10 requests and a token budget per minute; client B isn't. Pass: A gets 429s after its limit, B is unaffected. I record whether the limit counts requests, tokens or cost, and the response headers. LiteLLM documents `rpm_limit`, `tpm_limit` and `max_budget` per key. Agent Router puts token counts into Envoy metadata (`llmRequestCosts`) and limits them with a global rate-limit rule keyed on a header, and v1.3.0 adds `QuotaPolicy` budgets. Kong's open-source path counts requests only.
+
+```bash
+curl -s "$LITELLM_URL/key/generate" \
+  -H "Authorization: Bearer $LITELLM_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"models": ["claude-sonnet", "claude-haiku"], "rpm_limit": 10, "tpm_limit": 20000, "max_budget": 1}'
+```
+
+**T4. Cost tracking.** 50 identical requests, then compare each gateway's reported cost with Anthropic's usage page for the same window. LiteLLM keeps spend per key (`/key/info`). Kong logs cost when `input_cost` and `output_cost` are set and `log_statistics` is on. [ASK JITHENDAR: where Agent Router's cost shows up in practice: metrics, access logs or QuotaPolicy status]
+
+**T5. Streaming.** `"stream": true`. Pass: server-sent events arrive in chunks, not as one block at the end. I record time to first byte through each gateway against a direct call to Anthropic, and whether `usage` arrives at the end of the stream.
+
+**T6. Observability.** Each gateway sends traces to the same OTel Collector. I record span names, whether they follow the OpenTelemetry GenAI conventions, whether prompts are captured by default, and which metrics exist. From the docs: LiteLLM's `otel` callback follows the GenAI conventions with `OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental` and logs message content unless `turn_off_message_logging` is set. Agent Router emits OpenInference spans by default and GenAI conventions with `AI_GATEWAY_TRACING_SEMCONV=gen_ai`, where content stays off unless `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true`. [ASK JITHENDAR: what Kong's OpenTelemetry plugin emits for AI Proxy requests on your version]
+
+**T7. Added latency and footprint.** 1,000 non-streaming requests at a fixed rate to the mock upstream, directly and through each gateway. The gateway's cost is the difference in p50 and p95. I also record idle and under-load memory and CPU of every pod the gateway needs (for Agent Router that includes Envoy, the external processor, the controller and the rate-limit service). For reference, LiteLLM idled at 1.12 GiB in my RAG namespace, after a 768Mi limit got it OOMKilled.
+
+## Features from the docs
+
+Everything here comes from each project's documentation on 11 December 2026, not from my tests.
+
+| Feature | LiteLLM | Kong OSS (AI Proxy) | Kong licensed (AI Proxy Advanced, AI RLA, AI Gateway 2.x) | Agent Router v1.3.0 |
+| --- | --- | --- | --- | --- |
+| OpenAI-compatible API to Anthropic | Yes | Yes (`llm_format: openai` default) | Yes | Yes (schema `Anthropic`) |
+| Fallback across models or providers | Yes (`fallbacks`, retries, cooldowns) | No | Yes (balancer, `failover_criteria`, circuit breaker) | Yes (backend priority + retry policy) |
+| Load balancing | Yes | No | Yes (round-robin, lowest-latency, lowest-usage, semantic, ...) | Yes (weights) |
+| Request limits per client | Yes (per key) | Yes (`rate-limiting` per consumer) | Yes | Yes (Envoy Gateway global rate limit) |
+| Token or cost limits | Yes (`tpm_limit`, `max_budget`) | No | Yes (tokens or cost) | Yes (`llmRequestCosts`, `QuotaPolicy`) |
+| Spend tracking | Yes, per key, user and team (needs PostgreSQL) | Token stats and cost to log plugins | Yes | [ASK JITHENDAR: confirm] |
+| Streaming | Yes | Yes (`response_streaming`) | Yes | [ASK JITHENDAR: confirm in T5] |
+| OTel GenAI conventions | Opt-in flag | [ASK JITHENDAR: confirm in T6] | [ASK JITHENDAR: confirm in T6] | `AI_GATEWAY_TRACING_SEMCONV=gen_ai` |
+| Shared limit state | Redis | `local`, `cluster` (database) or `redis` | `local`, `cluster` or `redis` | Redis |
+| Configured as Kubernetes resources | No (config file, API) | Yes (KongPlugin CRDs) or decK | Kong Operator (Tech Preview for 2.x) | Yes, only |
+| License | Open source core | Apache 2.0 | AI license / Enterprise | Apache 2.0 |
+
+## Results
+
+Empty on purpose. These numbers will come from my cluster, and they'll only say something about my cluster.
+
+| Test | LiteLLM | Kong OSS | Kong licensed | Agent Router |
+| --- | --- | --- | --- | --- |
+| T1 routing to Claude | [ASK JITHENDAR: pass/fail and notes] | [ASK JITHENDAR] | [ASK JITHENDAR: or "not tested"] | [ASK JITHENDAR] |
+| T2 fallback, extra time | [ASK JITHENDAR] | n/a (not in OSS) | [ASK JITHENDAR] | [ASK JITHENDAR] |
+| T3 per-key limits (requests / tokens) | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] |
+| T4 cost vs Anthropic usage | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] |
+| T5 time to first byte vs direct | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] |
+| T6 GenAI spans, content off by default | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] |
+| T7 added p50 / p95 | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] |
+| T7 memory idle / under load | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] |
+| Pods needed | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] |
+
+[ASK JITHENDAR: paste the k6/oha summaries for T7 and screenshots of the traces from T6]
+
+## What went wrong
+
+[ASK JITHENDAR: what actually went wrong during the tests]
+
+Common problems from the docs and examples, which I'll check first:
+
+- **Gateway API CRDs installed twice.** Istio, Kong and Envoy Gateway can all use the Gateway API. Check which version is already on the cluster before Helm installs another.
+- **Request bodies cut off.** Envoy Gateway's default buffer is 32 KiB and Kong AI Proxy's `max_request_body_size` defaults to 8 KiB in 3.9.5. Raise both before testing long prompts.
+- **LiteLLM limits that aren't limits.** With more than one worker or replica and no Redis, each one counts on its own.
+- **Rate limits with no Redis behind them.** Agent Router's token limits use Envoy Gateway's global rate limit, which needs the Redis add-on.
+- **Prompts in the traces.** LiteLLM logs message content by default until `turn_off_message_logging` is set.
+
+## How to choose, from documented features
+
+Without results, this is what the docs alone say:
+
+- **You want every feature without a license, and one config file:** LiteLLM. Keys, budgets, token limits, fallbacks and spend tracking are all there. You also run a Python service with PostgreSQL and Redis behind it, and its idle memory is not small.
+- **You already run Kong and only need a proxy to one model:** the open-source AI Proxy plugin is enough. Plan for a license the day you need fallback, token limits or AI Gateway 2.x, and note that the open-source image is still on 3.9.
+- **You run Kong Enterprise with an AI license:** AI Proxy Advanced and AI Rate Limiting Advanced cover what LiteLLM does, inside the gateway you already operate, and Kong's direction is AI Gateway 2.x.
+- **You want Kubernetes-native resources and an Apache 2.0 license:** Agent Router. Routes, backends, credentials and limits are CRDs that Argo CD can manage like everything else. It's the only one of the three where Kubernetes is the only way to configure it, and it brings Envoy Gateway along.
+
+My own leaning, before any data, is to keep LiteLLM where it is and decide Kong versus Agent Router for the edge on the results. I'll update this section once the table is full.
+
+## Summary
+
+- LiteLLM is an application, Kong is a gateway with AI plugins (and now AI Gateway 2.x), and Agent Router (formerly Envoy AI Gateway) is a controller for Envoy. They solve the same problem from three directions.
+- In December 2026, Kong's open-source AI features stop at AI Proxy on the 3.9 image; fallback and token limits need an AI license.
+- Envoy AI Gateway was renamed Agent Router in October 2026; its CRDs, charts and namespace kept their names.
+- One test suite (routing, fallback, limits, cost, streaming, observability, latency) on one cluster, with the results left blank until they're real.
