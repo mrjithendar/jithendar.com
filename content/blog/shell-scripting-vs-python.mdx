@@ -1,9 +1,9 @@
 ---
 title: "Shell Scripting vs Python: What They Have in Common, How They Differ, and When to Use Each"
 slug: shell-scripting-vs-python
-description: "Shell scripting vs Python, side by side: runnable Bash and Python examples for files, JSON, APIs, errors and DevOps automation, with real scripts from my repos."
-seoTitle: "Bash vs Python for DevOps Automation: When to Use Each"
-seoDescription: "Shell scripting vs Python, side by side: runnable Bash and Python examples for files, JSON, APIs, errors and DevOps automation, with real scripts from my repos."
+description: "Shell scripting vs Python, pandas and pytest: runnable Bash and Python examples for files, JSON, CSV, APIs, errors and tests, with real scripts from my repos."
+seoTitle: "Shell Scripting vs Python, pandas, pytest: When to Use Each"
+seoDescription: "Shell scripting vs Python with runnable examples, and where pandas, pytest and pip fit: CSV and JSON data, testing scripts, packages and DevOps automation."
 author: jithendar-dharmapuri
 category: devops-sre
 tags: [Bash, Python, Shell Scripting, Automation, DevOps, CI/CD]
@@ -77,6 +77,21 @@ sources:
   - title: "Boto3: Retries"
     url: https://docs.aws.amazon.com/boto3/latest/guide/retries.html
     publisher: Amazon Web Services
+  - title: "pandas: IO tools (text, CSV, HDF5, ...)"
+    url: https://pandas.pydata.org/docs/user_guide/io.html
+    publisher: pandas
+  - title: "pytest: Get Started"
+    url: https://docs.pytest.org/en/stable/getting-started.html
+    publisher: pytest
+  - title: "pytest: How to use unittest-based tests with pytest"
+    url: https://docs.pytest.org/en/stable/how-to/unittest.html
+    publisher: pytest
+  - title: "pip documentation"
+    url: https://pip.pypa.io/en/stable/
+    publisher: Python Packaging Authority
+  - title: "Bats-core: Bash Automated Testing System"
+    url: https://bats-core.readthedocs.io/
+    publisher: bats-core
   - title: "jithendar.com source at commit f12f8cc"
     url: https://github.com/mrjithendar/moks-cms/tree/f12f8cc90dbcd3b22d3c8f27544d0e973dad0843
     publisher: GitHub
@@ -2422,6 +2437,16 @@ They also disagree on names like `notes.` and `..x`; requirements and tests shou
 | Long-running or concurrent tasks | Simple background jobs with `&` and `wait` | Workers, timeouts, signal handling and shared state | Cleanup cannot cover `SIGKILL`; design for restarts |
 
 Existing tooling, team skills, dependencies and next year's maintainer usually decide more than language features.
+
+## Where pandas, pytest and pip fit
+
+Searches like "shell scripting vs pandas" or "shell scripting vs pytest" usually compare a shell habit with one Python tool, not with the whole language. Here is how the three most common ones line up.
+
+**pandas vs shell text tools.** pandas is a third-party Python library for tables. `pandas.read_csv()` loads a CSV into a DataFrame with quoted fields handled and a type per column, and from there you filter, group, join and write it back out. The shell equivalent is a pipeline of `cut`, `sort`, `uniq -c`, `awk` and `join`. The pipeline needs nothing installed and streams a file of any size line by line; pandas holds the data in memory, but it gets quoting, missing values and joins right without parsing code of your own. My rule: a quick count over a log file is a pipeline. Quoted CSV, several files to join, or numbers I need to trust go to Python: the standard library's `csv` module when one pass is enough (as in the CSV section above), pandas when it's real table work. pandas is not in the standard library, so it's a dependency to install and pin.
+
+**pytest vs testing shell scripts.** pytest is a third-party test runner. It finds `test_*.py` files, runs the functions named `test_*` in them, and reports a failing plain `assert` with the values that differed. It tests Python code directly, and it can test a shell script as a black box: run it with `subprocess.run()` and assert on the exit code, stdout and stderr, as the `unittest` example in "Testing exit codes, stdout and stderr" does (pytest runs that `unittest` file unchanged, too). Bash has no test framework built in. If you want the tests themselves in shell, [Bats](https://bats-core.readthedocs.io/) is the usual choice, and ShellCheck, a linter rather than a test runner, catches a different class of mistakes.
+
+**pip vs the system package manager.** pip installs Python packages from PyPI into whichever environment runs it, which is why `python -m pip install` belongs inside a virtual environment. A shell script has no package manager of its own: its dependencies are the programs on `PATH` (`jq`, `curl`, `aws`), installed with `apt`, `apk` or `brew` and checked with `command -v`. That's the real trade: a shell script depends on the machine, a Python script depends on its environment, and both need pinned versions to behave the same next year.
 
 ## Using both together
 

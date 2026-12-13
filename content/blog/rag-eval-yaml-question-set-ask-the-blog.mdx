@@ -2,7 +2,7 @@
 title: "Inside rag_eval.yaml: The 95 Questions That Grade Ask the Blog's Retrieval"
 slug: rag-eval-yaml-question-set-ask-the-blog
 description: "A field-by-field tour of the question set that grades Ask the Blog's retrieval, how each field is scored, and what a full run with the production model found."
-seoTitle: "rag_eval.yaml Explained: Building a RAG Evaluation Question Set"
+seoTitle: "rag_eval.yaml Explained: A RAG Evaluation Question Set"
 seoDescription: "Every field of a RAG retrieval eval set explained: types, slugs, section anchors, hard-set tags, Recall@k, MRR, the calibrated floor, and real results."
 author: jithendar-dharmapuri
 category: ai-engineering
@@ -24,7 +24,7 @@ related:
 
 Ask the Blog is the assistant on jithendar.com that answers questions only from my articles and cites the section each statement comes from. Whether it finds the right section is decided long before the model writes a word, by retrieval. I wrote about how I [evaluate that retrieval](/blog/rag-evaluation-ask-the-blog-jithendar-com): the workflow, the metrics and the settings they chose.
 
-This post goes one level down, into the file all of that depends on: `app/data/rag_eval.yaml` in the `moks-seo-agent` repository. It's 542 lines of YAML, and every number the evaluation reports comes from it. I'll go through every field, show how the code scores each one, and then share what the first complete run with the production embedding model found when I ran all 95 questions on 22 November 2026.
+This post goes one level down, into the file all of that depends on: `app/data/rag_eval.yaml` in the `moks-seo-agent` repository (archived; the same file is now [`seo-agent/app/data/rag_eval.yaml`](https://github.com/mrjithendar/moks-cms/blob/c1064ee10242e4363109dd6754e946fe6d35153f/seo-agent/app/data/rag_eval.yaml) in moks-cms). It's 542 lines of YAML, and every number the evaluation reports comes from it. I'll go through every field, show how the code scores each one, and then share what the first complete run with the production embedding model found when I ran all 95 questions on 22 November 2026.
 
 The short version of that run:
 

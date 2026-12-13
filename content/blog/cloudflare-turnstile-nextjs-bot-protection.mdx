@@ -11,6 +11,9 @@ contentType: tutorial
 status: review
 related:
   - projects/nextjs-site-on-kubernetes
+  - blog/deceptive-pages-safe-browsing-postmortem-jithendar-com
+  - blog/how-i-built-jithendar-com
+  - blog/learning-typescript-real-project-jithendar-com
 sources:
   - title: "Cloudflare Turnstile overview"
     url: https://developers.cloudflare.com/turnstile/
@@ -34,7 +37,7 @@ sources:
 
 Anyone can send an HTTP request to a form endpoint; a browser is one way, a ten-line script is another. This tutorial shows how jithendar.com protects its email sign-in, sign-up and contact form with Cloudflare Turnstile, using the site's real Next.js code: the widget in React, verification on the server, failure handling, local testing, and the gaps I found.
 
-It is written for developers integrating bot protection for the first time. You need a Cloudflare account to create a widget, and a Next.js App Router project; the code is from the `www/` folder of [github.com/moks-tech/moks-cms](https://github.com/mrjithendar/moks-cms) at commit `dc249e8` (Next.js 16.4, React 19.3, TypeScript 6.0, Better Auth 1.7.14). The Turnstile code was unchanged on 6 November 2026.
+It is written for developers integrating bot protection for the first time. You need a Cloudflare account to create a widget, and a Next.js App Router project; the code is from the `www/` folder of [github.com/mrjithendar/moks-cms](https://github.com/mrjithendar/moks-cms) at commit `dc249e8` (Next.js 16.4, React 19.3, TypeScript 6.0, Better Auth 1.7.14). The Turnstile code was unchanged on 6 November 2026.
 
 Code samples are labelled **Actual project code** (unchanged except for elisions marked `// …`), **Simplified from project code** (what was removed is listed), or **Standalone teaching example** (not in the repository).
 

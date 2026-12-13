@@ -49,7 +49,11 @@ sources:
 ---
 <Todo>Drafted 2026-11-21 from mrjithendar/k8s-deployments 381b585, the workflow runs named below, and read-only kubectl and helm on mk4 the same day (about 07:10 UTC). Before publishing: (1) the "Security" section says public repositories may use the privileged runners. The organization's fork pull request approval policy was "first_time_contributors" at the time of writing, which the k8s-deployments README advises against. Decide whether to change that setting (or untick public repositories) before this goes public, and update the section to match. (2) "Still open" lists the Build runner image tag check, the OIDC trust, the practice-programming sandbox tests and the runner limits. Fix or keep each one, then update that table and the timeline figure's last row. (3) Re-check the run counts if you publish much later. (4) Then set status to published with a publishedAt time.</Todo>
 
-Every GitHub Actions job in my organization, **mrjithendar**, now runs on **mk4**, my k3s cluster on Hetzner Cloud: 52 jobs in 10 repositories, from Terraform plans to Docker image builds. Each job gets a fresh pod that's deleted when the job ends. This article shows how that's built and how it's deployed. It also covers everything that broke on the way there, on a single day, 21 November 2026.
+:::callout{type="info" title="Update, December 2026"}
+jithendar.com now runs on a k3s cluster at Contabo, not on mk4, the Hetzner cluster in this post. Everything below is mk4 as it was on 21 November, kept as a record. How I built the new cluster: [Building a Contabo k3s cluster with Terraform, Ansible and GitHub Actions](/blog/contabo-k3s-terraform-ansible-github-actions). How the databases moved: [the PostgreSQL cutover](/blog/k3s-cluster-migration-postgres-cutover).
+:::
+
+On 21 November 2026, every GitHub Actions job in my organization, **mrjithendar**, moved to **mk4**, my k3s cluster on Hetzner Cloud: 52 jobs in 10 repositories, from Terraform plans to Docker image builds. Each job got a fresh pod that was deleted when the job ended. This article shows how that's built and how it's deployed. It also covers everything that broke on the way there, on a single day, 21 November 2026.
 
 The building blocks are GitHub's **Actions Runner Controller (ARC)** in its newer "runner scale set" mode, two Helm charts, one Terraform file, a GitHub App, my own runner image, and a Docker daemon in every runner pod. Every code block below is copied from Git and names its file. The error messages are copied from real workflow runs, and the [references](#git-references) at the end link every commit.
 
@@ -65,7 +69,7 @@ At 15:17 UTC on 21 November, a few hours after the last fix below, I moved every
 
 ## Why runners on the cluster, and why not the way I tried first
 
-GitHub-hosted runners are good, but they live outside the cluster. Every image build starts with an empty cache, and the arm64 ones are a separate pool. I already run a 3-worker arm64 cluster that sits mostly idle between deploys, so it was the obvious place for CI.
+GitHub-hosted runners are good, but they live outside the cluster. Every image build starts with an empty cache, and the arm64 ones are a separate pool. I already ran a 3-worker arm64 cluster that sat mostly idle between deploys, so it was the obvious place for CI.
 
 I had tried self-hosted runners once before, and it went badly. On 29 October the runners were **systemd services on the old Minikube host**, the same machine that ran the cluster. The runner's README in the `aws-infra` repository still carries the warning:
 
@@ -127,7 +131,7 @@ Two settings shape this:
 
 ## The Terraform: `runners.tf`
 
-mk4's add-ons (Istio, cert-manager, Gatekeeper, monitoring, Argo CD and now the runners) are all `helm_release`s in one Terraform root, `minikube-infrastructure/`. A workflow applies it on every merge to `master`. The runners are one more file in that root.
+mk4's add-ons (Istio, cert-manager, Gatekeeper, monitoring, Argo CD and then the runners) were all `helm_release`s in one Terraform root, `minikube-infrastructure/`. A workflow applies it on every merge to `master`. The runners are one more file in that root.
 
 :::figure{caption="Figure 3. Two namespaces, a Secret, a NetworkPolicy and two Helm releases. The scale set waits for its NetworkPolicy and for Gatekeeper to admit privileged pods in its namespace."}
 ![What runners.tf creates. Inputs: the GitHub environment mk4 holds secrets RUNNERS_GITHUB_APP_ID, RUNNERS_GITHUB_APP_INSTALLATION_ID and RUNNERS_GITHUB_APP_PRIVATE_KEY, which create-mk-infrastructure passes as TF_VAR_github_runners_app_* (or a local apply exports the same variables), and vars/mk4.tfvars sets github_runners_config_url to https://github.com/mrjithendar. Inside runners.tf: two namespaces, runners-system with Pod Security baseline and runners with Pod Security privileged; kubernetes_secret_v1 runners_github_app with a precondition that all three values are set; kubernetes_network_policy_v1 runners allowing DNS and public egress only; helm_release arc_controller (release arc, controller chart 0.15.1); and helm_release arc_runners (release arc-runners, scale-set chart 0.15.1) built from values.yaml plus a yamlencode block with the config URL, the Secret, the scale set name and the controller ServiceAccount. arc_runners depends on arc_controller, the NetworkPolicy, and helm_release gatekeeper_constraints, which excludes namespace runners from the privileged container rule. On the right, build-runner-image runs on a GitHub-hosted ubuntu-24.04-arm runner, smoke-tests the tools and pushes ghcr.io/mrjithendar/mk4-runner:2.338.2-48743dc57f6a on master; the workflow checks that runners/values.yaml names that tag, and values.yaml also carries the dind sidecar layout without containerMode. terraform test runs github_runners, github_runners_without_app_fails and github_runners_bad_config_url_fails.](/images/mk4-github-runners/mk4-runners-terraform.svg)
@@ -174,7 +178,7 @@ resource "kubernetes_namespace_v1" "runners" {
 }
 ```
 
-`runners` started at `baseline` too. It became `privileged` for the Docker daemon ([issue 6](#6-no-docker-daemon)). Neither namespace is in the Istio mesh: nothing on mk4 calls a runner, and a runner calls nothing on mk4.
+`runners` started at `baseline` too. It became `privileged` for the Docker daemon ([issue 6](#6-no-docker-daemon)). Neither namespace was in the Istio mesh: nothing on mk4 called a runner, and a runner called nothing on mk4.
 
 ### The GitHub App's Secret, and a precondition
 

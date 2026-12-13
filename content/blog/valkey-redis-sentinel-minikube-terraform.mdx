@@ -51,15 +51,15 @@ sources:
 
 <Todo>Updated on 2026-11-14 for k3s on Hetzner Cloud from the kubernetes repository and read-only kubectl. On k3s the release runs two pods, not three, and automatic failover on the loss of the primary's node is gone ("What two pods cost"). The figures and the failover measurement are from the three-pod setup on Minikube and say so. A leftover claim data-valkey-2 is Pending in namespace redis.</Todo>
 
-Until November 2026, four applications on `mk4` (the cluster that runs this website, Harbor and RoboShop AI) each ran their own Redis: one single pod each, no replica, no failover, four passwords typed into four Secrets. This article explains how I replaced them with **one shared, highly available Valkey** (the open source, Redis-compatible fork): a primary and a replica on two nodes, Sentinel failover, a proxy that hides the failover from applications, and one ACL user and database range per application. Everything is installed from Terraform as Helm releases, next to the [shared PostgreSQL cluster](/blog/cloudnativepg-postgres-cluster-minikube-terraform) I built the same week.
+:::callout{type="info" title="Update, December 2026"}
+jithendar.com now runs on a k3s cluster at Contabo, and the same Terraform also installs this Valkey there. Everything below is `mk4`, the Hetzner cluster, as it was on 14 November, kept as a record. How I built the new cluster: [Building a Contabo k3s cluster with Terraform, Ansible and GitHub Actions](/blog/contabo-k3s-terraform-ansible-github-actions). How the databases moved: [the PostgreSQL cutover](/blog/k3s-cluster-migration-postgres-cutover).
+:::
+
+Until November 2026, four applications on `mk4` (the cluster that ran this website, Harbor and RoboShop AI at the time) each ran their own Redis: one single pod each, no replica, no failover, four passwords typed into four Secrets. This article explains how I replaced them with **one shared, highly available Valkey** (the open source, Redis-compatible fork): a primary and a replica on two nodes, Sentinel failover, a proxy that hides the failover from applications, and one ACL user and database range per application. Everything is installed from Terraform as Helm releases, next to the [shared PostgreSQL cluster](/blog/cloudnativepg-postgres-cluster-minikube-terraform) I built the same week.
 
 It is written for DevOps and SRE engineers who know Kubernetes basics (Pods, Services, StatefulSets, PersistentVolumeClaims) and have used Redis as a cache or a queue, but have not run it highly available.
 
-I built it on 9 November 2026 on Minikube, with three pods. A day later mk4 moved to **k3s on Hetzner Cloud** (one control-plane node and three `cax21` Arm workers), where it runs two. Everything below describes the k3s cluster, read from the repositories and from `kubectl` on 14 November 2026; measurements from the Minikube days are marked. Versions are what `mk4` runs, not recommendations: Valkey 9.1.0 (Redis protocol 7.2.4), chart `cloudpirates/valkey` 0.25.16, HAProxy 3.4, `redis_exporter` 1.95.0, RedisInsight 3.8.0, k3s v1.37.2+k3s1, Istio 1.30.7.
-
-:::callout{type="info" title="Update, 3 December 2026"}
-The same Terraform also installs this Valkey on the k3s cluster at Contabo, where the site now runs. Everything below is mk4 as it was on 14 November.
-:::
+I built it on 9 November 2026 on Minikube, with three pods. A day later mk4 moved to **k3s on Hetzner Cloud** (one control-plane node and three `cax21` Arm workers), where it ran two. Everything below describes that k3s cluster, read from the repositories and from `kubectl` on 14 November 2026; measurements from the Minikube days are marked. Versions are what `mk4` ran, not recommendations: Valkey 9.1.0 (Redis protocol 7.2.4), chart `cloudpirates/valkey` 0.25.16, HAProxy 3.4, `redis_exporter` 1.95.0, RedisInsight 3.8.0, k3s v1.37.2+k3s1, Istio 1.30.7.
 
 ## 1. Why one shared Redis
 
@@ -105,7 +105,7 @@ In 2024 Redis moved away from its BSD licence, and the Linux Foundation started 
 
 ### Why the cloudpirates chart
 
-I needed one chart that runs Valkey, Sentinel **and** a master proxy in the same pod, uses the official `valkey/valkey` image (multi-arch; `mk4` is arm64) and supports `existingSecret` for the admin password. `cloudpirates/valkey` does all three and is published as an OCI chart on Docker Hub.
+I needed one chart that runs Valkey, Sentinel **and** a master proxy in the same pod, uses the official `valkey/valkey` image (multi-arch; `mk4` was arm64) and supports `existingSecret` for the admin password. `cloudpirates/valkey` does all three and is published as an OCI chart on Docker Hub.
 
 ## 3. Architecture
 
@@ -479,7 +479,7 @@ As with PostgreSQL, the chart refuses to render with an empty list and the Terra
 
 ### 4.8 Monitoring
 
-`mk4`'s Prometheus has no Prometheus Operator, so the access chart adds a headless Service `valkey-metrics-pods` for DNS discovery of the three exporters (job `redis`). A Grafana dashboard (`platform-redis.json`) shows the replication group, memory, clients and commands per database. Four alerts:
+`mk4`'s Prometheus had no Prometheus Operator, so the access chart adds a headless Service `valkey-metrics-pods` for DNS discovery of the three exporters (job `redis`). A Grafana dashboard (`platform-redis.json`) shows the replication group, memory, clients and commands per database. Four alerts:
 
 | Alert | Fires when |
 |---|---|
@@ -594,7 +594,7 @@ One application at a time, in this order:
    - **Harbor jobservice** keeps queued and scheduled jobs in Redis. Scale jobservice to 0, then copy its old database 1 into new database 3 from inside the old pod with `MIGRATE valkey-master.redis.svc.cluster.local 6379 "" 3 5000 COPY AUTH2 harbor <password> KEYS ...` (keys from `SCAN`). Harbor's databases move 0→2, 1→3, 2→4, 5→5 in `harbor/values.yaml`.
 3. **Switch and check.** Point the application at `redis-<name>-credentials`, start it, and confirm it connects as its own user: `valkey-cli client list | grep user=<name>`. Only then delete the old StatefulSet or Deployment, Service, NetworkPolicy and Secret.
 
-All three moves were done on 9 November 2026, and no application on `mk4` runs its own Redis any more.
+All three moves were done on 9 November 2026, and after that no application on `mk4` ran its own Redis.
 
 The fourth tenant, the website itself, moved **out** of Redis the same day: sessions and rate limits now live in PostgreSQL, and its page caches are per process, so the site has no `REDIS_URL` at all. Its entry was removed from `redis_tenants`; the next apply deletes its ACL user and Secret. Its keys in database 0 stay until someone flushes them by hand, deliberately: a typo in a map key should never delete data.
 

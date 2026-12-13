@@ -3,13 +3,14 @@ title: "How jithendar.com runs: a self-hosted Next.js platform on Kubernetes"
 slug: nextjs-site-on-kubernetes
 description: "The architecture of this site after its WordPress compromise: Next.js on k3s on Hetzner Cloud, PostgreSQL, R2, the release path and its failure modes."
 seoTitle: "How jithendar.com Runs: Self-Hosted Next.js on Kubernetes"
+seoDescription: "How this site runs after a WordPress compromise: self-hosted Next.js on k3s with PostgreSQL and Cloudflare R2, the release path and its failure modes."
 author: jithendar-dharmapuri
 category: devops-sre
 tags: [Next.js, Kubernetes, PostgreSQL, Observability, Security]
 contentType: project
 status: review
 publishedAt: "2026-10-29T20:25:35+05:30"
-related: [projects/roboshop-ai]
+related: [projects/roboshop-ai, blog/how-i-built-jithendar-com, blog/ssg-isr-nextjs-jithendar-com, blog/caching-isr-ssg-image-optimisation-nextjs]
 ---
 <Todo>Draft for editorial review, checked against this repository at 6bc2304 and the live site on 2026-11-01. Before publishing: (1) decide on the Cloudflare finding: the apex is DNS-only today, so the old CDN, DDoS and hidden-IP claims were false. Either keep this text, or turn the proxy on, confirm SSL mode "Full (strict)" and edit the request path; (2) resolve the image pin: production runs :latest with imagePullPolicy Always while kustomization.yaml pins a digest; (3) confirm whether scheduled backups are enabled and whether a restore has been tested, then complete the Backups section; (4) add why you rebuilt the site and what you learned, in your own words, at the marked place; (5) add the four screenshots at the marked places, blurring IP addresses and emails; (6) say whether to mention plans to move this site off the single server. Tick Substantive update when you save.</Todo>
 

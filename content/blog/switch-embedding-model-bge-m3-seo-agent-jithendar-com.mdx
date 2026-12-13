@@ -2,7 +2,7 @@
 title: "Changing the Embedding Model Under a Live RAG System: bge-small to bge-m3 on jithendar.com"
 slug: switch-embedding-model-bge-m3-seo-agent-jithendar-com
 description: "Switching this site's seo-agent from bge-small to bge-m3 meant new similarity cutoffs, a shadow index and migrating stored news vectors in place."
-seoTitle: "Switching Embedding Models in Production: bge-small to bge-m3"
+seoTitle: "Changing Embedding Models in Production: bge-small to bge-m3"
 seoDescription: "One env var, five similarity cutoffs, two vector sizes and a trained classifier: how I prepared a live RAG system and news desk to move to bge-m3."
 author: jithendar-dharmapuri
 category: ai-engineering
@@ -31,6 +31,9 @@ sources:
     publisher: GitHub
   - title: "pgvector"
     url: https://github.com/pgvector/pgvector
+    publisher: GitHub
+  - title: "MOKS embedding benchmark, 20 November 2026 (report.md)"
+    url: https://github.com/mrjithendar/moks-sre-agent/blob/0ef46241fa22e01bc6ffd59f04a1aae7cac6b94e/docs/benchmarks/embeddings-2026-11-20/report.md
     publisher: GitHub
 ---
 <Todo>Drafted 2026-11-19 from moks-tech/moks-seo-agent 2a90fd7, moks-tech/moks-cms master and read-only checks on mk4. Production still runs bge-small. Before publishing: (1) fill in the bge-m3 row of the evaluation table (rag_eval.py on bge-m3) and the measured Ask floor; (2) after the jithendar.com switch and the full reindex, rewrite "Where this stands" and the rollout section in the past tense, with the real reindex time; (3) then set status to published with a publishedAt time.</Todo>
@@ -270,6 +273,35 @@ OLLAMA_EMBED_MODEL: bge-m3:567m
 ```
 
 It also adds an egress rule to `embeddings:11434` to seo-agent's NetworkPolicy. Then: restart seo-agent, run a full reindex, and let the news desk catch up over its next runs. To roll back, set `EMBEDDINGS_PROVIDER: onnx` and reindex. bge-small is still in the image.
+
+## How eight embedding setups compared on SRE documents
+
+There are numbers from the other side of the cluster too. On 20 November 2026, the day after I prepared this change, MOKS, my SRE portal, benchmarked eight embedding setups against keyword search alone: five models, three of them also without their query instruction or prefixes. The results are in [`docs/benchmarks/embeddings-2026-11-20/report.md`](https://github.com/mrjithendar/moks-sre-agent/blob/0ef46241fa22e01bc6ffd59f04a1aae7cac6b94e/docs/benchmarks/embeddings-2026-11-20/report.md) in moks-sre-agent.
+
+Three things to know before reading the table. The dataset is **81 synthetic SRE documents and 85 questions** with graded relevance, not this site's articles, so it says nothing directly about Ask the Blog. It ran on an **arm64 Mac** (macOS) with 4 torch threads per model, so the latency and memory columns are relative to that machine. And every model, bge-m3 included, ran in torch through sentence-transformers, not through Ollama as bge-m3 is served in the cluster: its quality numbers are comparable, its speed and memory aren't.
+
+| Model | Dims | nDCG@10 hybrid | nDCG@10 vector only | Recall@5 hybrid | Query p50 (ms) | Chunks/s | Peak RSS (MB) |
+|---|---|---|---|---|---|---|---|
+| keyword only (no model) | - | 0.885 | - | 0.859 | - | - | - |
+| all-MiniLM-L6-v2 | 384 | 0.921 | 0.890 | 0.893 | 3.1 | 120.12 | 818.8 |
+| bge-small-en-v1.5 | 384 | 0.921 | 0.896 | 0.875 | 6.0 | 32.99 | 911.9 |
+| bge-small-en-v1.5 (no instruction) | 384 | 0.924 | 0.883 | 0.877 | 6.3 | 31.86 | 863.4 |
+| bge-base-en-v1.5 | 768 | 0.920 | 0.915 | 0.885 | 16.4 | 12.66 | 1722.5 |
+| bge-base-en-v1.5 (no instruction) | 768 | 0.920 | 0.887 | 0.879 | 16.2 | 13.01 | 1441.2 |
+| e5-base-v2 | 768 | 0.919 | 0.902 | 0.880 | 15.5 | 12.58 | 1829.6 |
+| e5-base-v2 (no prefixes) | 768 | 0.922 | 0.911 | 0.882 | 15.8 | 12.86 | 1570.2 |
+| bge-m3 | 1024 | 0.923 | 0.927 | 0.879 | 53.7 | 3.64 | 2734.1 |
+
+"Hybrid" is keyword, exact identifiers and vectors fused, the way MOKS searches. Chunks/s is embedding throughput for 1,300-character chunks.
+
+What I read from it:
+
+- **Any model beat keyword search alone.** Every setup added 0.034 to 0.039 nDCG@10 in hybrid search, and the report's paired bootstrap (10,000 samples, 95% interval) marks every one of those gains as significant.
+- **In hybrid search, the model barely mattered.** No setup was significantly different from bge-m3: every interval includes zero.
+- **Vector-only search is where bge-m3 pulled ahead**, at 0.927. Three setups were significantly behind it there: all-MiniLM-L6-v2 and the two bge models without their query instruction.
+- **bge-m3 is the expensive one.** On that Mac it took 53.7 ms per query against bge-small's 6.0, embedded 3.64 chunks a second against 32.99, and peaked at about three times the memory.
+
+So the benchmark doesn't make bge-m3 a free upgrade. It's a bigger, slower model that pays off where vectors carry more of the search. The Ask floor in Step 4 is still measured on this site's own questions: this benchmark can't stand in for that.
 
 ## What I'd tell myself before starting
 

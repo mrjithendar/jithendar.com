@@ -1,8 +1,9 @@
 ---
-title: "RoboShop AI: a microservices storefront with an AI shopping assistant"
+title: "RoboShop AI: The RoboShop Microservices Demo Store, With an AI Shopping Assistant"
 slug: roboshop-ai
 description: A polyglot microservices store - TypeScript, Python, Java - with an AI shopping assistant, MCP tools and full observability, deployed with Argo CD.
-seoTitle: "RoboShop AI: Microservices Store with an AI Assistant"
+seoTitle: "RoboShop: Microservices Demo Store with an AI Assistant"
+seoDescription: "RoboShop is a demo robot store built as microservices: storefront, cart, catalogue, users, shipping and payments. RoboShop AI adds an AI assistant."
 author: jithendar-dharmapuri
 category: kubernetes
 tags: [Kubernetes, Argo CD, Microservices, MCP, Observability]
@@ -13,9 +14,19 @@ featuredImage:
   alt: RoboShop AI product collection grid with robot renders, demo prices and Add to cart buttons
   width: 1440
   height: 1420
-related: [blog/roboshop-ai-microservices-architecture]
+related: [blog/roboshop-ai-microservices-architecture, blog/roboshop-ai-architecture, blog/roboshop-ai-shopping-agent]
 ---
 <Todo>Review every statement below against the current repository before publishing, and add what you want readers to take away: why you built it and what you learned.</Todo>
+
+## What is RoboShop?
+
+RoboShop is a demo online store that sells robots. Instead of one application, it's built as a set of small services, each with one job and its own data: a storefront, user accounts, a product catalogue, a cart, shipping and payments. That split makes it a good practice project for Docker, Kubernetes, CI/CD and monitoring: you get real service-to-service calls, several databases and a message queue without building a shop from scratch.
+
+RoboShop AI is my version of it. It started from the open-source Robot Shop sample application (Apache 2.0) and keeps the same idea and the robot theme, with this set of services: a TypeScript storefront, a Python API gateway, MongoDB for accounts and the catalogue, Redis for carts, a Java shipping service on PostgreSQL, Razorpay for payments, and a shopping assistant called Moks. An MCP server lets AI clients search the catalogue and read the signed-in user's cart. The catalogue has twenty robots, and the product images are labelled concept renders.
+
+Two things are off until you switch them on: no language model is enabled by default (the super admin picks Amazon Bedrock or an approved Ollama endpoint in the admin area), and payments stay unavailable until Razorpay credentials are configured.
+
+## About this project
 
 RoboShop AI is a robot store I built as a set of independently deployable services. The code can be viewed on [GitHub](https://github.com/mrjithendar/roboshop-ai-app) as a portfolio showcase. It is proprietary: all rights are reserved, and it may not be used, copied, modified or redistributed without my written permission.
 
@@ -42,4 +53,4 @@ Metrics, logs and traces are collected with Prometheus, Grafana, Loki/Alloy, the
 
 ## Delivery
 
-Each workload has its own Dockerfile and Kubernetes manifest. Images are published to Amazon ECR from GitHub Actions, and applications are deployed from Git through an Argo CD catalog, so the cluster state is reviewed like code.
+Each workload has its own Dockerfile and Kubernetes manifest. Images are built by GitHub Actions and pushed to GitHub's container registry (`ghcr.io/mrjithendar`), and applications are deployed from Git through an Argo CD catalog, so the cluster state is reviewed like code.

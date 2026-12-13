@@ -2,8 +2,8 @@
 title: "LanceDB on Cloudflare R2 Next to pgvector: How the Copy Worked (Retired)"
 slug: lancedb-cloudflare-r2-seo-agent-admin-browser
 description: "What the LanceDB page in jithendar.com's admin shows: a copy of the pgvector article index on Cloudflare R2, one writer, one-row edits, and how the copy drifts."
-seoTitle: "LanceDB on Cloudflare R2: Embedded Vector Store, One Writer, Safe Admin Edits"
-seoDescription: "How the jithendar.com seo-agent keeps LanceDB on Cloudflare R2 as a copy of its pgvector index, edits one row safely, and what drift and latency showed."
+seoTitle: "LanceDB on Cloudflare R2 Next to pgvector (Retired)"
+seoDescription: "How the jithendar.com seo-agent kept LanceDB on Cloudflare R2 as a copy of its pgvector index, edited one row safely, and what drift and latency showed."
 author: jithendar-dharmapuri
 category: ai-engineering
 tags: [LanceDB, Vector Database, Cloudflare R2, pgvector, RAG, Embeddings, Python, AI Engineering]
@@ -15,6 +15,7 @@ featuredImage:
   width: 1922
   height: 1022
 related:
+  - blog/shared-hybrid-rag-platform-qdrant-bge-m3-k3s-hetzner
   - blog/switch-embedding-model-bge-m3-seo-agent-jithendar-com
   - blog/rag-evaluation-ask-the-blog-jithendar-com
   - blog/crewai-flows-crews-jithendar-com-seo-agent
@@ -38,10 +39,14 @@ sources:
 
 <Todo>Drafted 2026-11-24 from mrjithendar/moks-seo-agent 88bf4ea, mrjithendar/moks-cms 0336cc2 and read-only checks on mk4 the same day (details in docs/knowledge-sharing/lancedb-r2). Before publishing: (1) "How the copy drifted" reports two gaps: deleting an article never updates the copy, and publishing by hand in Admin → Posts never reindexes. Decide whether to fix either one, then update that section and the drift figure. (2) After the weekly reindex on Sunday 29 November (03:17 UTC), check that both stores match again, and update the counts in the text and the figures. (3) The page's own description still says "CrewAI memory and the article index", but memory isn't built: change the page or keep the note under "What the page shows". (4) The latency numbers come from six queries in one session. Measure again if a LanceDB retriever is planned. (5) Then set status to published with a publishedAt time.</Todo>
 
+:::callout{type="info" title="What replaced LanceDB, and then pgvector"}
+LanceDB went on 26 November 2026, and since early December the article index isn't in pgvector either. It's the `cms_content` collection in Qdrant, in the `rag` namespace of my shared RAG platform, embedded with bge-m3 and BM25: [how that platform works](/blog/shared-hybrid-rag-platform-qdrant-bge-m3-k3s-hetzner). `/admin/article-index` now lists the posts in that collection and the sync jobs. The rest of this post is a record of the LanceDB copy.
+:::
+
 The admin of jithendar.com has a page at `/admin/lancedb`. It shows one table, 3,179 rows, and a location that starts with `s3://`. This post explains what that data is, why it lives in LanceDB on Cloudflare R2 rather than only in PostgreSQL, how the page can edit it without doing damage, and what I found when I checked it against the live system on 24 November 2026.
 
 :::callout{type="warning" title="Update: I removed LanceDB on 26 November 2026"}
-Two days after I wrote this, I took LanceDB out completely. The article index now lives only in pgvector, `/admin/lancedb` redirects to a read-only browser of the pgvector chunks at `/admin/article-index`, and seo-agent no longer gets R2 keys. The rest of this post is how the copy worked while it existed, including how it drifted.
+Two days after I wrote this, I took LanceDB out completely. The article index then lived only in pgvector, `/admin/lancedb` redirects to a read-only browser of the pgvector chunks at `/admin/article-index`, and seo-agent no longer gets R2 keys. The rest of this post is how the copy worked while it existed, including how it drifted.
 :::
 
 The short version:

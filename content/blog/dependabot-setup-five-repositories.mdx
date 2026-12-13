@@ -31,6 +31,10 @@ sources:
 ---
 <Todo>(1) Every number and setting here was read from the five repositories and the GitHub API on 9 November 2026. Re-check the PR and alert counts in section 1 before publishing, because they change every Monday. (2) Section 10 says no repository requires status checks on its default branch, and that MOKS and RoboShop AI pin actions by tag instead of by commit SHA. Fix those or keep them as stated; the text must match whatever you choose. (3) tools still has an open Helm PR (#4) from before its Helm entry moved to the miniKube repository. Close it, or say why it stays open. (4) Add your own commentary, confirm the AI-assistance line against the AI use policy, then set status and publishedAt.</Todo>
 
+:::callout{type="info" title="Update, December 2026"}
+This post covers five repositories as they were on 9 November 2026. I now keep 13 public repositories under [github.com/mrjithendar](https://github.com/mrjithendar), and all five were renamed: `jithendar.com` is now `moks-cms` (the site's own content moved to a new `jithendar.com` repository), `moks` is `moks-sre-agent`, `roboshop-ai` is `roboshop-ai-app`, `tools` is `aws-infra`, and `kubernetes` is `k8s-deployments`. On 11 December 2026, 9 of the 13 have a `.github/dependabot.yml`; `ansible`, `aws-vpc`, `monitoring` and `jithendar.com` don't. Dependabot commits on their default branches since 15 October 2026, from git history: [YOUR NUMBER].
+:::
+
 I keep five public repositories on GitHub: this site (`jithendar.com`), the MOKS SRE agent (`moks`), the RoboShop AI microservices demo (`roboshop-ai`), the AWS infrastructure (`tools`) and my Kubernetes cluster, now k3s on Hetzner Cloud (`kubernetes`, called `miniKube` until November 2026). Together they use npm, pip, Gradle, Go modules, Docker images, Helm charts, Terraform providers and GitHub Actions. I don't have time to read changelogs for all of that, so Dependabot does the watching.
 
 This article shows how that works today: the actual `dependabot.yml` files, why each rule is there, what Dependabot does for security, where it breaks things, and an FAQ at the end.
@@ -477,8 +481,8 @@ Renovate can do more: regex managers for versions in scripts and workflows, rich
 
 ## Code
 
-- moks-cms (jithendar.com): [github.com/moks-tech/moks-cms](https://github.com/mrjithendar/moks-cms) (`.github/dependabot.yml`)
-- MOKS: [github.com/mrjithendar/moks-sre](https://github.com/mrjithendar/moks-sre-agent)
-- RoboShop AI: [github.com/mrjithendar/roboshop-ai](https://github.com/mrjithendar/roboshop-ai-app)
-- tools: [github.com/moks-tech/tools](https://github.com/mrjithendar/aws-infra)
-- kubernetes (formerly miniKube): [github.com/moks-tech/kubernetes](https://github.com/mrjithendar/k8s-deployments)
+- moks-cms (jithendar.com): [github.com/mrjithendar/moks-cms](https://github.com/mrjithendar/moks-cms) (`.github/dependabot.yml`)
+- MOKS: [github.com/mrjithendar/moks-sre-agent](https://github.com/mrjithendar/moks-sre-agent)
+- RoboShop AI: [github.com/mrjithendar/roboshop-ai-app](https://github.com/mrjithendar/roboshop-ai-app)
+- tools: [github.com/mrjithendar/aws-infra](https://github.com/mrjithendar/aws-infra)
+- kubernetes (formerly miniKube): [github.com/mrjithendar/k8s-deployments](https://github.com/mrjithendar/k8s-deployments)

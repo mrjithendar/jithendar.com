@@ -2,7 +2,7 @@
 title: "How I Added PyTorch to My SEO Agent Without Shipping PyTorch"
 slug: pytorch-onnx-reranker-seo-agent-ask-the-blog
 description: "PyTorch exports and checks a cross-encoder reranker for the jithendar.com SEO agent; ONNX Runtime runs it. The design, the gate, and what the eval measured."
-seoTitle: "PyTorch to ONNX: Adding a Cross-Encoder Reranker to a RAG Agent"
+seoTitle: "PyTorch to ONNX: A Cross-Encoder Reranker for a RAG Agent"
 seoDescription: "Use PyTorch to export and verify a cross-encoder, ship it as int8 ONNX, and gate it in production search: code, settings, image size and eval results."
 author: jithendar-dharmapuri
 category: ai-engineering
@@ -19,7 +19,7 @@ related:
   - blog/rag-eval-yaml-question-set-ask-the-blog
   - blog/rag-evaluation-ask-the-blog-jithendar-com
 sources:
-  - title: "moks-seo-agent pull request #31: cross-encoder reranker behind a live switch"
+  - title: "moks-seo-agent pull request #31 (archived repository): cross-encoder reranker behind a live switch"
     url: https://github.com/mrjithendar/moks-seo-agent/pull/31
     publisher: GitHub
   - title: "cross-encoder/ms-marco-MiniLM-L6-v2 model card"
@@ -43,9 +43,9 @@ sources:
 
 Ask the Blog is the assistant on jithendar.com that answers from my articles and cites the section it used. It runs in the **seo-agent**, a Python service next to the CMS, which also runs the SEO crews and the site's MCP server. When I asked myself how to bring PyTorch into it, the answer turned out to be: everywhere except the running service.
 
-This article walks through what I built in [pull request #31](https://github.com/mrjithendar/moks-seo-agent/pull/31), merged on 22 November 2026. PyTorch downloads, exports and checks a cross-encoder reranker. ONNX Runtime runs the result inside the seo-agent, behind a gate and a settings switch. I'll cover the dependency setup, the export and verification script, how the reranker fits into search, the gate that keeps search working when the model doesn't, and what the evaluation measured, including the part that didn't go the way I hoped.
+This article walks through what I built in [pull request #31](https://github.com/mrjithendar/moks-seo-agent/pull/31) (archived), merged on 22 November 2026. PyTorch downloads, exports and checks a cross-encoder reranker. ONNX Runtime runs the result inside the seo-agent, behind a gate and a settings switch. I'll cover the dependency setup, the export and verification script, how the reranker fits into search, the gate that keeps search working when the model doesn't, and what the evaluation measured, including the part that didn't go the way I hoped.
 
-Everything here is from commit `b69c3f5` of [moks-seo-agent](https://github.com/mrjithendar/moks-seo-agent), measurements on my laptop (an M3 Pro), two runs on GitHub's ARM runners, and read-only checks on mk4, the k3s cluster that runs the site, on 23 November.
+Everything here is from commit `b69c3f5` of [moks-seo-agent](https://github.com/mrjithendar/moks-seo-agent) (archived; the code moved back into [moks-cms](https://github.com/mrjithendar/moks-cms) under `seo-agent/` on 26 November 2026), measurements on my laptop (an M3 Pro), two runs on GitHub's ARM runners, and read-only checks on mk4, the k3s cluster that ran the site then, on 23 November.
 
 ## The short version
 
@@ -162,7 +162,7 @@ The runtime stage sets `RAG_RERANKER_DIR=/models/ms-marco-MiniLM-L6-v2`. Pods ne
 
 ## The PyTorch script: download, export, verify
 
-[`scripts/reranker_model.py`](https://github.com/mrjithendar/moks-seo-agent/blob/b69c3f584ad27126939b051deff80bfed26f0d21/scripts/reranker_model.py) is the only code that imports torch. The scripts folder is in `.dockerignore`, so it never reaches the image either.
+[`scripts/reranker_model.py`](https://github.com/mrjithendar/moks-cms/blob/c1064ee10242e4363109dd6754e946fe6d35153f/seo-agent/scripts/reranker_model.py) is the only code that imports torch. The scripts folder is in `.dockerignore`, so it never reaches the image either.
 
 ```bash
 uv sync --group train
@@ -268,7 +268,7 @@ Four decisions are packed into those lines:
 
 ## A gate that never fails a search
 
-An optional model in the request path needs to fail quietly. [`RerankGate`](https://github.com/mrjithendar/moks-seo-agent/blob/b69c3f584ad27126939b051deff80bfed26f0d21/app/reranker.py#L85-L172) decides, for each search, whether the reranker runs. If it doesn't, the gate says why:
+An optional model in the request path needs to fail quietly. [`RerankGate`](https://github.com/mrjithendar/moks-cms/blob/c1064ee10242e4363109dd6754e946fe6d35153f/seo-agent/app/reranker.py#L85-L172) decides, for each search, whether the reranker runs. If it doesn't, the gate says why:
 
 ```python
 # app/reranker.py (excerpt)

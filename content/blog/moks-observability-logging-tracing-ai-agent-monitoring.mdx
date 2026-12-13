@@ -47,9 +47,13 @@ sources:
     publisher: Anthropic
 ---
 
+:::callout{type="info" title="Update, December 2026"}
+jithendar.com now runs on a k3s cluster at Contabo, and MOKS came off mk4, the Hetzner cluster in this post, on 29 November. The review below is a record of MOKS on mk4 in early November. How I built the new cluster: [Building a Contabo k3s cluster with Terraform, Ansible and GitHub Actions](/blog/contabo-k3s-terraform-ansible-github-actions). How the databases moved: [the PostgreSQL cutover](/blog/k3s-cluster-migration-postgres-cutover).
+:::
+
 MOKS is the SRE agent and investigation portal I am building. An engineer asks about a namespace, and a LangGraph investigation reads live evidence from Kubernetes, Prometheus and Loki, searches the team's documentation and writes a report. When that takes 15 seconds instead of 5, or the report says "rule-based" although a model is configured, I want telemetry to say why.
 
-This article shows how MOKS observes itself with structured logs, metrics and OpenTelemetry traces, how one trace follows a question through every LangGraph node, tool call and model call, and what a review on the live mk4 cluster on 4 November 2026 found and fixed. mk4 was then a Minikube cluster on one server; since 10 November 2026 it runs on k3s on Hetzner Cloud (one control-plane node and three Arm workers), with the same observability stack reinstalled from the same Terraform. I label claims as **Implemented** (in code, usually tested), **Configured** (Helm chart or the cluster's `tools` repository), **Observed** (seen on mk4, from build `11d3e6a`) or **Not verified**.
+This article shows how MOKS observes itself with structured logs, metrics and OpenTelemetry traces, how one trace follows a question through every LangGraph node, tool call and model call, and what a review on the live mk4 cluster on 4 November 2026 found and fixed. mk4 was then a Minikube cluster on one server; from 10 November 2026 it ran on k3s on Hetzner Cloud (one control-plane node and three Arm workers), with the same observability stack reinstalled from the same Terraform. I label claims as **Implemented** (in code, usually tested), **Configured** (Helm chart or the cluster's `tools` repository), **Observed** (seen on mk4, from build `11d3e6a`) or **Not verified**.
 
 The fixes have since shipped. On 6 November Prometheus was scraping every MOKS pod (`up{job="moks"}` = 1), the new metrics were present, and Jaeger had not restarted since its new limits.
 
@@ -87,7 +91,7 @@ LangSmith is switched off in `backend/moks/llm/lc.py`, because LangChain's defau
 
 ## Two kinds of telemetry in the same backends
 
-MOKS's `prom_query`, `loki_logs` and `k8s_*` tools read the clusters it investigates, and on mk4 that is the same Prometheus and Loki that store MOKS's own telemetry.
+MOKS's `prom_query`, `loki_logs` and `k8s_*` tools read the clusters it investigates, and on mk4 that was the same Prometheus and Loki that stored MOKS's own telemetry.
 
 ```mermaid
 flowchart LR
@@ -300,7 +304,7 @@ The new rules are in `deploy/minikube/observability/prometheus/files/alerts.yml`
 | `MoksSearchDown`, `MoksSearchWriteBlocked`, `MoksIndexDeadLetters`, `MoksRetrievalFallingBack` | the knowledge search cluster is unreachable, read-only, losing index changes or answering with less than asked |
 | `MoksBackupOverdue`, `MoksBackupFailed`, `MoksDatabaseVolumeFilling` | backups and database disk |
 
-mk4 has no Alertmanager, so these notify nobody; that is a known gap, not a design choice. The dashboard, provisioned into Grafana's MOKS folder, gained panels for unused model answers, retries and fallbacks, embedding calls, event streams, the job backlog, the collector's span counts and MOKS warning and error lines.
+mk4 had no Alertmanager, so these notified nobody; that is a known gap, not a design choice. The dashboard, provisioned into Grafana's MOKS folder, gained panels for unused model answers, retries and fallbacks, embedding calls, event streams, the job backlog, the collector's span counts and MOKS warning and error lines.
 
 ## Investigating a slow or failed request, step by step
 
@@ -310,7 +314,7 @@ mk4 has no Alertmanager, so these notify nobody; that is a known gap, not a desi
 {namespace="moks"} | logfmt | event="investigation_finished" | duration_ms > 10000
 ```
 
-**2. Read the trace.** There is no Jaeger ingress on mk4; use a port-forward for the UI, or the API through the Kubernetes API server. The longest `node` is where the time went, `llm.complete` shows model latency and tokens, and a `tool` span whose `moks.outcome` is not `ok` names the failing dependency.
+**2. Read the trace.** There was no Jaeger ingress on mk4; use a port-forward for the UI, or the API through the Kubernetes API server. The longest `node` is where the time went, `llm.complete` shows model latency and tokens, and a `tool` span whose `moks.outcome` is not `ok` names the failing dependency.
 
 ```bash
 kubectl get --raw \
@@ -367,7 +371,7 @@ The MOKS backend suite passed with the changes, apart from three web-terminal He
 
 ## Remaining limitations
 
-- Jaeger stores traces in memory only, and mk4 has no Alertmanager.
+- Jaeger stores traces in memory only, and mk4 had no Alertmanager.
 - Claude calls through the Anthropic SDK have no HTTP child spans and no retry count.
 - Skills have no span of their own beyond `node skills` and their tool calls.
 - The investigation id is not in Loki, only the trace id, so with tracing off a run's Loki lines can only be found by time.
