@@ -33,6 +33,9 @@ spec:
           env:
             - { name: LAB_TOOL_CACHE_DIR, value: /var/cache/lab-tools }
             - { name: LAB_TOOL_CACHE_PORT, value: "8080" }
+            # Package mirrors on (owner 2026-12-14): PyPI for the Python sets, npm for the npm tools (moks-cms D-235, D-244).
+            # terraform and brew stay off until the owner names them.
+            - { name: LAB_TOOL_CACHE_MIRRORS, value: "pypi,npm" }
           # Second copy of every tool in R2 + the manifest site backups copy (moks-cms D-236, KAN-107). Optional: without
           # the Secret the cache works as before. Owner creates Secret lab-tool-cache-r2 with LAB_TOOL_CACHE_R2_BUCKET
           # (the media bucket), LAB_TOOL_CACHE_R2_ENDPOINT, LAB_TOOL_CACHE_R2_ACCESS_KEY_ID and
