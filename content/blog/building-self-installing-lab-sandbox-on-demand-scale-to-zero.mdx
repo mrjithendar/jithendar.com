@@ -1,0 +1,184 @@
+---
+title: "Building the Self-Installing Lab: On-Demand Pods, Scale to Zero and Every Popular Language"
+slug: building-self-installing-lab-sandbox-on-demand-scale-to-zero
+description: "How I'm building the jithendar.com lab that installs its own tools: what runs on demand, what scales to zero with KEDA, languages and the build order."
+seoTitle: "Building a Self-Installing Lab Sandbox on Kubernetes"
+seoDescription: "The build plan for an offline Kubernetes lab sandbox: on-demand Job pods, KEDA scale to zero for the tool cache and emulators, and 20+ languages via mise."
+author: jithendar-dharmapuri
+category: devops-sre
+tags: [Kubernetes, KEDA, Sandbox, DevOps, Emulators, mise, Jira, CrewAI]
+contentType: analysis
+status: draft
+related:
+  - blog/self-installing-lab-sandbox-offline-tool-cache-emulators
+  - blog/keda-autoscaling-requests-per-second-jithendar-com
+  - blog/run-untrusted-python-k3s-gvisor-sandbox-pods
+sources:
+  - title: "Jobs"
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/job/
+    publisher: Kubernetes
+  - title: "Automatic cleanup for finished Jobs (ttlSecondsAfterFinished)"
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/ttlafterfinished/
+    publisher: Kubernetes
+  - title: "Scaling deployments, StatefulSets and custom resources"
+    url: https://keda.sh/docs/latest/concepts/scaling-deployments/
+    publisher: KEDA
+  - title: "KEDA HTTP add-on"
+    url: https://github.com/kedacore/http-add-on
+    publisher: KEDA
+  - title: "PostgreSQL scaler"
+    url: https://keda.sh/docs/latest/scalers/postgresql/
+    publisher: KEDA
+  - title: "mise: dev tools"
+    url: https://mise.jdx.dev/dev-tools/
+    publisher: mise
+---
+
+<Todo>Written 2026-12-13. Nothing here is built yet. Tracked in Jira KAN-90 (sub-tasks KAN-91 to KAN-101 and KAN-105).
+
+Before publishing:
+1. Decide whether to publish with the plan article, or after steps 1 and 2 are live (then switch to past tense and add real install times and cold-start times).
+2. Check that the KEDA HTTP add-on is still maintained and supports scale to zero for the version on the cluster.
+3. Check how the lab manager actually records runs before keeping the sentence about the PostgreSQL scaler; if runs aren't in a table, change it to the Prometheus scaler.
+4. Fill in the owner settings (idle time, wake timeout, image size cap) once chosen, or leave them as open questions.</Todo>
+
+In [the plan](/blog/self-installing-lab-sandbox-offline-tool-cache-emulators) I described a lab sandbox that installs the tools an article needs without internet access: a tool cache, Homebrew, cloud emulators and fallbacks at every layer. This post is the other half: how I'm building it, in what order, and how I keep it from costing money when nobody is using it.
+
+The question I asked first was simple. Does any of this have to run all the time?
+
+::toc
+
+## What runs on demand, and what can stop
+
+Lab runs are already on demand. The seo-agent's lab manager creates one Kubernetes Job for each run, the pod does its work in a fresh scratch folder, and the Job is deleted when it finishes. Between drafts there is no lab pod at all. I'm keeping that.
+
+The plan adds two kinds of long-lived services: the tool cache, which is the only thing allowed to download, and a shared pool of heavy emulators. Those are what would sit idle.
+
+| Part | How it runs | Why |
+|---|---|---|
+| Lab pod | On demand: one Job per run, deleted afterwards | Every run starts clean, as today |
+| Emulator sidecars (moto, MinIO, Azurite, fake-gcs, Postgres, Valkey…) | On demand, inside the run's pod | They start and stop with the run |
+| Tool cache | Scales to zero | Its storage persists, so nothing is lost while it's down |
+| Shared emulator pool (LocalStack, Redpanda, OpenSearch, Keycloak, vcluster…) | Scales to zero | These are the heavy ones and the real memory cost |
+
+## Scale to zero with KEDA
+
+KEDA already scales the site on requests per second, so I don't need a new tool. The tool cache and every service in the shared pool get a minimum of zero replicas.
+
+```mermaid
+sequenceDiagram
+  participant Crew as Editorial crew
+  participant LM as Lab manager
+  participant K as KEDA
+  participant C as Tool cache / emulator
+  participant Pod as Lab pod (Job)
+  Crew->>LM: Run these commands
+  LM->>LM: Scan commands: tools and emulators needed
+  LM->>K: Signal demand
+  K->>C: Scale 0 → 1
+  LM->>C: Wait for health check (wake timeout)
+  LM->>Pod: Start Job
+  Pod->>C: Install tools / use emulator
+  Pod-->>LM: Results
+  LM->>LM: Delete Job
+  Note over K,C: After the idle time, KEDA scales back to 0
+```
+
+The two services wake up differently:
+
+- **Tool cache.** It speaks HTTP, so the KEDA HTTP add-on fits. Its interceptor holds the first request while the pod starts, then passes it through.
+- **Emulators.** Kafka, Postgres and LDAP don't speak HTTP, so the interceptor can't help. Instead the lab manager records which emulators a run needs, and KEDA scales each emulator on the number of active runs that asked for it.
+
+Before running any command, the lab manager waits for the health check. If the service doesn't come up within the wake timeout, the run doesn't fail silently. It gets an "emulator did not start" result, and the fallback runner from the plan tries the next option, such as moto instead of LocalStack.
+
+The trade-off is a slower first run after a quiet period. LocalStack and OpenSearch take the longest to start. For a lab that checks a few drafts a day, I'm fine with that.
+
+If the shared pool still costs too much, I can switch it off. Then only the light sidecars run, and articles that need a heavy emulator get "can't verify in the lab". That's a setting, not a code change.
+
+The idle time before scaling down and the wake timeout for each service are settings I fill in. I'm not baking numbers into code.
+
+## Every popular programming language
+
+The first plan was mostly about DevOps tools. But articles also show Rust, Java, C#, Go and Ruby, and the lab should be able to run those too.
+
+| Language | Toolchain | Packages |
+|---|---|---|
+| Python | CPython, several versions | pip, uv, poetry |
+| JavaScript / TypeScript | Node.js LTS, Deno, Bun | npm, pnpm, yarn |
+| Go | go | Go modules |
+| Rust | rustc, cargo | crates.io |
+| Java / Kotlin / Scala | OpenJDK LTS, kotlinc, scala | Maven, Gradle, sbt |
+| C / C++ | gcc, clang | make, cmake, conan |
+| C# / F# | .NET SDK | NuGet |
+| Ruby, PHP, Perl, Lua | ruby, php, perl, lua | gem, composer, cpanm, luarocks |
+| Swift, Dart, Zig | Linux toolchains | SwiftPM, pub, zig build |
+| Elixir, Haskell, R, Julia | OTP, GHC, R, julia | hex, cabal, CRAN, Pkg |
+| Shell, SQL, WebAssembly | bash, pwsh, sqlite3, duckdb, wasmtime | n/a |
+
+How it works:
+
+- **Built-in vs on demand.** Python, Node.js, Go, gcc and bash are built into the image because most articles use them. Everything else installs on demand.
+- **mise as the version manager.** An article can ask for `java 21` or `node 22`, and mise installs that exact version. Its downloads go through the tool cache with checksums, never straight from the lab pod.
+- **Registry mirrors in the cache.** PyPI, npm, the Go module proxy, crates.io, Maven Central, NuGet, RubyGems and the rest are mirrored in the cache. Lock files and checksums are enforced wherever the ecosystem supports them.
+- **Language detection.** The code fence's language tag (`rust`, `java`, `csharp`) tells the lab which toolchain to install before the code runs.
+- **Fallbacks.** If the requested version isn't available, the lab uses the nearest one and the fact check names it as a warning. If no version is available, the result is "can't verify in the lab".
+
+JDKs, .NET, Swift and GHC are large, so how many versions the cache keeps is a decision about storage, not code.
+
+## How the work is split
+
+I track the work in Jira as one parent task with a sub-task for each step, so each step can ship and be verified on its own.
+
+| Ticket | Step | Depends on |
+|---|---|---|
+| KAN-91 | Owner decisions: image size cap, download sites, cache storage, approvals | Nothing; steps 1 and 2 need the first three |
+| KAN-92 | 1. Linux tools and the Python base set built into the lab image | Image size cap |
+| KAN-93 | 2. Tool cache, network rules, fallback runner, DevOps tools and cloud CLIs | Step 1 |
+| KAN-94 | 3. Mirrors (apt, pip, npm, Terraform providers) and Homebrew | Step 2 |
+| KAN-95 | 4. New fact-check flags and the writer's tool list | Step 2 |
+| KAN-96 | 5. Emulator sidecars per run | Step 2 |
+| KAN-97 | 6. Claude CLI research mode | Step 2 |
+| KAN-98 | 7. Shared emulator pool | Step 5 |
+| KAN-99 | 8. Failover for the lab pod itself | Step 1 |
+| KAN-100 | 9. Optional container-build sidecar | Owner OK for privileged pods |
+| KAN-101 | Programming languages | Steps 2 and 3 |
+| KAN-105 | On-demand pods and scale to zero | Steps 2 and 7 |
+
+```mermaid
+flowchart LR
+  d["Decisions<br/>KAN-91"] --> s1["1. Image tools"]
+  s1 --> s2["2. Tool cache +<br/>fallback runner"]
+  s1 --> s8["8. Pod failover"]
+  s2 --> s3["3. Mirrors +<br/>Homebrew"]
+  s2 --> s4["4. Fact-check flags"]
+  s2 --> s5["5. Sidecars"]
+  s2 --> s6["6. Claude CLI research"]
+  s3 --> lang["Languages"]
+  s5 --> s7["7. Shared pool"]
+  s2 --> z["Scale to zero"]
+  s7 --> z
+```
+
+Steps 1 and 2 come first because missing tools caused most of the failed drafts. Scale to zero lands with the tool cache, not after it. Otherwise the cache would run around the clock from the day it ships.
+
+## How each step ships
+
+Every step follows the same routine I use for the rest of the CMS:
+
+1. A decision file and a progress file in the repo, so the reason for each choice stays next to the code.
+2. One pull request per step, based on master, with a CI test that proves the step works. For the fallback runner, CI blocks the first choice of each layer on purpose and checks that the next option runs and the result says so. For languages, CI compiles and runs a hello world in every language in the table.
+3. Merge, release, and check that the running agent has the new image, not just that `:latest` moved.
+4. A real lab run on a real draft. A step isn't done until a draft that needed it passes the lab check.
+5. Run logs in words and Grafana panels for installs, cache hits, fallbacks and cold starts, so I can see what the lab did without reading pod logs.
+
+## What I decide before anything gets built
+
+Most of the open questions aren't technical, and the first steps can't start without them:
+
+- How large the lab image may get, which decides how much is built in and how much installs on demand
+- Which download sites the tool cache may reach
+- Where the cache stores files (a volume or R2) and how much space it gets
+- The idle time before the cache and the pool scale down, and how long a run waits for them to wake
+- Whether the shared pool runs at all, or the lab uses sidecars only
+
+Once steps 1 and 2 are live, I'll update this post with real install times, real cold-start times, and whatever broke on the way.
