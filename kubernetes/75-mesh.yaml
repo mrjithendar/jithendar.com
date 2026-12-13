@@ -84,6 +84,8 @@ spec:
       - lab-pool-openldap
       - lab-pool-prometheus
       - lab-pool-otel
+      - lab-pool-kafka
+      - lab-pool-elasticsearch
   policyTypes:
   - Ingress
   - Egress
