@@ -17,16 +17,20 @@ the articles and images a push added or changed).
    PUT /api/v1/posts/by-path/<collection>/<slug>.mdx. A new slug goes to the editorial calendar (source git): the CMS
    adds images where it has none and checks it (fact check, rules, image audit); it becomes a DRAFT in Admin → Posts
    once it is ready for review, whatever the file's status says. A post that is still a draft or in review is updated
-   from the file (and checked again). A published, scheduled or archived post is left
-   alone: edit those in Admin → Posts. Nothing is ever published from here.
+   from the file (and checked again). A published, scheduled or archived post is left alone, unless --update-live is
+   given (CI does on every push, KAN-46): then its content is updated from the file and readers see it at once (the
+   CMS clears Cloudflare's copy); its status and publication date never change. The CMS refuses a live update while the
+   file still has a blank such as [YOUR NUMBER] or [ASK JITHENDAR: …], and keeps the post's cover when the file has no
+   featuredImage (moks-cms D-200). Nothing is ever published from here.
 
 Images go first, because the site refuses an article whose image it does not have. An article that names a related
 post which is sent in the same run is tried again after the others. Articles that name each other (A relates to B and
 B to A) are each created without those related posts first, then sent whole, so they end up linked both ways.
 
-The key (Admin → API keys, created by an admin) needs the scopes images:write and posts:draft. A posts:draft key cannot
-publish, schedule or delete, so a leaked CI secret cannot change an article readers see; with images:write it can
-replace an image on a live page.
+The key (Admin → API keys, created by an admin) needs the scope images:write, and posts:write for --update-live
+(posts:draft is enough without it). A posts:draft key cannot publish, schedule, delete or change a live post; a
+posts:write key can change live posts but still cannot publish a draft from a file. With --update-live, a live post
+the site did not update (a posts:draft key, a post in the trash) is reported as refused, so the run fails and says why.
 
 Options:
   --site URL         the site (default: https://<host in site.json>)
@@ -34,6 +38,7 @@ Options:
   --no-images        send articles only
   --all-posts        send every article file under content/ (and the images they use), not only the ones named
   --create-only      create new drafts but never change an existing post
+  --update-live      also update published, scheduled and archived posts from their files (key scope posts:write)
   --dry-run          say what would be sent; send nothing (the image comparison still asks the site)
   --summary FILE     also write the report there as Markdown (default: $GITHUB_STEP_SUMMARY when set)
 
@@ -247,7 +252,7 @@ def post_target(file: Path) -> tuple[str, str] | None:
     return None
 
 
-def push_posts(api: Api, files: list[Path], create_only: bool, dry_run: bool) -> dict:
+def push_posts(api: Api, files: list[Path], create_only: bool, dry_run: bool, update_live: bool = False) -> dict:
     report = {"results": [], "failed": [], "not_articles": []}
     pending: list[tuple[Path, str, str]] = []
     for file in files:
@@ -262,7 +267,9 @@ def push_posts(api: Api, files: list[Path], create_only: bool, dry_run: bool) ->
         report["results"] = [(f"/{collection}/{slug}", "would send", "") for _, collection, slug in pending]
         return report
 
-    query = "?mode=create" if create_only else ""
+    query = "?mode=create" if create_only else "?live=1" if update_live else ""
+    # A post this run created or updated without some related posts is sent whole once they exist.
+    whole = "?live=1" if update_live and not create_only else ""
 
     def send(collection: str, slug: str, body: bytes, mode: str) -> tuple[int, dict]:
         status, payload = api.call("PUT", f"/api/v1/posts/by-path/{collection}/{slug}.mdx{mode}", body, "text/markdown; charset=utf-8")
@@ -279,8 +286,16 @@ def push_posts(api: Api, files: list[Path], create_only: bool, dry_run: bool) ->
         if calendar.get("state"):
             action = f"{action} → calendar ({str(calendar['state']).replace('_', ' ')})"
             admin = calendar.get("admin") or admin
-        report["results"].append((result.get("url") or f"/{collection}/{slug}", action, note or result.get("reason") or admin))
+        url = result.get("url") or f"/{collection}/{slug}"
+        if update_live and result.get("action") == "skipped":
+            # Asked to update it and it was not: a key without posts:write, or a post in the trash. Say so and fail.
+            report["failed"].append((str(file_of[(collection, slug)]), f"{url} was not updated: {result.get('reason') or 'skipped'}"))
+            return
+        if result.get("action") in ("updated", "unchanged") and result.get("status") not in (None, "draft", "review"):
+            action = f"{action} (live, {result['status']})"
+        report["results"].append((url, action, note or result.get("reason") or admin))
 
+    file_of = {(collection, slug): file for file, collection, slug in pending}
     # Round after round while an article's related post is created later in the run.
     waiting: list[tuple[Path, str, str, int, dict]] = []
     while pending:
@@ -299,10 +314,10 @@ def push_posts(api: Api, files: list[Path], create_only: bool, dry_run: bool) ->
         if not progress:
             break
 
-    # The rest name each other (A relates to B, B to A), so none can go first. Create each without the related posts
-    # that are still waiting, then send the whole file again: the post is now a draft this run made, so it is updated.
+    # The rest name each other (A relates to B, B to A), so none can go first. Create (or update) each without the
+    # related posts that are still waiting, then send the whole file again once they all exist.
     waiting_refs = {f"{collection}/{slug}" for _, collection, slug in pending}
-    linked: list[tuple[Path, str, str]] = []
+    linked: list[tuple[Path, str, str, str]] = []
     for file, collection, slug, status, payload in waiting:
         text = file.read_text(encoding="utf-8")
         without = drop_related(text, waiting_refs - {f"{collection}/{slug}"})
@@ -310,18 +325,18 @@ def push_posts(api: Api, files: list[Path], create_only: bool, dry_run: bool) ->
             report["failed"].append((str(file), reason_of(status, payload)))
             continue
         status, payload = send(collection, slug, without.encode("utf-8"), query)
-        if status == 200 and (payload.get("data") or {}).get("action") == "created":
-            linked.append((file, collection, slug))
+        if status == 200 and (payload.get("data") or {}).get("action") in ("created", "updated"):
+            linked.append((file, collection, slug, payload["data"]["action"]))
         elif status == 200:
             answered(collection, slug, payload)
         else:
             report["failed"].append((str(file), reason_of(status, payload)))
-    for file, collection, slug in linked:
-        status, payload = send(collection, slug, file.read_bytes(), "")
+    for file, collection, slug, first in linked:
+        status, payload = send(collection, slug, file.read_bytes(), whole if first == "updated" else "")
         if status == 200:
-            answered(collection, slug, {"data": {**(payload.get("data") or {}), "action": "created"}}, "created first without the related posts that name it back, then sent whole")
+            answered(collection, slug, {"data": {**(payload.get("data") or {}), "action": first}}, f"{first} first without the related posts that name it back, then sent whole")
         else:
-            report["failed"].append((str(file), "created as a draft without its related posts, then refused: " + reason_of(status, payload)))
+            report["failed"].append((str(file), f"{first} without its related posts, then refused: " + reason_of(status, payload)))
     return report
 
 
@@ -410,6 +425,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--no-images", action="store_true")
     parser.add_argument("--all-posts", action="store_true")
     parser.add_argument("--create-only", action="store_true")
+    parser.add_argument("--update-live", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--summary", default=os.environ.get("GITHUB_STEP_SUMMARY"))
     parser.add_argument("posts", nargs="*", type=Path, metavar="file", help="article (content/<collection>/<slug>.mdx) or image (public/images/…)")
@@ -421,7 +437,7 @@ def main(argv: list[str]) -> int:
             raise Stop(f"{site}: the key is only ever sent over https")
         key = os.environ.get("JITHENDAR_API_KEY", "").strip()
         if not key:
-            raise Stop("JITHENDAR_API_KEY is not set (Admin → API keys: scopes images:write and posts:draft)")
+            raise Stop("JITHENDAR_API_KEY is not set (Admin → API keys: scopes images:write and posts:write, or posts:draft without --update-live)")
         api = Api(site, key)
         images_dir = Path(args.images_dir)
         named_images = [f for f in args.posts if f.resolve().is_relative_to(images_dir.resolve())]
@@ -429,7 +445,7 @@ def main(argv: list[str]) -> int:
         if args.all_posts:
             files += [f for c in COLLECTIONS for f in sorted((ROOT / "content" / c).glob("*.mdx"))]
         images = None if args.no_images else push_images(api, images_dir, files, named_images, args.dry_run)
-        posts = push_posts(api, files, args.create_only, args.dry_run) if files else None
+        posts = push_posts(api, files, args.create_only, args.dry_run, args.update_live) if files else None
     except Stop as stop:
         print(f"push-content: {stop}", file=sys.stderr)
         return 2

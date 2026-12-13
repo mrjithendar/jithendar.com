@@ -53,9 +53,10 @@ scripts/check-content.sh                             # the CMS image named in ku
 and no restart. The same script works from a laptop:
 
 ```bash
-export JITHENDAR_API_KEY=jk_…                         # Admin → API keys: images:write + posts:draft
+export JITHENDAR_API_KEY=jk_…                         # Admin → API keys: images:write + posts:write
 scripts/push-content.py --dry-run                     # which images would be sent
 scripts/push-content.py content/blog/my-post.mdx      # images first, then this article
+scripts/push-content.py --update-live content/blog/my-post.mdx   # also when that post is live (CI does this)
 scripts/push-content.py --all-posts --create-only     # every article that is not a post yet; changes none
 ```
 
@@ -63,8 +64,12 @@ scripts/push-content.py --all-posts --create-only     # every article that is no
   file it was sent, so only new and changed files are uploaded. A PNG is stored as lossless WebP (the same pixels,
   about half the size); keep writing the `.png` path in articles. An image that is removed here stays on the site.
 - **Articles** in `content/{blog,news,projects}/`: a new one becomes a **draft**, whatever its `status` says; a post
-  that is still a draft or in review is updated from the file; a published post is left alone (edit it in
-  Admin → Posts). Nothing is published from here. Pages and author profiles are edited in the admin.
+  that is still a draft or in review is updated from the file. With `--update-live` (every push to master) a
+  published post is updated from its file too, and readers see the change when the run ends: its status and
+  publication date stay, a file without `featuredImage` keeps the post's cover, and a file that still has a blank such
+  as `[YOUR NUMBER]` is refused (the live post stays as it was). The file is the source: change live posts here, not
+  only in the admin, or the next push of that file replaces the admin edit. Nothing is published from here: new
+  articles are still published by hand. Pages and author profiles are edited in the admin.
 
 ## The CrewAI configuration (`crewconfig/`)
 
@@ -135,8 +140,10 @@ kubectl -n rag get secret rag-secrets -o jsonpath='{.data.LITELLM_MASTER_KEY}' |
 The workflows need these, which moved here from moks-cms:
 
 - **Content push** (content.yml): secret `JITHENDAR_API_KEY`, an API key created by an admin in Admin → API keys with
-  the scopes `images:write` and `posts:draft`. It needs a moks-cms release that has `PUT /api/v1/images/…` and
-  `PUT /api/v1/posts/by-path/…`, and storage configured (Admin → Storage). Without the secret the run fails.
+  the scopes `images:write` and `posts:write` (`posts:draft` is enough for new articles and drafts, but then a push
+  that changes a live post fails and names it). It needs a moks-cms release that has `PUT /api/v1/images/…`,
+  `PUT /api/v1/posts/by-path/…` and D-200 (covers kept, blanks refused on live posts), and storage configured (Admin →
+  Storage). Without the secret the run fails.
 - **CrewAI configuration** (crewconfig.yml, deploy-kubernetes.yml, check.yml): secret `JITHENDAR_CREWAI_KEY`, an admin's
   API key (Admin → API keys) with the scopes `crewai:read` and `crewai:import`. Without it the configuration is checked,
   not restored. For editing from the admin: a fine-grained GitHub token with Contents and Pull requests (read and write)

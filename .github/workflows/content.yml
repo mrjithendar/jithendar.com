@@ -12,15 +12,20 @@ name: content
 #    only what this push added or changed:
 #    - each added or changed article is sent as its file: a new one goes to the editorial calendar (source git), gets
 #      images where it has none and its checks, and becomes a DRAFT in Admin → Posts once ready for review; a post that
-#      is still a draft is updated (and checked again); a published post is left alone (edit and publish it in the admin);
+#      is still a draft is updated (and checked again); a PUBLISHED (or scheduled, archived) post is updated from the
+#      file at once (--update-live, KAN-46): readers see the change when this run ends, with no step in the admin. Its
+#      status and publication date never change; a file without featuredImage keeps the post's cover; a file that
+#      still has a blank such as [YOUR NUMBER] is refused and the live post stays as it was (moks-cms D-200). The file
+#      is the source: an edit made only in the admin is replaced the next time that file is pushed;
 #    - the images those articles use, and each added or changed file under public/images/, go to R2 (a file the site
 #      already has with the same bytes is not sent again).
 #    Documents and media (PDF, MP4, WebM, MP3) go the same way; a file over 20 MB goes straight to R2 (presigned
 #    upload), and a file over 50 MB belongs in Git LFS (.gitattributes), which this checkout fetches.
 #    A manual run sends every article that is not a post yet (and the images they use), and changes no existing post.
-#    Then you review the drafts in Admin → Posts and publish them yourself.
-#    It needs the repository secret JITHENDAR_API_KEY (Admin → API keys, scopes images:write and posts:draft; such a
-#    key cannot publish or delete).
+#    New articles are still reviewed and published by hand in Admin → Posts.
+#    It needs the repository secret JITHENDAR_API_KEY (Admin → API keys, scopes images:write and posts:write; such a
+#    key can change live posts but cannot publish a draft from a file or delete). With a posts:draft key, a push that
+#    changes a live post fails and names the post: nothing on the live site changes.
 #
 # The moks-cms image the check starts is public on ghcr.io: no registry login.
 
@@ -64,13 +69,14 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          [[ -n "$JITHENDAR_API_KEY" ]] || { echo "::error::Secret JITHENDAR_API_KEY is not set (Admin → API keys, scopes images:write and posts:draft)"; exit 1; }
+          [[ -n "$JITHENDAR_API_KEY" ]] || { echo "::error::Secret JITHENDAR_API_KEY is not set (Admin → API keys, scopes images:write and posts:write)"; exit 1; }
           if [[ "$EVENT" == push && -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             # Added or modified articles and images of this push. Deleted files are not sent: the post or image stays
             # until an editor removes it.
             mapfile -t files < <(git diff --name-only --no-renames --diff-filter=AM "$BEFORE" "$GITHUB_SHA" -- 'content/blog/*.mdx' 'content/news/*.mdx' 'content/projects/*.mdx' 'public/images/**')
             if [[ ${#files[@]} -eq 0 ]]; then echo "No added or changed articles or images in this push."; exit 0; fi
-            python3 scripts/push-content.py --site "$SITE_URL" "${files[@]}"
+            # Live posts too: what is merged to master is what readers see (KAN-46).
+            python3 scripts/push-content.py --site "$SITE_URL" --update-live "${files[@]}"
           else
             # Manual run, or a push whose range is unknown: every article that is not a post yet, and no existing post is changed.
             python3 scripts/push-content.py --site "$SITE_URL" --all-posts --create-only
