@@ -105,6 +105,9 @@ data:
   # Sandbox lab runs install `install = "cache"` tools from the tool cache (seo-agent-45-lab-tool-cache.yaml, moks-cms
   # D-225). Empty = off. SEO_LAB_INSTALL_ATTEMPTS / SEO_LAB_INSTALL_WAIT_SECONDS are unset: one try, no wait.
   SEO_LAB_TOOL_CACHE_URL: http://lab-tool-cache.jithendar.svc.cluster.local:8080
+  # How long a lab pod may take to start before its command's time begins (moks-cms D-226). A node's first pull of the
+  # 636 MB lab image took 97 s and 94 s on 2026-12-13; 180 s covers that with room. Owner: recommended value, to review.
+  SEO_LAB_START_TIMEOUT_SECONDS: "180"
 ---
 # Ephemeral lab Job templates (namespace jithendar): spawned on demand by seo-agent-manager and deleted immediately after
 # returning their redacted command output and optional PNG/GIF capture. The lab image is published only as :latest

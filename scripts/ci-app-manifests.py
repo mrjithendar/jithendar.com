@@ -34,6 +34,7 @@ APPLY = {
     ("apps", "StatefulSet"),
     ("", "Service"),
     ("", "ConfigMap"),
+    ("", "PersistentVolumeClaim"),  # the lab tool cache's volume; CI never deletes one
     ("networking.k8s.io", "Ingress"),
     ("networking.k8s.io", "NetworkPolicy"),
     ("policy", "PodDisruptionBudget"),
