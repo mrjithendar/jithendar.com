@@ -1,9 +1,9 @@
 ---
-title: "Building a Self-Installing Lab Sandbox End to End: From a Draft's Command to a Fact-Check Result"
+title: "A Build Plan for a Self-Installing Lab Sandbox That Scales to Zero"
 slug: building-self-installing-lab-sandbox-on-demand-scale-to-zero
-description: "The full build of the jithendar.com lab that installs its own tools: Jobs, a tool cache, mirrors, emulators, KEDA scale to zero and fact-check flags."
-seoTitle: "Building a Self-Installing Lab Sandbox, End to End"
-seoDescription: "End to end: an offline Kubernetes lab that installs tools from a checksummed cache, runs code in 20+ languages, uses emulators and scales to zero with KEDA."
+description: "My build plan for a lab that installs its own tools: Jobs, a tool cache, mirrors, emulators, KEDA scale to zero and fact-check flags. Not built yet."
+seoTitle: "Self-Installing Lab Sandbox: The Build Plan"
+seoDescription: "A build plan for an offline Kubernetes lab that installs tools from a checksummed cache, runs code in many languages, uses emulators and scales to zero."
 author: jithendar-dharmapuri
 category: devops-sre
 tags: [Kubernetes, KEDA, Sandbox, DevOps, Emulators, Homebrew, mise, NetworkPolicy, Claude Code, LiteLLM]
@@ -58,17 +58,19 @@ sources:
     publisher: Anthropic
 ---
 
-<Todo>Written 2026-12-13. Nothing in the new design is built yet; the "Where it starts" section describes what runs today. Tracked in Jira KAN-90 (sub-tasks KAN-91 to KAN-101 and KAN-105).
+<Todo>Written 2026-12-13. Nothing in the new design is built yet; the "Where it starts" section describes what runs today. Tracked in Jira KAN-90 (sub-tasks KAN-91 to KAN-101 and KAN-105). Build order to tickets: 0 = KAN-91, 1 = KAN-92, 2 = KAN-93 + KAN-105, 3 = KAN-94 + KAN-101, 4 = KAN-95, 5 = KAN-96, 6 = KAN-97, 7 = KAN-98 + KAN-105, 8 = KAN-99. The optional container-build sidecar (KAN-100) is left out of the post until it has a design.
 
-Before publishing:
-1. Decide whether to publish now as a build plan, or after steps 1 and 2 are live (then switch to past tense and add real install times and cold-start times).
-2. Check the cluster's Kubernetes version supports native sidecars (`restartPolicy: Always` on an init container) before keeping that section as written.
-3. Check the Homebrew layout on a read-only root in a real pod: which folders need an emptyDir, and whether `brew` still runs with them mounted.
-4. Confirm how mise is pointed at the cache for runtime downloads, and name the setting.
-5. Check the KEDA HTTP add-on is still maintained and works with the KEDA version on the cluster.
-6. Fill in the owner settings (idle time, wake timeout, image size cap, approved sites) once chosen, or leave them as placeholders. Every `<...>` in the snippets is one of these.</Todo>
+The post is now written as a plan: title, opening and every unbuilt part use future wording. Before publishing:
+1. Decide whether to publish now as a plan, or after steps 1 and 2 are live (then switch to past tense and add real install times and cold-start times).
+2. Check the cluster's Kubernetes version supports native sidecars (1.29 or later; stable in 1.33).
+3. Check the Homebrew layout on a read-only root in a real pod: which folders need an emptyDir, and whether `brew` and the HOMEBREW_* mirror variables work with them mounted.
+4. Confirm how mise is pointed at the cache for runtime downloads, name the setting, and confirm the install folder setting for `/tmp/lang`. Check the language table against mise's docs.
+5. Check the KEDA HTTP add-on is still maintained, works with the KEDA version on the cluster, and that the HTTPScaledObject fields match that version. Otherwise use the Metrics API pattern for the cache too.
+6. Check the package-manager variables (PIP_REQUIRE_HASHES, UV_DEFAULT_INDEX, GOSUMDB, NPM_CONFIG_REGISTRY), the moto readiness path, and the Claude Code flags against each tool's docs.
+7. Pin the Ubuntu release for the lab image, and choose the yq to ship.
+8. Fill in the owner settings (idle time, wake timeout, `/tmp` size, image size cap, approved sites) once chosen, or leave them as placeholders. Every `<...>` in the snippets is one of these or a value to fill in.</Todo>
 
-In [the plan](/blog/self-installing-lab-sandbox-offline-tool-cache-emulators) I explained why my lab sandbox should install the tools an article needs, and why it must still never reach the internet. This post is the build: every piece, in the order a command goes through it, with the config I'm going to use.
+In [the plan](/blog/self-installing-lab-sandbox-offline-tool-cache-emulators) I explained why my lab sandbox should install the tools an article needs, and why it must still never reach the internet. This post is the build plan. None of it is built yet. It walks through every piece in the order a command will go through it, with the config I intend to start from. Values I haven't chosen or checked yet are marked as placeholders.
 
 ::toc
 
@@ -83,6 +85,8 @@ Every article on this site that shows a command can mark it for checking. The wr
 5. The lab manager deletes the Job as soon as that answer arrives, or when it times out.
 
 So lab pods already run on demand. Between drafts there is no lab pod at all.
+
+In the new design, the only writable places stay emptyDir mounts: `/tmp`, plus the Homebrew folders from section 5. The size limit on `/tmp` will be an owner setting, because toolchains like JDKs and .NET are large.
 
 The weak point is the image. It's Ubuntu with curl, jq, openssl, ssh and Python, plus four tools from a checksummed list: kubectl, helm, terraform and tofu. A command for anything else fails with exit 127, and the draft gets "Not verified: the lab has no aws". Everything below is about closing that gap without opening the sandbox.
 
@@ -118,7 +122,7 @@ The sections below follow that path from left to right.
 
 ## 1. The scan: what does this command need?
 
-Before creating a Job, the lab manager reads the command and decides what the pod must have. This is plain parsing, not a model call:
+Before creating a Job, the lab manager will read the command and decide what the pod must have. This is plain parsing, not a model call:
 
 - **Tools:** the first word of every command in the block, including after `|`, `&&` and `;`, looked up in the tool list. `aws s3 ls | jq .` needs `aws` and `jq`.
 - **Python packages:** every `import x` and `from x import` in a Python fence. Each module maps to a Python set, so `import boto3` means the `cloud` set.
@@ -126,67 +130,71 @@ Before creating a Job, the lab manager reads the command and decides what the po
 - **Versions:** an optional `lab:versions="python=3.12,node=22"` attribute when an article depends on a specific version.
 - **Emulators:** tools that talk to a cloud or a server. `aws`, `boto3` and `terraform` with the AWS provider mean moto, `psql` means Postgres, and `kafka-*` means Redpanda. A writer can also say so with `lab:emulators="moto,postgres"`.
 
-The result is an install plan: a short JSON document the Job receives as an environment variable. If anything in the plan is on no list, the command isn't refused. It runs, and the missing piece ends up as a warning with a proposed addition.
+The result is an install plan: a short JSON document the Job receives as an environment variable. If anything in the plan is on no list, the lab won't refuse the command. It runs, and the missing piece ends up as a warning with a proposed addition.
 
 ## 2. The lab image: what's built in
 
-Step one is the image itself, because most failed drafts failed on a tool that should simply be there. Tools that articles use constantly, and that are small, go into `Dockerfile.lab` from Ubuntu's packages:
+Step one is the image itself, because most failed drafts failed on a tool that should simply be there. Tools that articles use constantly, and that are small, will go into `Dockerfile.lab` from Ubuntu's packages. I still have to pin the Ubuntu release, and the package versions depend on it:
 
 ```dockerfile
-RUN apt-get install -y --no-install-recommends \
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
       bash zsh fish less file tree rsync zip unzip xz-utils zstd \
       jq yq xmlstarlet sqlite3 ripgrep fd-find \
       curl wget dnsutils iproute2 iputils-ping mtr-tiny netcat-openbsd socat nmap tcpdump openssl openssh-client \
       htop lsof strace ltrace gdb sysstat procps \
       git make gcc g++ clang cmake python3 python3-venv nodejs golang \
       shellcheck shfmt iptables nftables \
-      qemu-user-static binfmt-support
+      qemu-user-static binfmt-support \
+ && rm -rf /var/lib/apt/lists/*
 ```
+
+Two caveats. Ubuntu's `yq` package is not mikefarah's Go `yq`, which most articles mean, so that one may come from the tool list instead. And the distro's `nodejs` and `golang` can be old. They're a baseline only; an article that needs a newer version gets it through mise in section 6.
 
 Plus the Python base set (requests, httpx, pydantic, pyyaml, pytest, ruff, rich), installed from a lock file with hashes.
 
-The image has a size limit I set, and CI checks it on every build. Anything that would push it over the limit moves to "install on demand". The existing CI smoke test already runs every tool's version check in the built image. The new tools join that test.
+The image will have a size limit I set, and CI will check it on every build. Anything that would push it over the limit moves to "install on demand". The existing CI smoke test already runs every tool's version check in the built image. The new tools will join that test.
 
 ## 3. The tool cache: the only thing that downloads
 
-The tool cache is a small service in the `jithendar` namespace. It's the only part of the lab allowed to reach the internet, and only the sites I approve.
+The tool cache will be a small service in the `jithendar` namespace. It will be the only part of the lab allowed to reach the internet, and only the sites I approve.
 
-It does three jobs:
+It will do three jobs:
 
-1. **Binaries.** It serves every entry in `lab_tools.toml`. On a miss, it downloads from the entry's URL, checks the sha256, and stores the file. A file whose hash doesn't match is never served.
+1. **Binaries.** It serves every entry in `lab_tools.toml`. On a miss, it downloads from the entry's URL, checks the sha256, and stores the file. It never serves a file whose hash doesn't match.
 2. **Mirrors.** It mirrors apt, PyPI, npm, the Go module proxy, crates.io, Maven Central, NuGet, RubyGems, Terraform providers and Homebrew bottles. Section 5 covers those.
 3. **Backup copies.** It keeps the last good copy of every file, so an upstream outage doesn't stop a lab run.
 
-Its storage is a volume or an R2 bucket, so it survives a restart and scale to zero.
+Its storage will be a volume or an R2 bucket, so it survives a restart and scale to zero. Which one is still my decision.
 
-The tool list keeps its current format and gains two fields:
+The tool list keeps its current format and gains two fields. The values below are illustrative placeholders, not real versions or hashes. Real entries take the version and the full sha256 from each project's release page:
 
 ```toml
 [tools.terraform]
-version = "1.17.3"
+version = "<version>"
 check = "terraform version"
 url = "https://releases.hashicorp.com/terraform/{version}/terraform_{version}_linux_{arch}.zip"
 member = "terraform"
-sha256 = { amd64 = "c020da3e…", arm64 = "f776c79b…" }
+sha256 = { amd64 = "<sha256 from the release's SHA256SUMS>", arm64 = "<sha256 from the release's SHA256SUMS>" }
 fallbacks = ["tofu"]          # tried in order if terraform can't be installed or run
 compat = "drop-in"            # drop-in | rewrite | none
 
 [tools.aws]
-version = "2.x.y"
+version = "<version>"
 check = "aws --version"
-url = "…"
-sha256 = { amd64 = "…", arm64 = "…" }
+url = "<download URL>"
+sha256 = { amd64 = "<sha256>", arm64 = "<sha256>" }
 fallbacks = ["awslocal"]
 compat = "rewrite"            # the lab rewrites the command for the fallback
 ```
 
-`compat` decides whether a swap is safe. `drop-in` means the same command works, as with tofu for terraform. `rewrite` means the lab adjusts the command, as with `awslocal` for `aws`. `none` means the tool is never substituted.
+`compat` decides whether a swap is safe. `drop-in` means the same command works, as with tofu for terraform. `rewrite` means the lab adjusts the command, as with `awslocal` for `aws`. `none` means the lab never substitutes the tool.
 
-New tools still need my approval. When a draft uses a tool that isn't on the list, the crew drafts an entry with the checksum from the project's published release. The entry waits until I approve it.
+New tools will still need my approval. When a draft uses a tool that isn't on the list, the crew drafts an entry with the checksum from the project's published release. The entry waits until I approve it.
 
 ### Network rules
 
-The lab pod gets three egress routes: the agent's callback, the tool cache and cluster DNS. Nothing else.
+The lab pod will get three egress routes: the agent's callback, the tool cache and cluster DNS. Nothing else.
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -212,15 +220,19 @@ spec:
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
 ```
 
-The cache is the harder side. A Kubernetes NetworkPolicy matches IP addresses, not domain names, so it can't say "only github.com and pypi.org". The cache's policy allows HTTPS out, and the cache itself refuses any URL whose host isn't on the approved list. That list is a setting, and every refused URL is logged.
+A NetworkPolicy only does something if the cluster's network plugin (CNI) enforces it. With a plugin that ignores policies, this file changes nothing, so the CI test in section 11 will try a blocked route and expect it to fail.
+
+DNS is the gap I can't close with this policy. The pod can still send DNS queries, and the cluster DNS forwards outside names upstream. In theory a command could leak data inside those queries. I accept that risk for now. A stricter option, such as a DNS server that only answers for in-cluster names, is something to look at later.
+
+The cache is the harder side. A Kubernetes NetworkPolicy matches IP addresses, not domain names, so it can't say "only github.com and pypi.org". The cache's policy will allow HTTPS out, and the cache itself will refuse any URL whose host isn't on the approved list. That list is a setting, and the cache logs every refused URL.
 
 ### The install step inside the pod
 
-When the pod starts, `lab_runner` reads the install plan and fetches what's missing into `/tmp/tools`, `/tmp/venvs` and `/tmp/lang`. It puts them on `PATH` and only then runs the command. If the command still exits with 127 and the missing tool is on the list, it installs that tool and tries once more.
+When the pod starts, `lab_runner` will read the install plan and fetch what's missing into `/tmp/tools`, `/tmp/venvs` and `/tmp/lang`. It puts them on `PATH` and only then runs the command. If the command still exits with 127 and the missing tool is on the list, it installs that tool and tries once more.
 
 ### One fallback runner for every layer
 
-Each layer has an ordered list of options: install sources, tools, Python sources, emulators, the pod itself, models and research sources. All of them use one runner:
+Each layer has an ordered list of options: install sources, tools, Python sources, emulators, the pod itself, models and research sources. All of them will use one runner:
 
 ```python
 async def first_that_works(layer: str, options: list[Option], attempt: Callable[[Option], Awaitable[Result]]) -> Result:
@@ -239,7 +251,7 @@ async def first_that_works(layer: str, options: list[Option], attempt: Callable[
     return Result.not_verified(layer, tried)
 ```
 
-A fallback is never silent. Whatever ran is recorded in the result, and the fact check turns it into a warning that names the fallback.
+A fallback is never silent. The result records whatever ran, and the fact check turns it into a warning that names the fallback.
 
 ## 4. Scale to zero: on demand, end to end
 
@@ -254,7 +266,11 @@ The lab pod is already on demand. The tool cache and the shared emulators would 
 
 ### The tool cache wakes on its first request
 
-The cache speaks HTTP, so the KEDA HTTP add-on fits. Its interceptor holds the first request while the pod starts.
+The cache speaks HTTP, so the KEDA HTTP add-on is the planned fit. Its interceptor holds the first request while the cache pod starts. That only works for requests that go through the interceptor. If a lab pod calls the `lab-tool-cache` Service directly, nothing holds the request and it fails while the cache is at zero.
+
+So lab pods will call the cache by one host name that routes to the interceptor's proxy Service. The `hosts` entry below must match the `Host` header of those requests. Every cache URL in section 5 uses the placeholder `<cache-host>` for that name. The network rules will then need a route to the interceptor as well.
+
+I haven't checked this manifest against the add-on version that matches my cluster's KEDA. Treat the field names and `apiVersion` as a sketch:
 
 ```yaml
 apiVersion: http.keda.sh/v1alpha1
@@ -263,7 +279,7 @@ metadata:
   name: lab-tool-cache
   namespace: jithendar
 spec:
-  hosts: [lab-tool-cache.jithendar.svc.cluster.local]
+  hosts: [<cache-host>]             # the host lab pods call; routed to the interceptor
   scaleTargetRef:
     name: lab-tool-cache
     kind: Deployment
@@ -273,18 +289,22 @@ spec:
   replicas:
     min: 0
     max: 1
-  scaledownPeriod: <idle seconds>   # setting
+  scaledownPeriod: <idle seconds>   # owner setting, not chosen yet
 ```
+
+If the add-on doesn't fit, the fallback is the Metrics API pattern below. The lab manager already knows when a run needs the cache, so it can publish that demand and wait for the cache's health check, the same way as for the emulators.
 
 ### Emulators wake on demand from the lab manager
 
-Postgres, Kafka and LDAP don't speak HTTP, so the interceptor can't hold their traffic. The lab manager knows what each run needs, so it publishes that. A small endpoint on the agent returns, for each shared emulator, how many active runs asked for it:
+Postgres, Kafka and LDAP don't speak HTTP, so the interceptor can't hold their traffic. The lab manager knows what each run needs, so it will publish that. A small endpoint on the agent returns, for each shared emulator, how many active runs asked for it:
 
 ```json
 { "localstack": 1, "redpanda": 0, "opensearch": 0, "keycloak": 0 }
 ```
 
-KEDA's Metrics API scaler polls it, one ScaledObject per emulator:
+A run counts as active from the moment the lab manager records its demand until its Job is deleted or times out. At that point its count drops. So a crashed or stuck run can't keep an emulator awake forever: the lab timeout ends it, and the count goes back down.
+
+KEDA's Metrics API scaler polls the endpoint, one ScaledObject per emulator:
 
 ```yaml
 apiVersion: keda.sh/v1alpha1
@@ -297,75 +317,84 @@ spec:
     name: lab-localstack
   minReplicaCount: 0
   maxReplicaCount: 1
-  cooldownPeriod: <idle seconds>    # setting
+  cooldownPeriod: <idle seconds>    # owner setting, not chosen yet
   triggers:
     - type: metrics-api
       metadata:
+        format: json
         url: http://seo-agent.jithendar.svc:8080/internal/lab/demand
         valueLocation: localstack
         targetValue: "1"
         activationTargetValue: "0"
 ```
 
-The order matters. Today the lab manager starts its timer the moment it creates the Job. A cold LocalStack would use up that time before the command even ran. So the wake-up gets its own wait, before the Job exists:
+The order matters. Today the lab manager starts its timer the moment it creates the Job. A cold LocalStack would use up that time before the command even ran. So the wake-up will get its own wait, before the Job exists:
 
 1. The lab manager records the demand.
-2. It waits for each needed service's health check, up to that service's wake timeout. The timeout is a setting.
+2. It waits for each needed service's health check, up to that service's wake timeout. The wake timeouts are owner settings I haven't chosen yet.
 3. Only then does it create the Job, and the normal lab timeout starts.
 4. If a service doesn't come up in time, the fallback runner tries the next option, such as moto instead of LocalStack. If nothing works, the command gets "Not verified: emulator did not start".
 
-The cost is a slower first run after a quiet period. LocalStack and OpenSearch are the slowest to start. For a lab that checks a few drafts a day, that's a good trade. If the shared pool still costs too much, one setting switches it off. Then only sidecars run, and heavy-emulator commands get "can't verify in the lab".
+The cost is a slower first run after a quiet period. I expect LocalStack and OpenSearch to be the slowest to start. For a lab that checks a few drafts a day, that's a good trade. If the shared pool still costs too much, one setting switches it off. Then only sidecars run, and heavy-emulator commands get "can't verify in the lab".
 
 ## 5. Mirrors and Homebrew: one cache, every package manager
 
-Every package manager in the pod is pointed at the cache through its own environment variables or config file. The pod's network rules make this the only route that works anyway. The config just makes it the first one tried, instead of a timeout.
+Every package manager in the pod will point at the cache through its own environment variables or config file. The pod's network rules make this the only route that works anyway. The config just makes it the first one tried, instead of a timeout.
+
+These are the variables I plan to use. I still have to check each one against that tool's docs before I rely on it:
 
 ```bash
 # Python: pip and uv, hashes required
-PIP_INDEX_URL=http://lab-tool-cache:8080/pypi/simple
-UV_DEFAULT_INDEX=http://lab-tool-cache:8080/pypi/simple
+PIP_INDEX_URL=http://<cache-host>/pypi/simple
+UV_DEFAULT_INDEX=http://<cache-host>/pypi/simple
 PIP_REQUIRE_HASHES=1
 
 # JavaScript
-NPM_CONFIG_REGISTRY=http://lab-tool-cache:8080/npm/
+NPM_CONFIG_REGISTRY=http://<cache-host>/npm/
 
 # Go: modules and the checksum database through the cache
-GOPROXY=http://lab-tool-cache:8080/goproxy
-GOSUMDB="sum.golang.org http://lab-tool-cache:8080/sumdb/sum.golang.org"
+GOPROXY=http://<cache-host>/goproxy
+GOSUMDB="sum.golang.org http://<cache-host>/sumdb/sum.golang.org"
 
 # Terraform: providers from a network mirror
 TF_CLI_CONFIG_FILE=/etc/lab/terraformrc
 ```
 
+Terraform requires an `https` URL for a network mirror. So the cache will need TLS inside the cluster, with a certificate the lab image trusts. That part isn't set up yet.
+
 ```hcl
 # /etc/lab/terraformrc
 provider_installation {
   network_mirror {
-    url = "http://lab-tool-cache:8080/terraform/providers/"
+    url = "https://<cache-host>/terraform/providers/"   # needs TLS on the cache, not set up yet
   }
 }
 ```
 
-Cargo, Maven, NuGet, RubyGems and the rest get the same treatment through their own config files, which are baked into the image under `/etc/lab`.
+Cargo, Maven, NuGet, RubyGems and the rest will get the same treatment through their own config files, baked into the image under `/etc/lab`.
 
-Python works in sets: cloud, devops, data, ai, ml, web and security. Each set is a lock file generated with hashes. The first time a run needs a set, it's installed into its own virtual environment under `/tmp/venvs/<set>`.
+Python works in sets: cloud, devops, data, ai, ml, web and security. Each set is a lock file generated with hashes. The first time a run needs a set, the runner installs it into its own virtual environment under `/tmp/venvs/<set>`.
 
-Homebrew covers the long tail of tools. It sits at `/home/linuxbrew/.linuxbrew` in the image, because its prebuilt bottles only work at that path. The folders it writes to are emptyDir mounts, so the root filesystem stays read-only.
+Homebrew covers the long tail of tools. It will sit at `/home/linuxbrew/.linuxbrew` in the image, because its prebuilt bottles only work at that path. The plan is to mount the folders it writes to as emptyDir volumes, so the root filesystem stays read-only. I haven't tested this yet. I don't know which folders need a mount, or whether `brew` still runs with them mounted.
+
+The mirror variables below are untested as well. I still have to check each one against Homebrew's docs:
 
 ```bash
-HOMEBREW_API_DOMAIN=http://lab-tool-cache:8080/homebrew/api
-HOMEBREW_BOTTLE_DOMAIN=http://lab-tool-cache:8080/homebrew/bottles
-HOMEBREW_ARTIFACT_DOMAIN=http://lab-tool-cache:8080/homebrew/artifacts
+HOMEBREW_API_DOMAIN=http://<cache-host>/homebrew/api
+HOMEBREW_BOTTLE_DOMAIN=http://<cache-host>/homebrew/bottles
+HOMEBREW_ARTIFACT_DOMAIN=http://<cache-host>/homebrew/artifacts
 HOMEBREW_NO_AUTO_UPDATE=1
 HOMEBREW_NO_ANALYTICS=1
 HOMEBREW_NO_ENV_HINTS=1
 ```
 
-Only `homebrew/core` is allowed: no casks and no third-party taps. Brew comes after the approved list in the fallback order. If there's no bottle for the pod's CPU type, it doesn't build from source; the runner moves on to the next option.
+Only `homebrew/core` will be allowed: no casks and no third-party taps. Brew comes after the approved list in the fallback order. If there's no bottle for the pod's CPU type, it won't build from source; the runner moves on to the next option.
 
 ## 6. Every popular programming language
 
-A Rust or C# article deserves the same check as a shell one. The lab uses mise as its single version manager.
+A Rust or C# article deserves the same check as a shell one. The lab will use mise as its single version manager.
+
+This is the planned list. I still have to confirm each toolchain against mise's docs, and anything mise can't install on Linux drops off:
 
 | Language | Toolchain | Packages |
 |---|---|---|
@@ -381,29 +410,33 @@ A Rust or C# article deserves the same check as a shell one. The lab uses mise a
 | Elixir, Haskell, R, Julia | OTP, GHC, R, julia | hex, cabal, CRAN, Pkg |
 | Shell, SQL, WebAssembly | bash, pwsh, sqlite3, duckdb, wasmtime | n/a |
 
-How a code fence runs:
+How a code fence will run:
 
 1. The fence's language tag picks the toolchain, and `lab:versions` picks the version.
-2. mise installs that version into `/tmp/lang`. Its downloads go through the tool cache with checksums.
-3. The code is written to a file in the scratch folder and run with that language's usual command: `go run`, `cargo run`, `javac` then `java`, `dotnet run`, `ruby`, `php`, and so on.
-4. If the exact version isn't available, the nearest one runs, and the fact check names it as a warning. If no version is available, the result is "can't verify in the lab".
+2. mise installs that version into `/tmp/lang`. I'll set that folder through mise's config; the exact setting is still to be confirmed. How mise gets pointed at the tool cache, and which setting does it, isn't designed yet. Until it is, the checksum claim for these downloads is a goal, not a fact.
+3. The runner writes the code to a file in the scratch folder and runs it with that language's usual command: `go run`, `cargo run`, `javac` then `java`, `dotnet run`, `ruby`, `php`, and so on.
+4. If the exact version isn't available, the lab will run a close version and name it in the fact check as a warning. Which version counts as close enough is a rule I still have to decide. If none fits, the result is "can't verify in the lab".
 
-Python, Node.js, Go, gcc and bash are built into the image. Everything else installs on demand. JDKs, .NET, Swift and GHC are large, so how many versions the cache keeps is a storage decision.
+Python, Node.js, Go, gcc and bash will be built into the image. Everything else installs on demand. JDKs, .NET, Swift and GHC are large, so how many versions the cache keeps is a storage decision.
 
 ## 7. Emulators in the pod
 
-Installing the AWS CLI does nothing without an account, and real cloud keys will never go into the sandbox. So cloud commands run against emulators with fake credentials.
+Installing the AWS CLI does nothing without an account, and real cloud keys will never go into the sandbox. So cloud commands will run against emulators with fake credentials.
 
-Light emulators run as sidecars in the run's own pod: moto, MinIO, Azurite, fake-gcs-server, Postgres, Valkey, Mailpit, WireMock and Toxiproxy. They're Kubernetes native sidecars: init containers with `restartPolicy: Always`. Kubernetes stops them when the main container ends. With ordinary sidecar containers, the Job would never finish.
+Light emulators will run as sidecars in the run's own pod: moto, MinIO, Azurite, fake-gcs-server, Postgres, Valkey, Mailpit, WireMock and Toxiproxy. They'll be Kubernetes native sidecars: init containers with `restartPolicy: Always`. Kubernetes stops them when the main container ends. With ordinary sidecar containers, the Job would never finish.
+
+Native sidecars need Kubernetes 1.29 or later, where they're on by default. They're stable from 1.33. I still have to confirm my cluster's version meets that.
+
+The image digest below is a placeholder, and I still have to verify the `/moto-api/` readiness path against moto's server-mode docs:
 
 ```yaml
 spec:
   initContainers:
     - name: moto
-      image: ghcr.io/mrjithendar/lab-moto@sha256:…   # mirrored and pinned by digest
+      image: ghcr.io/mrjithendar/lab-moto@sha256:<digest>   # placeholder: mirrored and pinned by digest
       restartPolicy: Always
       ports: [{ containerPort: 5000 }]
-      readinessProbe: { httpGet: { path: /moto-api/, port: 5000 } }
+      readinessProbe: { httpGet: { path: /moto-api/, port: 5000 } }   # path to verify
   containers:
     - name: lab
       env:
@@ -413,17 +446,19 @@ spec:
         - { name: AWS_DEFAULT_REGION, value: "us-east-1" }
 ```
 
-Every SDK and CLI already reads these variables. Azurite gets a connection string, fake-gcs gets `STORAGE_EMULATOR_HOST`, and Postgres gets a `DATABASE_URL`. An article's `aws s3 mb s3://demo` then works unchanged.
+Every SDK and CLI already reads these variables. Azurite gets a connection string, fake-gcs gets `STORAGE_EMULATOR_HOST`, and Postgres gets a `DATABASE_URL`. An article's `aws s3 mb s3://demo` should then work unchanged.
 
-Heavy emulators live in the shared pool from section 4: LocalStack, the Google Cloud emulators, Redpanda, OpenSearch, Keycloak and a vcluster host. Each run gets its own bucket, topic or prefix, which is deleted afterwards. If the pool is down or switched off, the runner falls back to a sidecar where one exists, such as LocalStack to moto.
+Heavy emulators will live in the shared pool from section 4: LocalStack, the Google Cloud emulators, Redpanda, OpenSearch, Keycloak and a vcluster host. Each run gets its own bucket, topic or prefix, and the lab deletes it afterwards. If the pool is down or switched off, the runner falls back to a sidecar where one exists, such as LocalStack to moto.
 
-An emulator isn't the real cloud. A pass against moto is reported as "verified on emulator", never as "verified".
+An emulator isn't the real cloud. A pass against moto will show as "verified on emulator", never as "verified".
 
 ## 8. Research mode with the Claude CLI
 
-The third lab mode, beside `sandbox` and `k3s-ro`, is `research`. It runs the Claude Code CLI headless, so the crew's researcher can read sources and try commands in the same place.
+The third lab mode, beside `sandbox` and `k3s-ro`, will be `research`. It runs the Claude Code CLI headless, so the crew's researcher can read sources and try commands in the same place.
 
-It gets no internet access either:
+The tool list doesn't keep it off the internet. Blocking `WebFetch` and `WebSearch` stops the CLI's own web tools, but `Bash` could still try a network call. The NetworkPolicy is what blocks the internet. Research mode will need its own policy with one extra route: egress to my in-cluster LiteLLM gateway, because the CLI has to reach a model.
+
+The flags and variables below are the ones I plan to use. I still have to check each against the current Claude Code docs, including whether `--allowedTools` accepts the `mcp__server__*` wildcard:
 
 ```bash
 ANTHROPIC_BASE_URL=http://litellm.litellm.svc:4000    # my in-cluster gateway
@@ -437,11 +472,11 @@ claude -p "$RESEARCH_QUESTION" \
   --max-turns <setting>
 ```
 
-Web pages reach it only through MCP tools that run outside the sandbox: DataForSEO search and page fetch, my RAG service, and Docling for PDFs. The JSON it returns, with findings, sources and the commands it tried, goes to the crew as untrusted data. It is fact-checked like everything else.
+Web pages will reach it only through MCP tools that run outside the sandbox: DataForSEO search and page fetch, my RAG service, and Docling for PDFs. The JSON it returns, with findings, sources and the commands it tried, goes to the crew as untrusted data. The fact check treats it like everything else.
 
 ## 9. When the lab pod itself can't start
 
-Sometimes the lab pod itself can't start. One of my workers once couldn't pull from GHCR for a while. Now a Job that doesn't start in time is retried in this order:
+Sometimes the lab pod itself can't start. One of my workers once couldn't pull from GHCR for a while. In the new design, a Job that doesn't start in time will be retried in this order:
 
 1. On another node, with the failed one excluded.
 2. On the other CPU type under qemu.
@@ -451,7 +486,7 @@ The result records which of these ran.
 
 ## 10. What the editor sees
 
-All of this ends as fact-check flags on the draft. I see them in the review page:
+All of this ends as fact-check flags on the draft. I'll see them in the review page:
 
 | What happened | Flag |
 |---|---|
@@ -463,45 +498,45 @@ All of this ends as fact-check flags on the draft. I see them in the review page
 | Tool not on any list | Warning plus a proposed addition |
 | Fails on the first choice | Error, as today |
 
-Three other things come out of each run:
+Three other things will come out of each run:
 
 - **The writer's note** lists what's installed, what can be installed, the languages and versions, and the emulators. The writer stops marking commands the lab can't run.
-- **Run logs in words:** "installed aws 2.x from the cache in 3 s; moto started; ran; passed". I don't have to read pod logs.
+- **Run logs in words,** in this shape: "installed aws from the cache; moto started; ran; passed", with the version and install time filled in. I don't have to read pod logs.
 - **Grafana panels:** installs, cache hit rate, fallbacks for each layer, skipped options, cold starts, and how long the cache and the pool spend at zero.
 
-## 11. How it's tested
+## 11. How it will be tested
 
-Every step has a CI test that proves it works. For anything with a fallback, the test also breaks the first choice on purpose:
+Each step will ship with a CI test. For anything with a fallback, the test will also break the first choice on purpose:
 
-- **Image:** every built-in tool's version check runs in the built image, and the image size is compared with the limit.
-- **Tool cache:** one tool installs through the cache. Then the cache is blocked, and the run must fall back and say so.
+- **Image:** every built-in tool's version check runs in the built image, and CI compares the image size with the limit.
+- **Tool cache:** one tool installs through the cache. Then the test blocks the cache, and the run must fall back and say so.
+- **Network rules:** a call to an outside address from a lab pod must fail, which proves the CNI enforces the policy.
 - **Mirrors:** `pip install --require-hashes` from a set, `npm ci`, and `terraform init` with a provider, all offline.
 - **Homebrew:** one bottle installs, then installs again with the cache blocked.
-- **Languages:** a hello world compiles and runs in every language in the table.
+- **Languages:** a hello world compiles and runs in every language that stays in the table.
 - **Emulators:** `aws s3 mb` against moto, `psql -c 'select 1'` against Postgres, and LocalStack switched off to check that the moto fallback is labelled.
-- **Scale to zero:** the cache and one emulator start at zero, a run wakes them, and the result arrives within the wake timeout plus the lab timeout.
-- **Pod failover:** a node is marked unschedulable, and the next option must run.
+- **Scale to zero:** the cache and one emulator start at zero, a run wakes them, and the result must arrive within the wake timeout plus the lab timeout. Both timeouts are owner settings I haven't chosen yet.
+- **Pod failover:** the test marks a node unschedulable, and the next option must run.
 
 ## 12. Build order and how each step ships
 
-| Order | Step | Ticket |
-|---|---|---|
-| 0 | My decisions: image size, approved sites, cache storage, approvals | KAN-91 |
-| 1 | Built-in Linux tools and the Python base set | KAN-92 |
-| 2 | Tool cache, network rules, fallback runner, DevOps tools and cloud CLIs | KAN-93 |
-| 2 | Scale to zero for the cache (ships with it) | KAN-105 |
-| 3 | Mirrors and Homebrew | KAN-94 |
-| 3 | Programming languages | KAN-101 |
-| 4 | Fact-check flags, writer's note, run logs, panels | KAN-95 |
-| 5 | Emulator sidecars | KAN-96 |
-| 6 | Claude CLI research mode | KAN-97 |
-| 7 | Shared emulator pool, with scale to zero | KAN-98, KAN-105 |
-| 8 | Lab pod failover | KAN-99 |
-| 9 | Optional container-build sidecar | KAN-100 |
+| Order | Step |
+|---|---|
+| 0 | My decisions: image size, approved sites, cache storage, approvals |
+| 1 | Built-in Linux tools and the Python base set |
+| 2 | Tool cache, network rules, fallback runner, DevOps tools and cloud CLIs |
+| 2 | Scale to zero for the cache (ships with it) |
+| 3 | Mirrors and Homebrew |
+| 3 | Programming languages |
+| 4 | Fact-check flags, writer's note, run logs, panels |
+| 5 | Emulator sidecars |
+| 6 | Claude CLI research mode |
+| 7 | Shared emulator pool, with scale to zero |
+| 8 | Lab pod failover |
 
 Scale to zero ships with the cache, not after it. Otherwise the cache would run around the clock from the day it appears.
 
-Each step ships the same way:
+Each step will ship the same way:
 
 1. A decision file and a progress file go into the repo.
 2. One pull request, with its CI test from section 11.
@@ -512,11 +547,12 @@ Each step ships the same way:
 
 Everything above is mechanics. These are the choices only I can make, and steps 1 and 2 can't start without the first three:
 
-- How large the lab image may get
-- Which download sites the cache may reach
-- Where the cache stores files, and how much space it gets
-- How long the cache and the pool stay idle before scaling down, and how long a run waits for them to wake
-- Whether the shared pool runs at all, or the lab uses sidecars only
-- Whether a result from a fallback can ever count as fully verified
+1. How large the lab image may get
+2. Which download sites the cache may reach
+3. Where the cache stores files, and how much space it gets
+4. How long the cache and the pool stay idle before scaling down, and how long a run waits for them to wake
+5. How large `/tmp` may grow in a lab pod
+6. Whether the shared pool runs at all, or the lab uses sidecars only
+7. Whether a result from a fallback can ever count as fully verified
 
 Once steps 1 and 2 are live, I'll update this post with real install times, real cold-start times, and whatever broke on the way.
