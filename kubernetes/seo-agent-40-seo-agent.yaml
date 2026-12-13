@@ -112,6 +112,7 @@ data:
 # Ephemeral lab Job templates (namespace jithendar): spawned on demand by seo-agent-manager and deleted immediately after
 # returning their redacted command output and optional PNG/GIF capture. The lab image is published only as :latest
 # (and pr-<n>), never sha-<build>, so the Jobs pull Always: with IfNotPresent a node would keep the first lab it pulled.
+# The sandbox /tmp is 2Gi: language runtimes unpack there (moks-cms D-234; a JDK is about 330 MB, Dart about 500 MB).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -145,7 +146,7 @@ data:
               volumeMounts:
                 - { name: tmp, mountPath: /tmp }
           volumes:
-            - { name: tmp, emptyDir: { sizeLimit: 128Mi } }
+            - { name: tmp, emptyDir: { sizeLimit: 2Gi } }
   k3s-ro-job.yaml: |
     apiVersion: batch/v1
     kind: Job
