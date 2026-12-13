@@ -172,7 +172,11 @@ class RealManifests(unittest.TestCase):
         for d in site.values():
             self.assertEqual([CATALOG, f"{WEB}@{DIGESTS[WEB + ':latest']}"], images(d))
         agent = [d for d in files.read("agent") if d.get("kind") == "Deployment"]
-        self.assertEqual(["seo-agent", "lab-tool-cache"], [d["metadata"]["name"] for d in agent])
+        pool = ["lab-pool-localstack", "lab-pool-redpanda", "lab-pool-opensearch", "lab-pool-keycloak", "lab-pool-gcp"]
+        self.assertEqual(["seo-agent", "lab-tool-cache", *pool], [d["metadata"]["name"] for d in agent])
+        for d in agent[2:]:  # the emulator pool (moks-cms D-238): off (0 replicas) until the owner scales it up
+            self.assertEqual(0, d["spec"]["replicas"])
+            self.assertTrue(all("@sha256:" in c["image"] for c in d["spec"]["template"]["spec"]["containers"]))
         # The lab's tool cache (moks-cms D-225) runs the lab image, which the deploy does not pin: it keeps :latest.
         self.assertEqual(["ghcr.io/mrjithendar/moks-cms-lab:latest"], images(agent[1]))
         self.assertEqual([f"{CREWS}@{DIGESTS[CREWS + ':latest']}"], images(agent[0]))
