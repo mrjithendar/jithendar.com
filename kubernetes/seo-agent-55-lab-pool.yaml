@@ -207,6 +207,328 @@ spec:
     - { name: http-pubsub, port: 8085, targetPort: pubsub, protocol: TCP }
     - { name: http-firestore, port: 8086, targetPort: firestore, protocol: TCP }
 ---
+# D-241 (KAN-98): seven more emulators, same rules as above (0 replicas, no resources, pinned by digest, checked for
+# amd64 and arm64 on 2026-12-14). Per run: a RabbitMQ vhost, NATS subject prefix, ClickHouse database, LDAP OU,
+# Prometheus series label or OTel resource attribute; the lab runner deletes the run's data after it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-pool-rabbitmq
+  namespace: jithendar
+  labels: { app: lab-pool-rabbitmq, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  replicas: 0
+  selector: { matchLabels: { app: lab-pool-rabbitmq } }
+  template:
+    metadata:
+      labels: { app: lab-pool-rabbitmq, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:4.4.1-management-alpine@sha256:e9c134e8b52728c318298028ece105cee663df795de370155869843fcdd04a1a
+          env:
+            - { name: RABBITMQ_DEFAULT_USER, value: lab }
+            - { name: RABBITMQ_DEFAULT_PASS, value: lab }
+          ports:
+            - { name: amqp, containerPort: 5672, protocol: TCP }
+            - { name: management, containerPort: 15672, protocol: TCP }
+          readinessProbe: { tcpSocket: { port: amqp }, periodSeconds: 10 }
+          securityContext: { runAsUser: 999, runAsGroup: 999, allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-pool-rabbitmq
+  namespace: jithendar
+  labels: { app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  selector: { app: lab-pool-rabbitmq }
+  ports:
+    - { name: tcp-amqp, port: 5672, targetPort: amqp, protocol: TCP }
+    - { name: http-management, port: 15672, targetPort: management, protocol: TCP }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-pool-nats
+  namespace: jithendar
+  labels: { app: lab-pool-nats, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  replicas: 0
+  selector: { matchLabels: { app: lab-pool-nats } }
+  template:
+    metadata:
+      labels: { app: lab-pool-nats, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: nats
+          image: nats:2.15.3-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
+          args: ["--port", "4222", "--http_port", "8222"]  # core NATS only: JetStream off (no per-run storage)
+          ports:
+            - { name: nats, containerPort: 4222, protocol: TCP }
+            - { name: monitor, containerPort: 8222, protocol: TCP }
+          readinessProbe: { httpGet: { path: /healthz, port: monitor }, periodSeconds: 10 }
+          securityContext: { runAsUser: 1000, runAsGroup: 1000, allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-pool-nats
+  namespace: jithendar
+  labels: { app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  selector: { app: lab-pool-nats }
+  ports: [{ name: tcp-nats, port: 4222, targetPort: nats, protocol: TCP }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-pool-clickhouse
+  namespace: jithendar
+  labels: { app: lab-pool-clickhouse, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  replicas: 0
+  selector: { matchLabels: { app: lab-pool-clickhouse } }
+  template:
+    metadata:
+      labels: { app: lab-pool-clickhouse, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: clickhouse
+          image: clickhouse/clickhouse-server:26.11.19.9@sha256:a581b6745403c57466aff97858daf571e8fc0c897ac9c758e133f506345cadd5
+          env:
+            - { name: CLICKHOUSE_USER, value: lab }
+            - { name: CLICKHOUSE_PASSWORD, value: lab }
+            - { name: CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT, value: "1" }
+          ports:
+            - { name: http, containerPort: 8123, protocol: TCP }
+            - { name: native, containerPort: 9000, protocol: TCP }
+          readinessProbe: { httpGet: { path: /ping, port: http }, periodSeconds: 10 }
+          securityContext: { runAsUser: 101, runAsGroup: 101, allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-pool-clickhouse
+  namespace: jithendar
+  labels: { app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  selector: { app: lab-pool-clickhouse }
+  ports:
+    - { name: http-clickhouse, port: 8123, targetPort: http, protocol: TCP }
+    - { name: tcp-native, port: 9000, targetPort: native, protocol: TCP }
+---
+# Dex: an OIDC issuer with one static client (lab/lab) and one static user (lab@example.com / lab, bcrypt below).
+# In-memory storage: nothing to delete per run. Password grant on, so a run can get a token without a browser.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lab-pool-dex
+  namespace: jithendar
+  labels: { app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+data:
+  config.yaml: |
+    issuer: http://lab-pool-dex.jithendar.svc.cluster.local:5556/dex
+    storage: { type: memory }
+    web: { http: 0.0.0.0:5556 }
+    oauth2:
+      skipApprovalScreen: true
+      passwordConnector: local
+      grantTypes: [authorization_code, refresh_token, password, "urn:ietf:params:oauth:grant-type:device_code"]
+    enablePasswordDB: true
+    staticClients:
+      - id: lab
+        secret: lab
+        name: Lab
+        redirectURIs: ["http://127.0.0.1:5555/callback", "http://localhost:8000/callback"]
+    staticPasswords:
+      - email: lab@example.com
+        hash: "$2b$10$lkUs4HG3tPPzuvDN0PZfn.q6rkzQrgToF0dX2YegVcLW/eCkQ2fTe"
+        username: lab
+        userID: 00000000-0000-4000-8000-00000000a001
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-pool-dex
+  namespace: jithendar
+  labels: { app: lab-pool-dex, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  replicas: 0
+  selector: { matchLabels: { app: lab-pool-dex } }
+  template:
+    metadata:
+      labels: { app: lab-pool-dex, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: dex
+          image: ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+          args: ["dex", "serve", "/etc/dex/lab/config.yaml"]
+          ports: [{ name: http, containerPort: 5556, protocol: TCP }]
+          readinessProbe: { httpGet: { path: /dex/.well-known/openid-configuration, port: http }, periodSeconds: 10 }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: config, mountPath: /etc/dex/lab, readOnly: true }]
+      volumes: [{ name: config, configMap: { name: lab-pool-dex } }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-pool-dex
+  namespace: jithendar
+  labels: { app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  selector: { app: lab-pool-dex }
+  ports: [{ name: http-dex, port: 5556, targetPort: http, protocol: TCP }]
+---
+# OpenLDAP (osixia): base dc=lab,dc=local, admin cn=admin,dc=lab,dc=local / admin. Its start script runs as root,
+# chowns its data and binds :389, so it keeps the capabilities for that instead of dropping all.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-pool-openldap
+  namespace: jithendar
+  labels: { app: lab-pool-openldap, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  replicas: 0
+  selector: { matchLabels: { app: lab-pool-openldap } }
+  template:
+    metadata:
+      labels: { app: lab-pool-openldap, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: openldap
+          image: osixia/openldap:2.6.15@sha256:b804ae8b3f3e50be7315916e929ad7b21897a2f7eb3a482096967f509c61d264
+          env:
+            - { name: LDAP_ORGANISATION, value: Lab }
+            - { name: LDAP_DOMAIN, value: lab.local }
+            - { name: LDAP_ADMIN_PASSWORD, value: admin }
+            - { name: LDAP_TLS, value: "false" }
+          ports: [{ name: ldap, containerPort: 389, protocol: TCP }]
+          readinessProbe: { tcpSocket: { port: ldap }, periodSeconds: 10 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL], add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, NET_BIND_SERVICE] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-pool-openldap
+  namespace: jithendar
+  labels: { app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  selector: { app: lab-pool-openldap }
+  ports: [{ name: tcp-ldap, port: 389, targetPort: ldap, protocol: TCP }]
+---
+# Prometheus: receives remote write and OTLP metrics; the admin API lets the lab runner delete a run's series.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-pool-prometheus
+  namespace: jithendar
+  labels: { app: lab-pool-prometheus, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  replicas: 0
+  selector: { matchLabels: { app: lab-pool-prometheus } }
+  template:
+    metadata:
+      labels: { app: lab-pool-prometheus, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --web.enable-admin-api
+            - --web.enable-remote-write-receiver
+            - --web.enable-otlp-receiver
+          ports: [{ name: http, containerPort: 9090, protocol: TCP }]
+          readinessProbe: { httpGet: { path: /-/ready, port: http }, periodSeconds: 10 }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-pool-prometheus
+  namespace: jithendar
+  labels: { app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  selector: { app: lab-pool-prometheus }
+  ports: [{ name: http-prometheus, port: 9090, targetPort: http, protocol: TCP }]
+---
+# OpenTelemetry Collector: OTLP in, debug log out (nothing stored, nothing to delete per run).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lab-pool-otel
+  namespace: jithendar
+  labels: { app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+data:
+  config.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          grpc: { endpoint: 0.0.0.0:4317 }
+          http: { endpoint: 0.0.0.0:4318 }
+    exporters:
+      debug: { verbosity: basic }
+    service:
+      pipelines:
+        traces: { receivers: [otlp], exporters: [debug] }
+        metrics: { receivers: [otlp], exporters: [debug] }
+        logs: { receivers: [otlp], exporters: [debug] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-pool-otel
+  namespace: jithendar
+  labels: { app: lab-pool-otel, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  replicas: 0
+  selector: { matchLabels: { app: lab-pool-otel } }
+  template:
+    metadata:
+      labels: { app: lab-pool-otel, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: otel-collector
+          image: otel/opentelemetry-collector:0.167.0@sha256:5aa3a4501ec3748a48ec7bc1558ce8803d8250f3f859cd8fbc789f3f771dac83
+          args: ["--config=/etc/otelcol/lab/config.yaml"]
+          ports:
+            - { name: otlp-grpc, containerPort: 4317, protocol: TCP }
+            - { name: otlp-http, containerPort: 4318, protocol: TCP }
+          readinessProbe: { tcpSocket: { port: otlp-http }, periodSeconds: 10 }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: config, mountPath: /etc/otelcol/lab, readOnly: true }]
+      volumes: [{ name: config, configMap: { name: lab-pool-otel } }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-pool-otel
+  namespace: jithendar
+  labels: { app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  selector: { app: lab-pool-otel }
+  ports:
+    - { name: grpc-otlp, port: 4317, targetPort: otlp-grpc, protocol: TCP }
+    - { name: http-otlp, port: 4318, targetPort: otlp-http, protocol: TCP }
+---
 # Only sandbox lab pods reach the pool; the pool reaches only DNS (no internet). Its sidecars' istiod traffic is
 # NetworkPolicy istio-sidecars (75-mesh.yaml).
 apiVersion: networking.k8s.io/v1
@@ -228,6 +550,16 @@ spec:
         - { port: 8080, protocol: TCP }
         - { port: 8085, protocol: TCP }
         - { port: 8086, protocol: TCP }
+        - { port: 5672, protocol: TCP }
+        - { port: 15672, protocol: TCP }
+        - { port: 4222, protocol: TCP }
+        - { port: 8123, protocol: TCP }
+        - { port: 9000, protocol: TCP }
+        - { port: 5556, protocol: TCP }
+        - { port: 389, protocol: TCP }
+        - { port: 9090, protocol: TCP }
+        - { port: 4317, protocol: TCP }
+        - { port: 4318, protocol: TCP }
   egress:
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
