@@ -70,6 +70,12 @@ spec:
       - seo-lab-k3s-ro
       # The lab's tool cache (seo-agent-45-lab-tool-cache.yaml, moks-cms D-225).
       - lab-tool-cache
+      # The lab's shared emulator pool (seo-agent-55-lab-pool.yaml, moks-cms D-238).
+      - lab-pool-localstack
+      - lab-pool-redpanda
+      - lab-pool-opensearch
+      - lab-pool-keycloak
+      - lab-pool-gcp
   policyTypes:
   - Ingress
   - Egress

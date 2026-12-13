@@ -1,0 +1,233 @@
+# The lab's shared emulator pool (moks-cms D-238, KAN-98), namespace jithendar: heavy emulators that run once and serve
+# every sandbox lab run (the light ones are per-run sidecars, KAN-96). A run gets its own AWS account, topic/index
+# prefix, realm or Google Cloud project, made before its command and deleted after it by the lab runner.
+#
+# OFF until the owner decides (lab plan, step 7): every Deployment here has 0 replicas and no memory or CPU set.
+# To use an emulator: set its replicas (and resources) here, and list it in SEO_LAB_POOL_EMULATORS in
+# seo-agent-config (seo-agent-40-seo-agent.yaml). Owner decisions: pool memory and CPU, moto (sidecar) or LocalStack as
+# the AWS default, which emulators to run. LocalStack: some services need LOCALSTACK_AUTH_TOKEN (optional Secret
+# lab-pool-localstack below).
+#
+# Images are pinned by digest; each was checked to have linux/amd64 and linux/arm64 (2026-12-14). Only sandbox lab
+# pods reach the pool (NetworkPolicy lab-pool); the pool reaches only DNS. Test credentials only (emulators).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-pool-localstack
+  namespace: jithendar
+  labels: { app: lab-pool-localstack, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  replicas: 0
+  selector: { matchLabels: { app: lab-pool-localstack } }
+  template:
+    metadata:
+      labels: { app: lab-pool-localstack, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: localstack
+          image: localstack/localstack:2026.11.3@sha256:e6b9e018ef4198d00bb9e49cdf53a9caa407fd9d0a584bb7bc54fb73a8d21698
+          env:
+            - { name: PERSISTENCE, value: "0" }
+            - { name: GATEWAY_LISTEN, value: "0.0.0.0:4566" }
+          envFrom:
+            - secretRef: { name: lab-pool-localstack, optional: true }  # LOCALSTACK_AUTH_TOKEN, if the owner adds one
+          ports: [{ name: aws, containerPort: 4566, protocol: TCP }]
+          readinessProbe: { httpGet: { path: /_localstack/health, port: aws }, periodSeconds: 10 }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-pool-localstack
+  namespace: jithendar
+  labels: { app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  selector: { app: lab-pool-localstack }
+  ports: [{ name: http-aws, port: 4566, targetPort: aws, protocol: TCP }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-pool-redpanda
+  namespace: jithendar
+  labels: { app: lab-pool-redpanda, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  replicas: 0
+  selector: { matchLabels: { app: lab-pool-redpanda } }
+  template:
+    metadata:
+      labels: { app: lab-pool-redpanda, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: redpanda
+          image: redpandadata/redpanda:v26.3.2@sha256:ba4172f2ca0b196344b96a41e0ce557ddd3fab46523b0724df313ab87886ecdd
+          args:
+            - redpanda
+            - start
+            - --mode=dev-container
+            - --smp=1
+            - --kafka-addr=0.0.0.0:9092
+            - --advertise-kafka-addr=lab-pool-redpanda.jithendar.svc.cluster.local:9092
+            - --pandaproxy-addr=0.0.0.0:8082
+            - --advertise-pandaproxy-addr=lab-pool-redpanda.jithendar.svc.cluster.local:8082
+          ports:
+            - { name: kafka, containerPort: 9092, protocol: TCP }
+            - { name: proxy, containerPort: 8082, protocol: TCP }
+          readinessProbe: { tcpSocket: { port: kafka }, periodSeconds: 10 }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-pool-redpanda
+  namespace: jithendar
+  labels: { app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  selector: { app: lab-pool-redpanda }
+  ports:
+    - { name: tcp-kafka, port: 9092, targetPort: kafka, protocol: TCP }
+    - { name: http-proxy, port: 8082, targetPort: proxy, protocol: TCP }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-pool-opensearch
+  namespace: jithendar
+  labels: { app: lab-pool-opensearch, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  replicas: 0
+  selector: { matchLabels: { app: lab-pool-opensearch } }
+  template:
+    metadata:
+      labels: { app: lab-pool-opensearch, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: opensearch
+          image: opensearchproject/opensearch:3.10.1@sha256:02358b2be62b268a404a54581184d027ac0dfa8f875be15fe4c4fa3f8884f464
+          env:
+            - { name: discovery.type, value: single-node }
+            - { name: DISABLE_SECURITY_PLUGIN, value: "true" }
+            - { name: DISABLE_INSTALL_DEMO_CONFIG, value: "true" }
+            - { name: action.destructive_requires_name, value: "false" }  # a run's indices are deleted by prefix
+          ports: [{ name: http, containerPort: 9200, protocol: TCP }]
+          readinessProbe: { httpGet: { path: /_cluster/health, port: http }, periodSeconds: 10 }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-pool-opensearch
+  namespace: jithendar
+  labels: { app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  selector: { app: lab-pool-opensearch }
+  ports: [{ name: http, port: 9200, targetPort: http, protocol: TCP }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-pool-keycloak
+  namespace: jithendar
+  labels: { app: lab-pool-keycloak, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  replicas: 0
+  selector: { matchLabels: { app: lab-pool-keycloak } }
+  template:
+    metadata:
+      labels: { app: lab-pool-keycloak, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
+          args: ["start-dev", "--http-port=8080"]
+          env:
+            # An emulator's throwaway admin (start-dev, in-memory database): the lab runner makes and deletes one realm per run.
+            - { name: KC_BOOTSTRAP_ADMIN_USERNAME, value: admin }
+            - { name: KC_BOOTSTRAP_ADMIN_PASSWORD, value: admin }
+          ports: [{ name: http, containerPort: 8080, protocol: TCP }]
+          readinessProbe: { tcpSocket: { port: http }, periodSeconds: 10 }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-pool-keycloak
+  namespace: jithendar
+  labels: { app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  selector: { app: lab-pool-keycloak }
+  ports: [{ name: http, port: 8080, targetPort: http, protocol: TCP }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-pool-gcp
+  namespace: jithendar
+  labels: { app: lab-pool-gcp, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  replicas: 0
+  selector: { matchLabels: { app: lab-pool-gcp } }
+  template:
+    metadata:
+      labels: { app: lab-pool-gcp, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: pubsub
+          image: gcr.io/google.com/cloudsdktool/google-cloud-cli:595.0.0-emulators-20261211@sha256:c6ba7578294aaf0f4cf7cb26bd267b1d21d57726ff14df20d8794a41d86a7d7b
+          command: ["gcloud", "beta", "emulators", "pubsub", "start", "--host-port=0.0.0.0:8085"]
+          ports: [{ name: pubsub, containerPort: 8085, protocol: TCP }]
+          readinessProbe: { tcpSocket: { port: pubsub }, periodSeconds: 10 }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+        - name: firestore
+          image: gcr.io/google.com/cloudsdktool/google-cloud-cli:595.0.0-emulators-20261211@sha256:c6ba7578294aaf0f4cf7cb26bd267b1d21d57726ff14df20d8794a41d86a7d7b
+          command: ["gcloud", "emulators", "firestore", "start", "--host-port=0.0.0.0:8086"]
+          ports: [{ name: firestore, containerPort: 8086, protocol: TCP }]
+          readinessProbe: { tcpSocket: { port: firestore }, periodSeconds: 10 }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-pool-gcp
+  namespace: jithendar
+  labels: { app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  selector: { app: lab-pool-gcp }
+  ports:
+    - { name: http-pubsub, port: 8085, targetPort: pubsub, protocol: TCP }
+    - { name: http-firestore, port: 8086, targetPort: firestore, protocol: TCP }
+---
+# Only sandbox lab pods reach the pool; the pool reaches only DNS (no internet). Its sidecars' istiod traffic is
+# NetworkPolicy istio-sidecars (75-mesh.yaml).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lab-pool
+  namespace: jithendar
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/component: lab-pool } }
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: seo-lab-sandbox } } }]
+      ports:
+        - { port: 4566, protocol: TCP }
+        - { port: 9092, protocol: TCP }
+        - { port: 8082, protocol: TCP }
+        - { port: 9200, protocol: TCP }
+        - { port: 8080, protocol: TCP }
+        - { port: 8085, protocol: TCP }
+        - { port: 8086, protocol: TCP }
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
