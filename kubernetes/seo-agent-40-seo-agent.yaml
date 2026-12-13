@@ -348,6 +348,9 @@ spec:
       ports: [{ port: 8090, protocol: TCP }]
     - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }, podSelector: { matchLabels: { app: roboshop-prometheus } } }]
       ports: [{ port: 8080, protocol: TCP }]
+    # KEDA's operator reads GET /internal/lab/demand for the lab tool cache's scale to zero (moks-cms D-237, KAN-105).
+    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: keda } }, podSelector: { matchLabels: { app: keda-operator } } }]
+      ports: [{ port: 8080, protocol: TCP }]
   egress:
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
