@@ -45,7 +45,7 @@ This is how I run a wildcard certificate on k3s with cert-manager and Cloudflare
 If you only want the idea of how Let's Encrypt and renewal work, the next section explains both in a few minutes. [Part 1](/blog/lets-encrypt-ssl-explained-acme-challenges-renewal) goes deeper into ACME, challenge types, rate limits and shorter certificate lifetimes.
 
 :::callout{type="info" title="Update, December 2026"}
-jithendar.com now runs on a k3s cluster at Contabo. TLS still ends on the Istio ingress gateway with a wildcard certificate from cert-manager over Cloudflare DNS-01, but the edge in front of it is now Cloudflare and HAProxy on each worker instead of a Hetzner load balancer ([how the Contabo cluster is built](/blog/contabo-k3s-terraform-ansible-github-actions)). [YOUR DETAIL: say whether the cert-manager version, the two ClusterIssuers and the two Certificates on Contabo are the same as below, and what changed if not.] The rest of this post is the setup on mk4, my Hetzner cluster, as it was on 14 November.
+jithendar.com now runs on a k3s cluster at Contabo. TLS still ends on the Istio ingress gateway with a wildcard certificate from cert-manager over Cloudflare DNS-01, but the edge in front of it is now Cloudflare and HAProxy on each worker instead of a Hetzner load balancer ([how the Contabo cluster is built](/blog/contabo-k3s-terraform-ansible-github-actions)). The cert-manager version, the two ClusterIssuers and the two Certificates are the same on Contabo as below. The rest of this post is the setup on mk4, my Hetzner cluster, as it was on 14 November.
 :::
 
 ::toc

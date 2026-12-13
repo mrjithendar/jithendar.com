@@ -271,17 +271,19 @@ The `deploy` job exists for exactly this: it syncs and restarts *after* the imag
 
 ## How it runs in practice
 
-The timings above come from 22 runs on `master` in November. For a longer view, I read the workflow's run history from the GitHub Actions API on 11 December 2026:
+The timings above come from 22 runs on `master` in November. For a longer view, I read the workflow's run history from the GitHub Actions API on 13 December 2026:
 
 | | |
 |---|---|
-| CI runs | 316 |
-| Runs that succeeded | 41% |
-| Median run time | 9.6 minutes |
+| CI runs | 365 |
+| Runs that succeeded | 43% (156) |
+| Runs that failed | 115 |
+| Runs cancelled | 94 |
+| Median run time | 8.5 minutes |
 
-These runs cover more than the 22 on `master` above, so the success rate isn't the same measure as the 14 green runs out of 22 there. [YOUR DETAIL: say which branches, pull requests and dates the 316 runs cover]
+These runs cover more than the 22 on `master` above, so the success rate isn't the same measure as the 14 green runs out of 22 there. They ran from 30 October to 7 December 2026: 205 on pushes (203 of them to `master`), 158 on pull requests from 134 branches, and 2 started by hand. Dependabot's branches account for 86 of the runs. On `master` alone, 103 of the 203 runs succeeded.
 
-What fails most: [YOUR DETAIL: what fails most, by job and step, and whether it's the code or the pipeline]
+What fails most is the tests, not the pipeline. The `crewai` job's step "Backend tests on the CrewAI dependency set" failed in 62 runs, and the `check` job's "Backend tests" in 43: a change, often a Dependabot bump (46 of the 115 failed runs were on Dependabot's branches), broke a test, which is the workflow doing its job. Next come the `terminal` job's image scan (25 runs), which fails when a new vulnerability is reported in the image, and `check`'s "Argo CD Applications add up to the chart" (16 runs), which fails when the Argo CD manifests and the Helm chart drift apart. Those two are about configuration and dependencies rather than the application code. The `terminal` job's "Isolation on a real cluster" (14 runs) needs a real Kubernetes cluster, so it is the step most exposed to the environment rather than the code.
 
 ## What broke on master, and which job caught it
 
