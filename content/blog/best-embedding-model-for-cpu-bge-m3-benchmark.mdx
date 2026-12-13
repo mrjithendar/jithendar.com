@@ -1,0 +1,277 @@
+---
+title: "Best Embedding Model for CPU? 5 Models on SRE Docs, and Why bge-m3 Isn't Worth 9x the Time"
+slug: best-embedding-model-for-cpu-bge-m3-benchmark
+description: "I benchmarked five embedding models on 85 SRE questions on a CPU. In hybrid search none beat the others measurably, and bge-m3 cost about 9x bge-small's time."
+seoTitle: "Best Embedding Model for CPU: 5 Models Benchmarked"
+seoDescription: "bge-m3, bge-base, bge-small, e5-base and MiniLM on 85 SRE questions: nDCG, bootstrap intervals, latency, CPU and memory, and which one I picked."
+author: jithendar-dharmapuri
+category: ai-engineering
+tags: [Embeddings, bge-m3, bge-base, RAG, Hybrid Search, Benchmark, CPU Inference, AI Engineering]
+contentType: analysis
+status: draft
+related:
+  - blog/switch-embedding-model-bge-m3-seo-agent-jithendar-com
+  - blog/bge-m3-ollama-pgvector-moks-sre-retire-opensearch
+  - blog/rag-evaluation-ask-the-blog-jithendar-com
+  - blog/pytorch-rag-reranking-moks-sre-agent
+sources:
+  - title: "Embedding benchmark report (2026-11-20)"
+    url: https://github.com/mrjithendar/moks-sre-agent/blob/master/docs/benchmarks/embeddings-2026-11-20/report.md
+    publisher: mrjithendar/moks-sre-agent
+  - title: "Benchmark candidates (pinned revisions)"
+    url: https://github.com/mrjithendar/moks-sre-agent/blob/master/docs/benchmarks/embeddings-2026-11-20/candidates.yaml
+    publisher: mrjithendar/moks-sre-agent
+  - title: "Embeddings and semantic retrieval (docs/EMBEDDINGS.md)"
+    url: https://github.com/mrjithendar/moks-sre-agent/blob/master/docs/EMBEDDINGS.md
+    publisher: mrjithendar/moks-sre-agent
+  - title: "embedding_bench.py"
+    url: https://github.com/mrjithendar/moks-sre-agent/blob/master/backend/moks/evals/embedding_bench.py
+    publisher: mrjithendar/moks-sre-agent
+  - title: "BAAI/bge-m3 model card"
+    url: https://huggingface.co/BAAI/bge-m3
+    publisher: Hugging Face
+  - title: "BAAI/bge-base-en-v1.5 model card"
+    url: https://huggingface.co/BAAI/bge-base-en-v1.5
+    publisher: Hugging Face
+  - title: "BAAI/bge-small-en-v1.5 model card"
+    url: https://huggingface.co/BAAI/bge-small-en-v1.5
+    publisher: Hugging Face
+  - title: "intfloat/e5-base-v2 model card"
+    url: https://huggingface.co/intfloat/e5-base-v2
+    publisher: Hugging Face
+  - title: "sentence-transformers/all-MiniLM-L6-v2 model card"
+    url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2
+    publisher: Hugging Face
+---
+
+<Todo>Drafted 2026-12-11 by Claude from the mrjithendar/moks-sre-agent code and docs (docs/benchmarks/embeddings-2026-11-20, docs/EMBEDDINGS.md, backend/moks/evals/embedding_bench.py) and official model cards; nothing was run.
+
+Target keyword: best embedding model for cpu. Secondary: bge-m3 vs bge-base, embedding model benchmark, hybrid search embeddings, cpu embedding latency.
+
+Before publishing:
+1. The working title said "8 models" and "15x". The run has 5 models in 8 configurations (three with and without their prefixes), and no ratio in the data comes to 15x: bge-m3 against bge-small is about 9x on throughput and query time, 6.5x on CPU seconds per chunk, and against MiniLM 17x to 33x. The title now says 9x. Keep it, or pick another ratio from the "What it costs" section.
+2. [YOUR DETAIL: has MOKS switched to bge-base-en-v1.5 yet? If the in-cluster evaluation ran, paste its gate results and the latency it measured through the real path, and update "What I'd do next".]
+3. [YOUR DETAIL: one or two sentences on why Ask the Blog on jithendar.com still uses bge-m3 (a different corpus and question set), so readers don't read this post as a contradiction of the bge-small to bge-m3 post.]
+4. Re-check the token limits stated here (MiniLM 256, bge-base 512, bge-m3 8,192) against the model cards linked in sources.
+5. Optional: re-run `python -m moks.evals.embedding_bench ../docs/benchmarks/embeddings-2026-11-20/candidates.yaml --out /tmp/embeddings` on the Contabo nodes (amd64) and add a column for that machine. Paste the output where marked.
+6. Add a diagram: a scatter of hybrid nDCG@10 (y) against CPU seconds per chunk (x, log scale), one point per configuration, with the keyword-only line across.</Todo>
+
+Many RAG tutorials reach for the biggest embedding model they can find. On a small cluster with no GPU, where the embedding pod competes with everything else for CPU and memory, that's a real cost, and you should know what you get for it.
+
+MOKS, my AI SRE agent, served bge-m3 for its knowledge search. bge-m3 is a good model, and it's also the slowest thing in the search path by a wide margin. So I benchmarked it against four smaller models on MOKS's own question set: quality with confidence intervals, and what each costs in latency, CPU and memory. This post is what the data says, including the parts that don't support a neat headline.
+
+It's for anyone choosing an embedding model for English technical docs (runbooks, Kubernetes, Terraform, incident notes) on CPU. You get the numbers, the method, the decision I made and how to run the same benchmark on your own data.
+
+::toc
+
+## What I tested, and on what
+
+The benchmark lives in `backend/moks/evals/embedding_bench.py` in [moks-sre-agent](https://github.com/mrjithendar/moks-sre-agent). The run I'm writing about is checked in under `docs/benchmarks/embeddings-2026-11-20/`, with `candidates.yaml`, `results.json` and `report.md`.
+
+:::callout{type="warning" title="Two caveats before any numbers"}
+The run was on an **arm64 Mac** (Apple M3 Pro, macOS, 4 torch threads per model, fp32), not on the cluster. Quality numbers don't depend on the machine; latency, throughput and memory do. And the dataset is **synthetic**: 81 documents and 85 questions written by one person. Treat it as a careful smoke test, not a leaderboard.
+:::
+
+The dataset (`backend/moks/evals/datasets/embedding.yaml`) covers Kubernetes, AWS, Terraform, Prometheus and Grafana, Loki and LogQL, OpenTelemetry, incident reports, runbooks and code. Each question grades its documents 3 (answers it), 2 (clearly relevant) or 1 (background), and lists hard negatives: documents with the same words and the wrong answer.
+
+The candidates are five models, three of them in two configurations, because some models expect a prefix on queries and I wanted to measure that rather than assume it:
+
+| Configuration | Dimensions | Prefix |
+|---|---|---|
+| all-MiniLM-L6-v2 | 384 | none |
+| bge-small-en-v1.5 | 384 | query instruction |
+| bge-small-en-v1.5 (no instruction) | 384 | none |
+| bge-base-en-v1.5 | 768 | query instruction |
+| bge-base-en-v1.5 (no instruction) | 768 | none |
+| e5-base-v2 | 768 | `query: ` / `passage: ` |
+| e5-base-v2 (no prefixes) | 768 | none |
+| bge-m3 (serving at the time) | 1024 | none |
+
+Every model is pinned to a Hugging Face revision in `candidates.yaml`, for example:
+
+```yaml
+# docs/benchmarks/embeddings-2026-11-20/candidates.yaml (one line)
+- {name: bge-base-en-v1.5, provider: sentence_transformers, model: BAAI/bge-base-en-v1.5,
+   revision: a5beb1e3e68b9ab74eb54cfd186867f64f240e1a,
+   query_prefix: "Represent this sentence for searching relevant passages: "}
+```
+
+There's also a ninth row in every table: keyword-only search with no model at all. That's the baseline every model has to beat.
+
+## How quality is measured
+
+The part I care most about: the benchmark ranks the way MOKS's search actually ranks, not with vectors alone. MOKS runs hybrid search: a keyword ranking (BM25 here, as an approximation of PostgreSQL's `ts_rank_cd`), an exact-identifier ranking counted twice (pod names, ARNs, Terraform addresses, metric names), and the vector ranking, fused with reciprocal rank fusion (k=60, a pool of 32). The benchmark reports both:
+
+- **hybrid**: what a user of MOKS actually gets;
+- **vector-only**: what the model alone contributes, which matters for questions whose words match nothing in the docs.
+
+Metrics are graded nDCG@10, Recall@5, MRR@10, "answer first" (a grade-3 document at rank 1), and separation: the AUC of relevant over irrelevant pairs and the mean cosine margin between answers and hard negatives.
+
+To tell real differences from noise, each candidate gets a paired bootstrap over the 85 questions, against keyword-only search and against bge-m3. This is the function, unchanged:
+
+```python
+# backend/moks/evals/embedding_bench.py
+def paired_bootstrap(a: dict[str, float], b: dict[str, float], samples: int = BOOTSTRAP_SAMPLES, seed: int = 7) -> dict[str, float]:
+    """Mean per-question difference a - b with a 95% interval, resampling questions. An interval that contains 0
+    means this dataset cannot tell the two apart."""
+    ids = sorted(set(a) & set(b))
+    diffs = [a[i] - b[i] for i in ids]
+    rnd = random.Random(seed)
+    means = sorted(sum(diffs[rnd.randrange(len(diffs))] for _ in diffs) / len(diffs) for _ in range(samples))
+    lo, hi = means[int(0.025 * samples)], means[int(0.975 * samples)]
+    return {"mean": round(sum(diffs) / len(diffs), 4), "low": round(lo, 4), "high": round(hi, 4), "significant": not (lo <= 0 <= hi)}
+```
+
+`BOOTSTRAP_SAMPLES` is 10,000. Pairing matters: every model answers the same 85 questions, so the test looks at per-question differences rather than comparing two averages.
+
+## Quality: every model helps, none stands out
+
+From `report.md`:
+
+| Configuration | nDCG@10 hybrid | nDCG@10 vector | Recall@5 hybrid | Answer@1 hybrid |
+|---|---|---|---|---|
+| keyword only (no model) | 0.885 | - | 0.859 | 0.776 |
+| all-MiniLM-L6-v2 | 0.921 | 0.890 | 0.893 | 0.835 |
+| bge-small-en-v1.5 | 0.921 | 0.896 | 0.875 | 0.835 |
+| bge-small-en-v1.5 (no instruction) | 0.924 | 0.883 | 0.877 | 0.824 |
+| bge-base-en-v1.5 | 0.920 | 0.915 | 0.885 | 0.847 |
+| bge-base-en-v1.5 (no instruction) | 0.920 | 0.887 | 0.879 | 0.835 |
+| e5-base-v2 | 0.919 | 0.902 | 0.880 | 0.824 |
+| e5-base-v2 (no prefixes) | 0.922 | 0.911 | 0.882 | 0.835 |
+| bge-m3 | 0.923 | 0.927 | 0.879 | 0.835 |
+
+Look at the hybrid column: every configuration lands between 0.919 and 0.924. The vector column spreads much more, from 0.883 to 0.927, with bge-m3 on top.
+
+### Which differences are real
+
+The bootstrap, nDCG@10, 95% intervals (an asterisk means the interval excludes zero):
+
+| Configuration | hybrid vs keyword | hybrid vs bge-m3 | vector vs bge-m3 |
+|---|---|---|---|
+| all-MiniLM-L6-v2 | +0.036 [+0.015, +0.059] * | -0.002 [-0.017, +0.013] | -0.037 [-0.071, -0.005] * |
+| bge-small-en-v1.5 | +0.036 [+0.017, +0.059] * | -0.001 [-0.011, +0.010] | -0.031 [-0.068, +0.002] |
+| bge-small (no instruction) | +0.039 [+0.019, +0.062] * | +0.002 [-0.012, +0.017] | -0.045 [-0.084, -0.009] * |
+| bge-base-en-v1.5 | +0.035 [+0.014, +0.059] * | -0.003 [-0.016, +0.011] | -0.013 [-0.043, +0.017] |
+| bge-base (no instruction) | +0.035 [+0.014, +0.058] * | -0.003 [-0.015, +0.010] | -0.041 [-0.079, -0.004] * |
+| e5-base-v2 | +0.034 [+0.017, +0.054] * | -0.004 [-0.022, +0.016] | -0.025 [-0.056, +0.004] |
+| e5-base-v2 (no prefixes) | +0.037 [+0.019, +0.057] * | -0.000 [-0.018, +0.018] | -0.016 [-0.046, +0.012] |
+| bge-m3 | +0.037 [+0.015, +0.062] * | - | - |
+
+Three things come out of this.
+
+**Vectors earn their place.** Every model lifts hybrid nDCG@10 by about 0.035 over keyword-only, and every interval excludes zero. In the per-category tables the gain is mostly in troubleshooting questions (0.813 keyword-only, about 0.88 with a model) and Kubernetes (0.807 to about 0.90). Those are the questions where people describe symptoms in their own words. Identifier questions were already at 0.948 with keywords alone.
+
+**In hybrid search, bigger isn't measurably better.** No configuration's hybrid score differs from bge-m3's in a way this dataset can detect. The exact-identifier and keyword rankings already carry most of what the larger model adds.
+
+**In vector-only ranking, they do separate.** MiniLM and both "no prefix" bge configurations are measurably worse than bge-m3. bge-base with its instruction is the closest (-0.013, interval well across zero). bge-small with its instruction is borderline: -0.031 with an upper bound of +0.002.
+
+One honest correction to my own starting idea. I went in expecting to write "no model significantly beats bge-small". The benchmark doesn't test that: it compares each model with keyword-only and with bge-m3, not every pair. What it does show is that bge-m3 doesn't measurably beat bge-small in hybrid mode (-0.001, interval [-0.011, +0.010]), and that the hybrid point estimates are all within 0.005 of each other.
+
+## What it costs on a CPU
+
+Same run, same laptop, 4 threads per model. Throughput is measured on 64 chunks of 1,300 characters, the length MOKS's chunker produces (about 325 tokens):
+
+| Configuration | Query p50 ms | Chunks/s | CPU s/chunk | Peak RSS MB | Bytes/vector |
+|---|---|---|---|---|---|
+| all-MiniLM-L6-v2 | 3.1 | 120.12 | 0.0158 | 818.8 | 1,544 |
+| bge-small-en-v1.5 | 6.0 | 32.99 | 0.0691 | 911.9 | 1,544 |
+| bge-base-en-v1.5 | 16.4 | 12.66 | 0.1334 | 1,722.5 | 3,080 |
+| e5-base-v2 | 15.5 | 12.58 | 0.1351 | 1,829.6 | 3,080 |
+| bge-m3 | 53.7 | 3.64 | 0.4512 | 2,734.1 | 4,104 |
+
+Put bge-m3 next to the models with the same hybrid quality:
+
+- **Against bge-small:** about 9x the time per query (53.7 vs 6.0 ms) and per chunk embedded (3.64 vs 32.99 chunks/s), 6.5x the CPU seconds, 3x the peak memory and 2.7x the storage per vector.
+- **Against bge-base:** about 3.3x the query time, 3.5x the embedding time, 3.4x the CPU.
+- **Against MiniLM:** 17x the query time and 33x the embedding time.
+
+So the headline number depends on what you compare it with, and I've used 9x in the title because bge-small is the cheapest model whose hybrid quality matched bge-m3 here.
+
+:::callout{type="info" title="Peak RSS is the whole process"}
+Each candidate runs in its own Python process, so peak RSS is that model plus torch and the benchmark itself. The deltas between rows are more useful than the absolute values.
+:::
+
+### The laptop isn't the cluster
+
+On mk4, the Hetzner cluster MOKS ran on in November (arm64 nodes, 4 vCPU and 8 GiB each), bge-m3 ran in Ollama, not torch. `docs/EMBEDDINGS.md` records what it measured there: 1.28 GiB of memory, about 650 ms per warm query and about 0.7 chunks/s. That's far slower than the laptop's 3.64 chunks/s, which is the point: the laptop tells you the ratios, the cluster tells you whether you can live with them. At 0.7 chunks/s, rebuilding an index of a few thousand chunks is a long wait. The site has since moved to a Contabo k3s cluster, with amd64 nodes and still no GPU. [YOUR DETAIL: paste a Contabo measurement if you re-run it]
+
+## Why I picked bge-base, not bge-small
+
+If hybrid quality were the only thing that mattered, bge-small with its instruction would win: same hybrid score as bge-m3 at a ninth of the time. The decision in `docs/EMBEDDINGS.md` went one size up, to **bge-base-en-v1.5 with its query instruction**, for one reason: vector-only quality.
+
+Vector-only ranking is what answers a question whose words match nothing in the corpus, and that gets more important as the corpus grows and keywords collide. bge-base with its instruction is the only candidate that stays statistically indistinguishable from bge-m3 in *both* modes. bge-small's vector-only gap is borderline, and I didn't want to bet on the borderline.
+
+What bge-base costs in the embedding service, measured on the same laptop at the chart's batch size of 8:
+
+| Model | Threads | Peak memory | Chunks/s | Query |
+|---|---|---|---|---|
+| bge-base-en-v1.5 | 2 | 0.79 GB | 12.9 | 17 ms |
+| bge-base-en-v1.5 | 4 | 0.87 GB | 17.4 | 19 ms |
+| bge-small-en-v1.5 | 2 | 0.54 GB | 34.4 | 6 ms |
+
+That's less memory than the 1.28 GiB bge-m3 pod it replaces. The rest of the reasoning from the doc: 512 tokens per input, which covers MOKS's chunks; English only, like MOKS's sources; MIT licence; runs on arm64 and amd64 CPUs.
+
+bge-small stays the documented fallback "if memory or rebuild time is the constraint". bge-m3 stays the right choice for non-English sources or chunks far beyond 512 tokens, since it reads up to 8,192.
+
+## Prefixes are per model, so measure them
+
+The "no instruction" rows are there because model cards and real data don't always agree:
+
+- bge-base's query instruction added +0.028 vector nDCG@10 (interval [+0.012, +0.047]). That one is real.
+- bge-small's instruction added +0.014, not significant here.
+- e5-base-v2's `query: ` / `passage: ` prefixes changed nothing measurable, despite its model card recommending them.
+
+MOKS stores the prefix per embedding configuration and never guesses it from the model name. The prefix is also part of the index's model key, so a cached vector made with one prefix is never reused for another.
+
+## Run it on your own docs
+
+The benchmark goes through the same `Embedder` and providers that production uses, with only the budget meter left out. From `backend/` with sentence-transformers and torch installed:
+
+```bash
+python -m moks.evals.embedding_bench \
+  ../docs/benchmarks/embeddings-2026-11-20/candidates.yaml --out /tmp/embeddings
+```
+
+Each candidate downloads at its pinned revision and runs in its own process, so memory is measured per model. It writes `results.json` and `report.md`. [YOUR DETAIL: paste the first lines of report.md from a re-run, if you do one]
+
+To use your own data, replace the dataset with documents and graded questions from your corpus. The questions are the expensive part. Write them the way your users ask, including the vague ones, and add hard negatives, or the benchmark will flatter every model.
+
+## What this evidence can't tell you
+
+From the repo's own "Limits of this evidence", plus my reading:
+
+- **Small and synthetic.** 85 questions written by one author. The doc treats differences under about 0.02 as noise, and so do the intervals.
+- **Short documents.** The median document is 487 characters, shorter than production chunks. That favours short-context models, MiniLM most of all: it reads 256 tokens, so on real 350-token chunks it would only see the start of most of them.
+- **Keyword ranking is approximate.** BM25, not PostgreSQL's ranking, although the identifier logic and fusion are production's.
+- **Different runtime on the cluster.** bge-m3 ran in torch on the laptop and in Ollama (an F16 GGUF of the same weights) on mk4: the same model, not the same numbers.
+- **Not all pairs are tested.** Significance is against bge-m3 and keyword-only only.
+
+## How I'd choose an embedding model for CPU
+
+My recommendations, from this run and not a universal rule:
+
+1. **Measure keyword-only first.** If your search is hybrid and your questions are full of identifiers, the model's marginal value may be small. Here it was +0.035 nDCG@10: real, but not huge.
+2. **Benchmark in the mode you serve.** Vector-only benchmarks overstate the gap between models if production runs hybrid.
+3. **Start with a base-sized English model** (bge-base-en-v1.5 with its instruction did best for cost here), and go smaller only if memory or rebuild time forces it.
+4. **Reach for bge-m3** when you need multilingual retrieval or long inputs, not by default.
+5. **Use paired bootstrap intervals,** and believe them when they say "can't tell".
+
+## What I'd do next
+
+- Run the in-cluster evaluation that gates the switch: it embeds the dataset through the production path and checks hybrid nDCG@10 and Recall@5 within 0.02 of the serving model, exact identifiers kept, and p95 query latency within 2 seconds. [YOUR DETAIL: status of the switch and its gate results]
+- Build a question set from real MOKS questions, not synthetic ones, and repeat the run.
+- Measure on the Contabo nodes, so the cost table matches the hardware that runs it.
+
+## Summary
+
+- Five models in eight configurations, 85 synthetic SRE questions, on an arm64 Mac with 4 threads.
+- Every model beats keyword-only by about 0.035 nDCG@10, and the intervals say that's real.
+- In hybrid search, no model is measurably better than bge-m3, and bge-m3 isn't measurably better than bge-small.
+- bge-m3 costs about 9x bge-small's time and 3.5x bge-base's on CPU.
+- Vector-only quality separates them; bge-base with its query instruction is the only one indistinguishable from bge-m3 in both modes, so that's what MOKS moves to.
+
+## FAQ
+
+**Is bge-m3 a bad model?** No. It had the best vector-only score in this run. It's just expensive on CPU for gains this dataset can't detect in hybrid search.
+
+**Should I use all-MiniLM-L6-v2 because it's fastest?** Not for chunks longer than 256 tokens. Its vector-only score was also measurably below bge-m3's.

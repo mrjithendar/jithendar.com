@@ -1,0 +1,334 @@
+---
+title: "Grafana Sidecar Dashboards for Multiple Organizations: ConfigMaps as Code, One Provider per Org"
+slug: grafana-sidecar-dashboards-multiple-organizations
+description: "How 21 Grafana dashboards reach two orgs from one Git repository: one ConfigMap each, the dashboard sidecar's folder annotation, and a file provider per org."
+seoTitle: "Grafana Sidecar Dashboards for Multiple Organizations"
+seoDescription: "Dashboards as code with the Grafana Helm chart sidecar: ConfigMaps per dashboard, grafana_folder annotations, one file provider per org, pruning and RBAC."
+author: jithendar-dharmapuri
+category: devops-sre
+tags: [Grafana, Helm, Kubernetes, k3s, Dashboards as Code, ConfigMap, GitOps, GitHub Actions, Observability, Terraform]
+contentType: tutorial
+status: draft
+related:
+  - blog/public-grafana-read-only-dashboards-k3s-cloudflare
+  - blog/logging-tracing-observability-jithendar-com
+  - blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac
+sources:
+  - title: "monitoring: README (layout, deploy, data sources)"
+    url: https://github.com/mrjithendar/monitoring/blob/main/README.md
+    publisher: GitHub (mrjithendar)
+  - title: "monitoring: scripts/render_configmaps.py"
+    url: https://github.com/mrjithendar/monitoring/blob/main/scripts/render_configmaps.py
+    publisher: GitHub (mrjithendar)
+  - title: "monitoring: .github/workflows/deploy.yml"
+    url: https://github.com/mrjithendar/monitoring/blob/main/.github/workflows/deploy.yml
+    publisher: GitHub (mrjithendar)
+  - title: "k8s-deployments: Grafana Helm values"
+    url: https://github.com/mrjithendar/k8s-deployments/blob/master/deploy/minikube/observability/grafana/values.yaml
+    publisher: GitHub (mrjithendar)
+  - title: "k8s-deployments: minikube-infrastructure/grafana.tf"
+    url: https://github.com/mrjithendar/k8s-deployments/blob/master/minikube-infrastructure/grafana.tf
+    publisher: GitHub (mrjithendar)
+  - title: "k8s-sidecar (FOLDER_ANNOTATION, LABEL, NAMESPACE, RESOURCE)"
+    url: https://github.com/kiwigrid/k8s-sidecar
+    publisher: kiwigrid
+  - title: "Grafana community chart default values (sidecar.dashboards, rbac)"
+    url: https://images.chainguard.dev/directory/community-chart/community-grafana/defaultValues
+    publisher: Chainguard (mirror of the chart's values.yaml)
+  - title: "Provision Grafana (dashboard providers, foldersFromFilesStructure)"
+    url: https://grafana.com/docs/grafana/latest/administration/provisioning/
+    publisher: Grafana Labs
+  - title: "Helm repository migration: Grafana community charts"
+    url: https://community.grafana.com/t/helm-repository-migration-grafana-community-charts/160983
+    publisher: Grafana Community
+---
+
+<Todo>Drafted 2026-12-11 by Claude from the mrjithendar/monitoring and mrjithendar/k8s-deployments code and official docs; nothing was run.
+
+Target keyword: grafana sidecar dashboards multiple organizations. Secondary: grafana dashboards configmap folder annotation; grafana helm chart dashboard provider orgId; grafana dashboards as code github actions; grafana_dashboard label sidecar.
+
+Before publishing:
+1. The repo uses the standalone Grafana chart (repository grafana-community.github.io/helm-charts, chart grafana, version 14.0.1 in grafana.tf), not kube-prometheus-stack. The kube-prometheus-stack note in "If you use kube-prometheus-stack" is a recommendation: confirm that its values still nest this chart under `grafana:` and which chart repository it depends on now.
+2. Re-check chart version: 14.0.1 is pinned; a mirror of the chart showed 14.7.1 (Grafana 13.3.2) in late 2026. Run `helm search repo grafana-community/grafana --versions | head` and say which you run.
+3. Verify the sidecar defaults quoted here (SCProvider true, label grafana_dashboard, labelValue empty, resource both, folderAnnotation null, rbac.create true) against the chart's own values.yaml for the version you name; I read them from a mirror.
+4. Paste the output of `kubectl -n grafana-dashboards get configmaps -l app.kubernetes.io/managed-by=mrjithendar-monitoring -o custom-columns='NAME:.metadata.name,FOLDER:.metadata.annotations.grafana_folder'` (or the deploy job summary, which prints the same).
+5. Paste `kubectl -n monitoring exec deploy/grafana -c grafana-sc-dashboard -- ls -R /tmp/dashboards` (check the sidecar container's real name with `kubectl -n monitoring get pod -l app.kubernetes.io/name=grafana -o jsonpath='{.items[0].spec.containers[*].name}'`).
+6. [YOUR DETAIL: how long a merged change takes to show in Grafana in practice; the repo says "within a minute"]
+7. [YOUR DETAIL: the Public org's id, or keep "the id Grafana returned"]
+8. Add a diagram: monitoring repo folders, deploy.yml, ConfigMaps with label and annotation, sidecar writing to /tmp/dashboards/<org>/<Folder>, two providers, two orgs.</Todo>
+
+Grafana's Helm chart has a neat trick for dashboards as code: a sidecar container watches for ConfigMaps with a label and writes them into Grafana as files. Every tutorial shows it with one org. Mine has two: a public, read-only org that anyone can open, and the main org behind a sign-in. The chart's built-in setup loads everything into a single org, so the obvious approach puts private dashboards in front of the public.
+
+This post shows how my `monitoring` repository gets 21 dashboards into the right org and folder: one ConfigMap per dashboard, a `grafana_folder` annotation the sidecar turns into a directory, and one file provider per org pointing at its own directory. Plus the parts that keep it safe and tidy: pruning dashboards deleted from Git, server-side apply, a deploy identity that can only touch ConfigMaps, and a Grafana that can only read one namespace.
+
+It's for anyone already running the Grafana chart who wants more than one org, or who wants to stop mounting dashboards with Terraform. If you want the public-org side (anonymous access, the Cloudflare check, what a Viewer can query), I covered that in [A Public Grafana You Can Learn From](/blog/public-grafana-read-only-dashboards-k3s-cloudflare). This one is about the plumbing.
+
+::toc
+
+## Why one provider can't serve two orgs
+
+A Grafana dashboard provider is a small block of provisioning config: a name, an `orgId`, and a path to read JSON files from. Everything it finds goes into that one org.
+
+When you turn on the chart's dashboard sidecar, it also creates a provider for you by default (`sidecar.dashboards.SCProvider: true`). That's one provider, so one org. Two orgs need two providers, and each needs its own directory, so the sidecar has to write each dashboard to the right place.
+
+That's the whole design in one sentence: **turn off the chart's provider, write two of your own, and use the sidecar's folder annotation to sort files into their directories.**
+
+## The pieces
+
+| Piece | Where | What it does |
+|---|---|---|
+| Dashboard JSON, one file per uid | `monitoring/dashboards/<org>/<Folder>/<uid>.json` | The source of truth. The directory decides org and folder |
+| `render_configmaps.py` | `monitoring/scripts/` | Turns each deployed dashboard into a ConfigMap with a label and an annotation |
+| `deploy.yml` | `monitoring/.github/workflows/` | Applies the ConfigMaps on every push to `main`, deletes removed ones |
+| Namespace `grafana-dashboards` | Terraform in `k8s-deployments` | Holds only dashboard ConfigMaps |
+| Dashboard sidecar | Grafana pod (chart setting) | Watches that namespace, writes `/tmp/dashboards/<annotation>/<uid>.json` |
+| Providers `public` and `private` | Grafana chart values plus Terraform | Each reads its directory into its org, folders from subdirectories |
+
+## Step 1: let the directory decide everything
+
+I counted what's in the repo today:
+
+| Directory | Org | Dashboards |
+|---|---|---|
+| `dashboards/public/live-infrastructure.json` | Public, General folder | 1 (the landing page) |
+| `dashboards/public/Platform/` | Public | 9 |
+| `dashboards/public/RAG/` | Public | 2 |
+| `dashboards/private/Jithendar.com/` | Main org | 9 |
+| `dashboards/inactive/MOKS/`, `inactive/RoboShop/` | not deployed | 8 |
+
+So 21 are deployed, 12 public and 9 private, and 8 sit in `inactive/` because what they show doesn't run on the cluster today.
+
+The file name is the uid, and the uid is the URL (`/grafana/d/<uid>`). The static checks enforce that, because a uid that changes breaks every link to the dashboard.
+
+`scripts/dashboards.py` holds the one rule every script shares: an entry's annotation is its org, plus its folder if it has one.
+
+```python
+@property
+def annotation(self) -> str:
+    """Where the sidecar writes the file, under its dashboards folder."""
+    return f"{self.org}/{self.folder}" if self.folder else self.org
+```
+
+## Step 2: one ConfigMap per dashboard
+
+`scripts/render_configmaps.py` walks `public/` and `private/` and emits a Kubernetes `List`. Each item, trimmed:
+
+```python
+{
+    "apiVersion": "v1",
+    "kind": "ConfigMap",
+    "metadata": {
+        "name": f"dashboard-{d['uid']}",
+        "namespace": "grafana-dashboards",
+        "labels": {"grafana_dashboard": "1",
+                   "app.kubernetes.io/managed-by": "mrjithendar-monitoring",
+                   "monitoring.jithendar.com/org": e.org},
+        "annotations": {"grafana_folder": e.annotation,
+                        "monitoring.jithendar.com/source": e.rel},
+    },
+    "data": {f"{d['uid']}.json": e.path.read_text(encoding="utf-8")},
+}
+```
+
+Three bits of metadata, three jobs:
+
+- `grafana_dashboard: "1"` is what the sidecar looks for.
+- `grafana_folder: public/Platform` (or `private/Jithendar.com`, or just `public` for the landing page) is where the sidecar writes the file.
+- `app.kubernetes.io/managed-by` is what the deploy prunes by.
+
+Why one ConfigMap per dashboard instead of one big one? A ConfigMap holds at most 1 MiB, and dashboards grow. The checks cap each dashboard at 900 KiB to leave room for metadata. One per dashboard also makes a deletion in Git map cleanly to one deletion in the cluster.
+
+## Step 3: configure the sidecar
+
+This is the Grafana chart's values in `k8s-deployments` (`deploy/minikube/observability/grafana/values.yaml`, comments shortened):
+
+```yaml
+sidecar:
+  dashboards:
+    enabled: true
+    # Our providers below (one per org) instead of the chart's single one.
+    SCProvider: false
+    label: grafana_dashboard
+    labelValue: "1"
+    # Only there: Grafana may read ConfigMaps in that namespace and nowhere else.
+    searchNamespace: grafana-dashboards
+    resource: configmap
+    folder: /tmp/dashboards
+    folderAnnotation: grafana_folder
+    # The providers poll every 30 s.
+    skipReload: true
+```
+
+Line by line, against the chart's defaults:
+
+- **`SCProvider: false`**. The default is `true`, which adds the chart's own single provider. Off, so only mine exist.
+- **`label` and `labelValue`**. The default label is already `grafana_dashboard`, but the default value is empty, which matches any value. Pinning `"1"` means a ConfigMap labelled `grafana_dashboard: "0"` isn't picked up by accident.
+- **`searchNamespace`**. Without it the sidecar only watches its own namespace. With it, it watches only `grafana-dashboards`.
+- **`resource: configmap`**. The default is `both`, which would also watch Secrets. Dashboards aren't secret, so Grafana has no reason to read Secrets at all.
+- **`folderAnnotation: grafana_folder`**. Off by default. The sidecar ([k8s-sidecar](https://github.com/kiwigrid/k8s-sidecar)) reads this annotation on each ConfigMap and writes the file there; a relative value is relative to `folder`. So `public/Platform` lands in `/tmp/dashboards/public/Platform/`.
+- **`skipReload: true`**. The sidecar can call Grafana's reload API after each change, but that needs the admin password, and the chart's admin Secret is only used when Grafana first creates its database. Ours had changed since. So no reload call: the providers poll instead.
+
+## Step 4: one provider per org
+
+Two providers, each with its own path, both with `foldersFromFilesStructure` so that a subdirectory becomes a Grafana folder:
+
+```yaml
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: public
+        orgId: 1
+        type: file
+        disableDeletion: false
+        editable: false
+        allowUiUpdates: false
+        updateIntervalSeconds: 30
+        options:
+          path: /tmp/dashboards/public
+          foldersFromFilesStructure: true
+      - name: private
+        orgId: 1
+        type: file
+        disableDeletion: false
+        editable: false
+        allowUiUpdates: false
+        updateIntervalSeconds: 30
+        options:
+          path: /tmp/dashboards/private
+          foldersFromFilesStructure: true
+```
+
+Both say `orgId: 1` in the values file. That's on purpose: with the public Grafana off, both sets land in the main org. When it's on, Terraform layers a second values document over the first and moves only the `public` provider (`minikube-infrastructure/grafana.tf`):
+
+```hcl
+dashboardProviders = { "dashboardproviders.yaml" = {
+  apiVersion = 1
+  providers  = [for p in local.grafana_providers :
+    merge(p, { orgId = p.name == "public" ? local.grafana_public_org_id : p.orgId })]
+} }
+```
+
+It's a full list rather than a patch because Helm replaces lists whole when it merges values.
+
+Some other details:
+
+- **`disableDeletion: false`** lets a file disappearing remove the dashboard. Combined with the prune in the next step, deleting a JSON file in Git removes the dashboard from Grafana.
+- **`editable: false`** and **`allowUiUpdates: false`** make provisioned dashboards read-only in the UI. To change one, I edit a copy in Grafana, export the JSON with "Export the dashboard to use in another instance" off (so data sources keep their uids) and commit it.
+- **The org must exist first.** File provisioning expects the `orgId` to exist already. I created the Public org once through Grafana's API and put the id it returned in the Terraform variables.
+- **Data sources per org.** Each org needs its own copy of the data sources. Terraform gives the Public org Prometheus and Loki with the same uids as the main org, so a dashboard's JSON works in either org unchanged. Traces stay in the main org only.
+
+:::callout{type="warning" title="Two provisioning files with one name"}
+The chart keeps data source files and provider files in one ConfigMap, keyed by file name. When I first added the public org's files, both were called `public.yaml`, and one silently replaced the other. The Terraform now names the public data sources `datasources-public.yaml`. Render the chart (`helm template`) before you merge a change like this.
+:::
+
+## Step 5: give Grafana less than the chart would
+
+With a sidecar enabled and `rbac.create: true` (the default), the chart creates a ClusterRole that lets Grafana read ConfigMaps and Secrets across the cluster. For a Grafana that anyone on the internet can reach, that's a poor fit. So:
+
+```yaml
+rbac:
+  create: false
+```
+
+and Terraform grants exactly what the sidecar needs, in one namespace:
+
+```hcl
+resource "kubernetes_role_v1" "grafana_dashboards_reader" {
+  metadata {
+    name      = "grafana-sidecar"
+    namespace = kubernetes_namespace_v1.grafana_dashboards.metadata[0].name
+  }
+  rule {
+    api_groups = [""]
+    resources  = ["configmaps"]
+    verbs      = ["get", "list", "watch"]
+  }
+}
+```
+
+The namespace itself holds nothing else and enforces the `restricted` Pod Security level.
+
+## Step 6: deploy from GitHub Actions, and prune
+
+`.github/workflows/deploy.yml` runs on every push to `main` that touches dashboards, generators or scripts. It checks, renders, then applies:
+
+```bash
+# Server-side: no last-applied annotation, which would store each dashboard a second time.
+kubectl --request-timeout=60s apply --server-side --field-manager=mrjithendar-monitoring --force-conflicts \
+  -f "$RUNNER_TEMP/dashboards.json"
+```
+
+Client-side apply copies the whole object into the `kubectl.kubernetes.io/last-applied-configuration` annotation. For a 500 KiB dashboard that doubles the object and can push it past the size limit. Server-side apply tracks ownership in `managedFields` instead.
+
+Then it deletes what Git no longer has, comparing the rendered names with the live ones that carry the managed-by label:
+
+```bash
+kubectl -n "$NAMESPACE" get configmaps -l "$SELECTOR" -o name | sed 's|^configmap/||' | sort > "$RUNNER_TEMP/live"
+comm -13 "$RUNNER_TEMP/wanted" "$RUNNER_TEMP/live" > "$RUNNER_TEMP/removed"
+```
+
+One guard I'd copy into any prune step: if rendering produces nothing, the job refuses to continue, because an empty "wanted" list would delete every dashboard.
+
+The workflow's identity is ServiceAccount `github-dashboards-deployer`, whose Role allows `get`, `list`, `create`, `patch`, `update` and `delete` on ConfigMaps in `grafana-dashboards` and nothing else. Its token Secret is created by a setup workflow, not by Terraform, so the token never lands in Terraform state. The cluster's API only answers admin addresses, so the job reaches it through an SSH tunnel; I wrote that part up in [How GitHub Actions Deploys to My k3s Cluster Through an SSH Tunnel](/blog/github-actions-k3s-ssh-tunnel-serviceaccount-rbac).
+
+## Step 7: check before you deploy
+
+`scripts/check_dashboards.py` runs on every pull request. Among other things it checks that the uid equals the file name, that panels don't overlap on the 24-column grid, that each dashboard uses only the data sources its org has (no traces in public), that every `$variable` is defined, and that links point at dashboards in the same org.
+
+There's also a contract test across the two repositories. CI checks out `k8s-deployments` next to `monitoring`, and `tests/test_k8s_deployments.py` asserts that what the deploy writes is what the sidecar reads:
+
+```python
+assert sidecar["label"] in item["metadata"]["labels"]
+assert sidecar["searchNamespace"] == render_configmaps.NAMESPACE
+assert sidecar["folderAnnotation"] in item["metadata"]["annotations"]
+paths = {p["options"]["path"] for f in grafana["dashboardProviders"].values() for p in f["providers"]}
+assert {f"{sidecar['folder']}/public", f"{sidecar['folder']}/private"} <= paths
+```
+
+If someone renames the annotation or a provider path in one repository, the other one's CI goes red.
+
+## Verify it
+
+```bash
+kubectl -n grafana-dashboards get configmaps -l app.kubernetes.io/managed-by=mrjithendar-monitoring \
+  -o custom-columns='NAME:.metadata.name,FOLDER:.metadata.annotations.grafana_folder'
+```
+
+[YOUR DETAIL: paste the output]
+
+Then look at what the sidecar wrote inside the Grafana pod:
+
+```bash
+kubectl -n monitoring exec deploy/grafana -c <sidecar-container> -- ls -R /tmp/dashboards
+```
+
+[YOUR DETAIL: paste the output]
+
+You should see `public/`, `public/Platform/`, `public/RAG/` and `private/Jithendar.com/`. In Grafana, the Public org shows Platform and RAG folders plus the landing page; the main org shows Jithendar.com.
+
+## If you use kube-prometheus-stack
+
+kube-prometheus-stack ships Grafana as a dependency chart, so the same keys go under its `grafana:` block (`grafana.sidecar.dashboards...`, `grafana.dashboardProviders`, `grafana.rbac`). I don't run it, so check its values file for the version you use, especially whether its defaults already set `labelValue` and which chart repository it pulls Grafana from now that the Grafana charts moved to a community repository.
+
+## Common problems
+
+- **Everything lands in one org.** `SCProvider` is still `true`, or both providers point at the same path.
+- **Dashboards in the right org but no folders.** `foldersFromFilesStructure` is off, or the annotation isn't set, so files land flat in `/tmp/dashboards`.
+- **A dashboard deleted in Git stays in Grafana.** The ConfigMap wasn't pruned (check the managed-by label), or the provider has `disableDeletion: true`.
+- **The sidecar logs forbidden errors.** With `rbac.create: false`, the namespaced Role and RoleBinding must exist before Grafana starts, and the binding's subject must be Grafana's ServiceAccount.
+- **Changes take a while.** With `skipReload: true`, the provider's `updateIntervalSeconds` (30 here) sets the pace.
+
+## Summary
+
+- One provider means one org. Turn off the chart's provider and write one per org.
+- Use the sidecar's `folderAnnotation` to write each dashboard into its org's directory, and `foldersFromFilesStructure` to turn subdirectories into folders.
+- One ConfigMap per dashboard, labelled for the sidecar and for pruning; apply server-side.
+- Scope everything: the sidecar watches one namespace and only ConfigMaps, Grafana gets a namespaced Role instead of the chart's ClusterRole, and the deploy identity can touch only those ConfigMaps.
+- A contract test across repositories catches the day someone renames a label on one side.
+
+## FAQ
+
+**Could I use one ConfigMap per folder instead?** Yes, but you hit the 1 MiB limit sooner, and pruning a single dashboard becomes an edit rather than a delete.
+
+**Why not mount the dashboards with Terraform, as before?** Until 24 November 2026 that's what I did: dashboards spread over three repositories, rendered by Terraform into four ConfigMaps. Every dashboard change meant a Terraform apply on the cluster. Now a dashboard change is a pull request in one repository, and Terraform only owns the Grafana side.

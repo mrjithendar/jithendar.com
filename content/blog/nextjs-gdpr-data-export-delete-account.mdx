@@ -1,0 +1,310 @@
+---
+title: "Next.js GDPR Data Export and Delete Account: How I Built Both in My CMS"
+slug: nextjs-gdpr-data-export-delete-account
+description: "How my Next.js CMS lets a person download everything stored about them and delete their account: an inventory of tables, a JSON export and a signed link."
+seoTitle: "Next.js GDPR Data Export and Delete Account, Step by Step"
+seoDescription: "A JSON data export and an emailed, signed delete-account link in a Next.js app: a table inventory the tests enforce, one transaction, and what is kept."
+author: jithendar-dharmapuri
+category: cybersecurity
+tags: [Next.js, GDPR, Privacy, Data Export, Account Deletion, PostgreSQL, TypeScript, Security]
+contentType: tutorial
+status: draft
+related:
+  - blog/learning-typescript-real-project-jithendar-com
+  - blog/cloudflare-turnstile-nextjs-bot-protection
+  - blog/how-i-built-jithendar-com
+  - blog/deceptive-pages-safe-browsing-postmortem-jithendar-com
+sources:
+  - title: "Regulation (EU) 2016/679 (General Data Protection Regulation)"
+    url: https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng
+    publisher: EUR-Lex
+  - title: "GDPR Article 15: Right of access by the data subject (text as adopted)"
+    url: https://www.legislation.gov.uk/eur/2016/679/chapter/III/section/2/adopted/data.html
+    publisher: legislation.gov.uk
+  - title: "GDPR Article 17: Right to erasure (text as adopted)"
+    url: https://www.legislation.gov.uk/eur/2016/679/article/17/adopted/data.html
+    publisher: legislation.gov.uk
+  - title: "GDPR Article 20: Right to data portability (text as adopted)"
+    url: https://www.legislation.gov.uk/eur/2016/679/article/20/adopted
+    publisher: legislation.gov.uk
+  - title: "Next.js: Route Handlers"
+    url: https://nextjs.org/docs/app/getting-started/route-handlers
+    publisher: Next.js
+  - title: "Next.js: Mutating Data (Server Functions)"
+    url: https://nextjs.org/docs/app/getting-started/mutating-data
+    publisher: Next.js
+  - title: "moks-cms: docs/PRIVACY.md"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/docs/PRIVACY.md
+    publisher: GitHub (mrjithendar)
+  - title: "moks-cms: src/lib/privacy/service.ts"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/src/lib/privacy/service.ts
+    publisher: GitHub (mrjithendar)
+---
+
+<Todo>Drafted 2026-12-11 by Claude from the mrjithendar/moks-cms code (src/lib/privacy/, src/app/account/, src/app/admin/privacy/, src/app/api/account/export/, migration 0052_privacy_requests.sql, tests/privacy*.test.ts, docs/PRIVACY.md, decision D-139) and official docs; nothing was run. This is not legal advice and must not read as such.
+
+Target keyword: nextjs gdpr data export delete account. Secondary: gdpr right to erasure implementation; gdpr data portability json export; delete account confirmation email link; next.js server action delete account.
+
+Before publishing:
+1. [YOUR DETAIL: is this live on jithendar.com today, and since when? The repo says the feature exists since 2026-12-03.]
+2. [YOUR DETAIL: paste the output of `npx vitest run tests/privacy.test.ts tests/privacy-inventory.test.ts` from a moks-cms checkout.]
+3. [YOUR DETAIL: paste a trimmed export file (your own test account, no real data) to show its shape.]
+4. Re-check the Next.js 16 docs quoted here (Route Handlers caching, Server Functions reachable by direct POST) and the GDPR article texts against EUR-Lex.
+5. Decide whether to name a lawyer's review or keep "ask a lawyer" generic.
+6. Add a diagram: the delete-account flow (settings, email, link page, confirm, transaction, after-commit steps).
+7. Confirm moks-cms is public on GitHub (I couldn't check); drop its source links if it isn't.</Todo>
+
+"Delete my account" looks like one `DELETE FROM users` away. It isn't. A person's data sits in sessions, audit logs, comments, bookings, invoices, API keys and whatever table someone added last month. Delete the user row and you'll either cascade away things you must keep, or leave behind rows that still carry their email address.
+
+On 3 December 2026 my CMS, moks-cms (the Next.js app behind jithendar.com), got both halves: a signed-in person can download everything the site stores about them as one JSON file, and can delete their account themselves through an emailed link. An admin can do either for someone who asks by email. This post walks through how it's built, with the real code, and the parts I'd copy into any Next.js app.
+
+It's for developers who run their own Next.js app with accounts and a database. It isn't legal advice: I cite the three GDPR articles that shaped the features, and what they mean for your site is a question for a lawyer.
+
+::toc
+
+## What the GDPR articles ask for
+
+Three articles of Regulation (EU) 2016/679 shaped the design. In their own words, as adopted:
+
+- **Article 15, right of access:** the person has the right to obtain "confirmation as to whether or not personal data concerning him or her are being processed" and access to that data, and "the controller shall provide a copy of the personal data undergoing processing."
+- **Article 17, right to erasure:** the person has the right to obtain "the erasure of personal data concerning him or her without undue delay" when one of the listed grounds applies. Article 17(3) lists exceptions, among them processing needed "for compliance with a legal obligation" and "for the establishment, exercise or defence of legal claims."
+- **Article 20, right to data portability:** the person has the right to receive the data they provided "in a structured, commonly used and machine-readable format."
+
+:::callout{type="info" title="Not legal advice"}
+This post describes what my code does and why I built it that way. It doesn't tell you what the law requires of your site, which records you may keep, or for how long. Ask someone qualified for that.
+:::
+
+In engineering terms that became: one export that covers everything, in JSON; an erasure that removes or anonymises what it can; and a clear list of what is kept and why, shown to the person before they confirm.
+
+## The pieces
+
+| Piece | File | Job |
+|---|---|---|
+| Inventory | `src/lib/privacy/inventory.ts` | Every table that holds data about a person, and what export and erasure do with it |
+| Service | `src/lib/privacy/service.ts` | Collects the export; plans and runs the erasure |
+| Signed link | `src/lib/privacy/tokens.ts` | HMAC-signed, expiring erasure link; keyed hash of the email |
+| Export route | `src/app/api/account/export/route.ts` | `POST` Route Handler that returns the JSON as a download |
+| Account actions | `src/app/account/actions.ts` | Server Actions: request deletion, confirm deletion |
+| Link page | `src/app/account/delete/page.tsx` | Where the emailed link lands; shows the plan, deletes nothing on its own |
+| Admin page | `src/app/admin/privacy/` | Export or erase on someone's behalf; the list of requests |
+| Record of requests | `src/db/migrations/0052_privacy_requests.sql` | `privacy_request`: one row per export or erasure, counts only |
+| Tests | `tests/privacy-inventory.test.ts`, `tests/privacy.test.ts` | Fail when a table isn't classified or a treatment doesn't hold |
+
+The app runs Next.js 16.5, better-auth for sign-in and Drizzle on PostgreSQL.
+
+## Step 1: an inventory of every table, enforced by a test
+
+The whole feature rests on one list. Each entry says which columns tie a row to a person, how the rows are found (by account id or by email address, since some people book a call or send a message without an account), where the export puts them, and what erasure does (`src/lib/privacy/inventory.ts`, trimmed):
+
+```ts
+export type Treatment = "erased" | "anonymised" | "kept";
+
+export type InventoryEntry = {
+  table: string;
+  columns: string[];
+  by: "account" | "email";
+  exported: string | null;
+  erasure: Treatment;
+  note: string;
+};
+
+export function isPersonColumn(name: string, referencesUser = false): boolean {
+  return referencesUser || /^(user_id|email|actor_id|recipient)$/.test(name) || /(_user_id|_email|_by_id)$/.test(name);
+}
+```
+
+The list has 42 tables today, and `docs/PRIVACY.md` has a row for each. The important part is the test. `tests/privacy-inventory.test.ts` migrates a fresh database, reads the catalogue, and fails when:
+
+- a column that looks like it ties a row to a person (by name, or by a foreign key to `user`) isn't in the inventory;
+- the inventory names a table or column that doesn't exist;
+- a foreign key's `ON DELETE` disagrees with the treatment (erased means `CASCADE`, anonymised means `SET NULL`, kept means the delete is restricted);
+- a table is missing from the docs page.
+
+So when someone adds `reviewer_email` to a new table next year, CI fails with "Add these to INVENTORY" until they decide what happens to it. That's what keeps an erasure feature correct over time. Without it, it's correct on the day it ships.
+
+## Step 2: the export, as a POST download
+
+The export is a Route Handler, `POST` only, from this site only, ten times an hour per account (`src/app/api/account/export/route.ts`):
+
+```ts
+export const POST = handleErrors("personal data export", async (request: Request) => {
+  if (!sameOrigin(request)) return refuse(403, "Cross-site request refused.");
+  const user = await getSessionUser();
+  if (!user) return refuse(401, "Your session has expired. Sign in again to download your data.");
+  // Ten an hour: a security limit on a heavy request, not a quota.
+  if (!(await hit(`privacy-export:${user.id}`, 10, 3600))) return refuse(429, "Too many downloads in a short time. Try again in an hour.");
+  const data = await exportPersonalData(subjectOfUser(user), { requestedBy: "self", actor: { id: user.id, label: user.email } });
+  return personalDataResponse(data);
+});
+```
+
+Why `POST` and not a `GET` link: a link can be prefetched, crawled or opened by something that isn't the person. Next.js doesn't cache non-`GET` Route Handlers, and the response adds its own headers anyway (`src/lib/privacy/http.ts`):
+
+```ts
+const NO_STORE = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex", "X-Content-Type-Options": "nosniff" };
+
+export function personalDataResponse(data: PersonalData): Response {
+  const stamp = data.exportedAt.slice(0, 10);
+  return new Response(JSON.stringify(data, null, 2), {
+    headers: { ...NO_STORE, "Content-Type": "application/json; charset=utf-8", "Content-Disposition": `attachment; filename="personal-data-${stamp}.json"` },
+  });
+}
+```
+
+The file goes straight to the browser and is never stored on the server. In the browser, a small helper `fetch`es the route and saves the blob through a temporary `<a download>` element.
+
+### What goes in the file
+
+`collectPersonalData` builds one document keyed by the inventory's `exported` paths: the account, sign-in methods, sessions, the person's own audit-log entries, comments, likes, reports, API keys, assistant connections, bookings, payments and invoices addressed to their email, messages they sent, posts they wrote (as a list) and their Python practice data. The interesting part is what it leaves out, and that it says so in the file itself:
+
+```ts
+about: [
+  `Everything ${settings.siteName} stores about ${email}: the account (when there is one) and the records filed under this email address.`,
+  "Left out on purpose: password hashes, session and API key tokens, and sign-in provider tokens (they are secrets, not information about you).",
+],
+sessions: await mine(sql`select created_at, updated_at, expires_at, ip_address, user_agent from session where user_id = ${id} order by created_at desc`),
+apiKeys: await mine(sql`select name, prefix, scopes, created_at, last_used_at, expires_at, revoked_at from api_key where user_id = ${id} order by created_at`),
+```
+
+Every query lists its columns. A `select *` would quietly export the next secret someone adds to a table.
+
+Each export also writes a `privacy_request` row and an audit entry, with counts only (`{ comments: 3, sessions: 2, ... }`), never the data.
+
+## Step 3: asking to delete, with a fresh sign-in and an emailed link
+
+Deletion is two steps on purpose. In Account settings, "Email me a link to delete my account" calls a Server Action. Next.js's own docs warn that Server Functions are reachable by direct `POST` requests, so the action checks the session itself and rate-limits to three emails an hour (`src/app/account/actions.ts`, trimmed):
+
+```ts
+export async function requestAccountDeletionAction(): Promise<AccountResult> {
+  const user = await getSessionUser();
+  if (!user) return SIGNED_OUT;
+  // Three emails an hour: a security limit, so the form cannot be used to flood an inbox.
+  if (!(await hit(`privacy-erase:${user.id}`, 3, 3600))) return TOO_MANY;
+  const { email } = await requestErasure(user);
+  // ...
+}
+```
+
+`requestErasure` adds two more conditions before anything is sent:
+
+- **A sign-in within the last hour** (`FRESH_SESSION_SECONDS = 60 * 60`). An older session gets "sign in again". A laptop left unlocked for a day can't delete the account.
+- **Working email.** When mail isn't configured, the section says so and offers no button. When the provider refuses the message, the request is recorded as failed and the person is told nothing was sent or deleted.
+
+It then cancels any earlier pending link, inserts a pending `privacy_request`, and emails a link that works once, for 24 hours.
+
+### The signed link
+
+The token is `<request id>.<expiry>.<HMAC>`, signed with a key derived from the auth secret (`src/lib/privacy/tokens.ts`):
+
+```ts
+export const ERASURE_LINK_HOURS = 24;
+
+function key(purpose: string): Buffer {
+  const secret = process.env.BETTER_AUTH_SECRET;
+  if (!secret && isProductionEnv()) throw new Error("BETTER_AUTH_SECRET is required in production.");
+  return createHmac("sha256", secret || "development-only-secret-not-for-production-use-000").update(`moks-privacy:${purpose}`).digest();
+}
+
+const signature = (requestId: string, userId: string, exp: number) =>
+  createHmac("sha256", key("erase-link")).update(`erase|${requestId}|${userId}|${exp}`).digest("base64url");
+```
+
+The signature covers the request, the account and the expiry, and is compared in constant time. "Used once" isn't in the token: the request row's status decides it (pending, completed, cancelled, failed). That's simpler than a token blacklist and survives a restart.
+
+## Step 4: a link page that deletes nothing by itself
+
+Mail scanners open links. If opening the link deleted the account, a corporate mail filter could delete someone's account for them. So `/account/delete?token=...` only checks the link and shows the plan: what will be erased, what will be anonymised, and the invoices and payments that will be kept, listed one by one. Only the **Delete my account** button erases. The page also sets `referrer: "no-referrer"` in its metadata, so the token isn't sent on to another site.
+
+No sign-in is needed on that page: the link is the proof. If the same browser is signed in as that account, its session cookie is cleared afterwards.
+
+## Step 5: the erasure, in one transaction
+
+`runErasure` does the work inside one database transaction, behind a PostgreSQL advisory lock (`src/lib/privacy/service.ts`, trimmed):
+
+```ts
+const { counts, kept } = await db.transaction(async (tx) => {
+  await tx.execute(sql`select pg_advisory_xact_lock(${ERASE_LOCK_ID})`);
+  // Checked again inside the lock: two erasures cannot each think the other admin is still there.
+  const blockers = await blockersFor(tx, u ?? null, { self: input.self, actorId: input.actorId });
+  if (blockers.length) throw new PostError(blockers[0]!, 409);
+  await changed("commentsAnonymised", sql`update comment set user_id = null, client_key = null where user_id = ${u.id}`);
+  await changed("securityLogAnonymised", sql`update audit_log set actor_id = null, actor = ${ERASED_LABEL} where actor_id = ${u.id}`);
+  // Everything else hangs off the account: deleted with it, or unlinked (ON DELETE SET NULL); see the inventory.
+  await tx.delete(schema.user).where(eq(schema.user.id, u.id));
+  await changed("messagesDeleted", sql`delete from contact_message where lower(email) = ${email}`);
+  // ...
+});
+```
+
+A few decisions worth copying:
+
+- **Blockers, checked twice.** The only admin account can't be erased, and neither can an account that still owns posts (an admin reassigns them first). The check runs when the plan is shown and again inside the lock.
+- **Comments are anonymised, not deleted.** Deleting them would break other people's threads. They stay, signed "Former member". Admin → Users → Delete, which is a different tool, still cascades comments away.
+- **The foreign keys do most of the work.** Once the inventory and the `ON DELETE` rules agree (the test enforces it), deleting the user row erases or unlinks the rest.
+- **Free-text attribution is found at run time.** Text columns like `created_by` or `decided_by` aren't foreign keys. The erasure reads the database catalogue and replaces the person's email or id in any matching column with "erased user", so a new column is covered without a code change.
+- **The record of the request forgets the address.** `privacy_request.email` is cleared; a keyed hash (HMAC-SHA256) stays, so an admin can later see that an address was erased without the address being stored.
+
+Some things happen after the commit, because they're outside the database: ending the person's sessions (including in Redis), deleting their uploaded picture from storage, and sending a confirmation email that lists what was erased and which invoices and payments were kept.
+
+## What's kept, and why
+
+The code keeps three things, and says so to the person before they confirm:
+
+| Kept | How | The repo's reason |
+|---|---|---|
+| Invoices | Unchanged, with the name and email they were issued to | "Kept for tax law (a sent invoice cannot change)" |
+| Payments | Unchanged | "Kept for tax and accounting" |
+| Audit log entries | Account id, email and name replaced by "erased user"; IP addresses stay until audit-log retention removes the entries | The site's security record |
+
+Article 17(3) does list exceptions to erasure, including a legal obligation. Whether your invoices, or your audit log's IP addresses, fall under one of them is exactly the question to take to a lawyer, not to a blog post.
+
+## The admin path
+
+Some people ask by email instead of signing in. Admin → Privacy requests does the same two things for an email address, with or without an account: export the same JSON, or review and erase. Erasing needs a recent sign-in and the address typed again, refuses the admin's own account (that goes through Account settings), and records who asked. Demo accounts can see the page but can't do either.
+
+The page also lists every request, newest first, with status and counts. And it flags one case worth knowing about, next.
+
+## Verify it works
+
+The two test files cover the feature end to end. `tests/privacy.test.ts` puts a row for one person in every inventory table, exports it (every exported part must be filled), erases it, and checks every treatment held:
+
+```bash
+npx vitest run tests/privacy.test.ts tests/privacy-inventory.test.ts
+```
+
+[YOUR DETAIL: paste the output of that command.]
+
+By hand, on a test account: download the export, open the JSON and check that no password hash or token is in it; request deletion with an old session (expect "sign in again"); open the link and check nothing changed until you press the button.
+
+## Common problems and known limits
+
+- **Backups.** Backups taken before an erasure still hold the data until they rotate out. Restoring one brings the account back. The admin page flags a completed erasure whose account exists again, and it has to be run again. The confirmation email tells the person this.
+- **Email matching.** Records are found by the account's current address. Anything filed under an older address or another spelling has to be exported or erased separately.
+- **Comment text.** Anonymising removes the link to the account, not what the comment says. If a comment names the person, an admin removes it by hand.
+- **Audit log IPs.** They stay until `AUDIT_LOG_RETENTION_DAYS` removes old entries, and that's unset by default. If you copy this design, set a retention.
+- **No email, no self-service deletion.** Without working mail the person has to ask an admin. That's a deliberate trade: the emailed link is what proves it's them.
+
+## What I'd do next
+
+Recommendations, not built:
+
+1. **A retention default for the audit log**, so IP addresses don't stay forever on a fresh install.
+2. **Export as a ZIP with uploaded files.** Today the export lists records; for an uploaded picture it holds the address, not the file.
+3. **A scheduled check for "erased but back"** that alerts, instead of waiting for an admin to open the page after a restore.
+
+## Summary
+
+- Start with an inventory of every table that ties a row to a person, and a test that fails when a new column isn't classified.
+- Export with a `POST` Route Handler, same-origin, rate-limited, `no-store`, listing columns explicitly and leaving secrets out.
+- Delete in two steps: a fresh sign-in sends a signed, expiring link; the link page shows the plan and deletes nothing until confirmed.
+- Run the erasure in one transaction with an advisory lock; anonymise what others depend on, delete the rest, and keep what you've decided to keep, telling the person what and why.
+- Record that requests happened, with counts only, and keep a keyed hash instead of the address.
+- Read Articles 15, 17 and 20 yourself, and ask a lawyer what they mean for your site.
+
+## FAQ
+
+**Why JSON and not CSV?** One file with nested sections (practice data, comments with their post titles) is easier to read and to import elsewhere as JSON. Article 20 asks for a structured, commonly used and machine-readable format; JSON is one.
+
+**Why not delete immediately after a fresh sign-in?** A stolen or shared session could. The emailed link proves access to the mailbox as well.
+
+**Can an admin delete an account without the person's link?** Yes, from Admin → Privacy requests, after a fresh sign-in and typing the address again. It's for people who ask by email.

@@ -1,0 +1,362 @@
+---
+title: "LiteLLM Virtual Keys and Budgets: One Gateway for Every Model Call, with Aliases and Team Budgets"
+slug: litellm-virtual-keys-budgets-model-aliases
+description: "How I made LiteLLM the only way my site reaches a model: one virtual key per caller, model aliases instead of model ids, and budgets per team and key."
+seoTitle: "LiteLLM Virtual Keys, Budgets and Model Aliases"
+seoDescription: "Set up LiteLLM as the only LLM gateway on Kubernetes: PostgreSQL-backed virtual keys, one key per caller, model aliases, team and key budgets, and 422s."
+author: jithendar-dharmapuri
+category: ai-engineering
+tags: [LiteLLM, LLM Gateway, Virtual Keys, LLMOps, Kubernetes, PostgreSQL, Claude, Cost Control]
+contentType: tutorial
+status: draft
+related:
+  - blog/roboshop-ai-gateway
+  - blog/shared-hybrid-rag-platform-qdrant-bge-m3-k3s-hetzner
+  - blog/crewai-flows-crews-jithendar-com-seo-agent
+  - blog/valkey-redis-sentinel-minikube-terraform
+sources:
+  - title: "scripts/issue-litellm-keys.sh"
+    url: https://github.com/mrjithendar/moks-rag/blob/main/scripts/issue-litellm-keys.sh
+    publisher: mrjithendar/moks-rag
+  - title: "deploy/k8s/litellm/litellm.yaml"
+    url: https://github.com/mrjithendar/moks-rag/blob/main/deploy/k8s/litellm/litellm.yaml
+    publisher: mrjithendar/moks-rag
+  - title: "moks-rag README: LiteLLM Admin UI"
+    url: https://github.com/mrjithendar/moks-rag/blob/main/README.md
+    publisher: mrjithendar/moks-rag
+  - title: "LiteLLM: the only LLM gateway (docs/LLM_GATEWAY.md)"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/docs/LLM_GATEWAY.md
+    publisher: mrjithendar/moks-cms
+  - title: "litellm/models.json"
+    url: https://github.com/mrjithendar/jithendar.com/blob/master/litellm/models.json
+    publisher: mrjithendar/jithendar.com
+  - title: "scripts/litellm-models.py"
+    url: https://github.com/mrjithendar/jithendar.com/blob/master/scripts/litellm-models.py
+    publisher: mrjithendar/jithendar.com
+  - title: "Virtual Keys"
+    url: https://docs.litellm.ai/docs/proxy/virtual_keys
+    publisher: LiteLLM
+  - title: "Setting Team Budgets"
+    url: https://docs.litellm.ai/docs/proxy/team_budgets
+    publisher: LiteLLM
+  - title: "Budgets, Rate Limits"
+    url: https://docs.litellm.ai/docs/proxy/users
+    publisher: LiteLLM
+  - title: "Virtual key budgets"
+    url: https://docs.litellm.ai/docs/proxy/key_budgets
+    publisher: LiteLLM
+---
+
+<Todo>Drafted 2026-12-11 by Claude from the mrjithendar/moks-rag code (scripts/issue-litellm-keys.sh, deploy/k8s/litellm/), mrjithendar/moks-cms (docs/LLM_GATEWAY.md, the two LiteLLM clients), mrjithendar/jithendar.com (litellm/models.json, scripts/litellm-models.py, README "The LLM gateway") and the LiteLLM docs; nothing was run.
+
+Target keyword: litellm virtual keys budgets. Secondary: litellm team budget, litellm model alias, llm gateway kubernetes, litellm budget_exceeded.
+
+Before publishing:
+1. A $100 team budget was mentioned, but no file in moks-rag, moks-cms or jithendar.com states one: the scripts deliberately set no budget, and the only numbers in the repos are test fixtures. [YOUR DETAIL: the team's budget and reset period, and Ask the Blog's key budget, as set in the Admin UI today.] Fill in or drop the sentence in "Step 5".
+2. Run `scripts/issue-litellm-keys.sh` with `DRY_SECRETS=1` and paste its stderr lines where marked (it prints names, never keys).
+3. Paste a trimmed `/key/info` answer for the Ask the Blog key, with the key itself and the team id removed.
+4. Re-check against the LiteLLM Swagger at /llm/docs on the running version: `/key/delete` with `key_aliases`, `/key/list` with `key_alias` and `return_full_object`, `/team/list` response shape, `/model/new` with `litellm_credential_name`, and `max_budget` / `budget_duration` / `rpm_limit` on `/team/update` and `/key/update` (the docs show them on `/team/new` and `/key/generate`). The public docs I read confirm `/team/new`, `/key/generate`, `max_budget`, `budget_duration`, `rpm_limit`, `tpm_limit`, `/key/info` and the 422 `budget_exceeded` answer, not these.
+5. Re-check the LiteLLM version: the manifest pins the digest that ran on 2026-11-26 (1.112.0.dev2, per its comment).
+6. The moks-rag README still names mk4 in places; confirm the same setup runs on the Contabo cluster before publishing (deploy/k8s-contabo exists).
+7. Add a diagram: four callers (SEO agent, Ask the Blog, web app, tutor), each with its own key, into LiteLLM in namespace rag, which holds aliases, provider credentials, the team budget and per-key budgets, with PostgreSQL and Valkey under it and Anthropic, Gemini and OpenAI to the right.</Todo>
+
+Until late November, my site called models the way most side projects do: an `ANTHROPIC_API_KEY` in one Secret, model ids in config, a monthly budget variable in another, a hand-maintained price table to estimate spend, and a second set of keys for the image models. Every new feature that wanted a model added another key and another place to set a limit.
+
+Now there's one door. Every model call jithendar.com makes, from CrewAI flows to Ask the Blog to the Python practice tutor, goes through LiteLLM in the `rag` namespace of my k3s cluster. The applications hold a virtual key and a model alias, nothing else. LiteLLM holds the provider keys, decides which model an alias means, and refuses calls when a budget is used up.
+
+This post is the setup: LiteLLM with PostgreSQL on Kubernetes, one virtual key per caller, aliases created from a file, team and key budgets, and how the callers handle a refusal. It's for anyone running several apps or agents against paid models who wants spend limits and model choice in one place. It's not a comparison of gateways. For a gateway built into an application instead, see [RoboShop AI's gateway](/blog/roboshop-ai-gateway).
+
+::toc
+
+## Why a single gateway
+
+The decision in moks-cms (decision record D-110, `docs/LLM_GATEWAY.md`) says it in one line: LiteLLM is "the single source of truth for providers, models, provider API keys, routing, fallbacks and budgets". What that removed from the applications:
+
+- `ANTHROPIC_API_KEY` and `PERPLEXITY_API_KEY`, and later `GEMINI_API_KEY` and `OPENAI_API_KEY`;
+- `SEO_DRAFT_MODEL` and `SEO_CLASSIFY_MODEL` (model ids in config);
+- `SEO_LLM_MONTHLY_BUDGET_USD`, `SEO_LLM_PRICES_JSON` and `ASK_BLOG_DAILY_BUDGET_USD`.
+
+And what I gained:
+
+- **One budget per caller,** enforced before the provider is called, not estimated afterwards.
+- **Model changes without a deploy.** Pointing `cms-claude-sonnet-latest` at a different model is an edit in LiteLLM's UI.
+- **A leaked application key is bounded.** It can only use its own aliases and spend its own budget. It can't read provider keys.
+- **No silent fallback.** Without `LITELLM_BASE_URL` and a key, the site makes no model calls at all; it never falls back to calling a provider directly.
+
+## The pieces
+
+| Piece | Where | Role |
+|---|---|---|
+| LiteLLM proxy | Deployment `litellm`, namespace `rag` (moks-rag `deploy/k8s/litellm/`) | OpenAI-compatible API on port 4000, Admin UI at `/llm/ui` |
+| PostgreSQL | database `litellm` on the shared CloudNativePG cluster, through PgBouncer | Models, encrypted credentials, virtual keys, teams, spend totals |
+| Valkey | database 8 of the shared Valkey, ACL user `litellm` | Rate-limit and spend counters shared by pods; model-change broadcast |
+| Master key | Secret `rag/rag-secrets`, `LITELLM_MASTER_KEY` | Admin over the API only; never given to an app |
+| Salt key | `rag-secrets`, `LITELLM_SALT_KEY` | Encrypts stored provider credentials; must never change |
+| Team `jithendar.com` | LiteLLM | One budget for all the site's keys together |
+| Four virtual keys | LiteLLM, written into the site's Secrets | One per caller, each with its own models, budget and limits |
+| Aliases | `litellm/models.json` in the jithendar.com repo, created by a workflow | Stable names the apps ask for |
+| Network rules | Istio `AuthorizationPolicy` `litellm-callers`, the site's NetworkPolicy | Only the gateway and namespace `jithendar` reach port 4000 |
+
+## Step 1: run LiteLLM with a database
+
+Virtual keys, teams and budgets need a database; the LiteLLM docs require `DATABASE_URL` and a master key. My config has no `model_list` at all, because every model lives in PostgreSQL (from `deploy/k8s/litellm/litellm.yaml`):
+
+```yaml
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  store_model_in_db: true
+  ui_access_mode: admin_only
+  disable_env_credential_login: true
+  # No per-request rows in the database; keys' spend totals are still counted,
+  # so budgets on virtual keys still work.
+  disable_spend_logs: true
+
+litellm_settings:
+  drop_params: true
+  request_timeout: 120
+  num_retries: 2
+  set_verbose: false
+```
+
+Why each of the less obvious settings is there:
+
+- **No `model_list`.** A model defined in the file can't be edited or deleted in the UI. Keeping models only in the database means one place to change them.
+- **`disable_env_credential_login: true`.** Without it, a shared username and password from the environment (or the master key) signs anyone into the UI as a proxy admin. With it, the UI only accepts real users with their own email and password.
+- **`disable_spend_logs: true`.** No row per request, so prompts' metadata never piles up in the shared database. Spend totals per key and team are still kept, which is all budgets need.
+
+The environment comes from Secrets: `DATABASE_URL` from the Secret Terraform writes for the database, `LITELLM_MASTER_KEY` and `LITELLM_SALT_KEY` from `rag-secrets`, and `REDIS_URL` marked `optional: true` so Valkey being down can never stop LiteLLM from starting.
+
+:::callout{type="warning" title="The salt key is forever"}
+`LITELLM_SALT_KEY` encrypts every provider credential and model parameter LiteLLM stores. The moks-rag README records what happens if it changes: LiteLLM starts, but every model and credential added in the UI silently disappears ("Invalid model name"). Virtual keys survive, because they're hashed, not encrypted. Keep a copy outside the cluster before LiteLLM writes anything.
+:::
+
+## Step 2: provider credentials, then aliases
+
+Provider API keys go into LiteLLM once, under **Models + Endpoints → LLM Credentials**, and never into an application. Then each alias points at a provider model and names a stored credential. The aliases the site asks for are in one file in the jithendar.com repo:
+
+```json
+{
+  "team": "jithendar.com",
+  "keys": ["jithendar-agent", "jithendar-ask", "jithendar-web", "jithendar-practice"],
+  "models": [
+    {"name": "cms-claude-sonnet-latest", "model": "anthropic/<mid-size-model-id>", "credential": "anthropic-key"},
+    {"name": "ops-claude-haiku-latest", "model": "anthropic/<small-model-id>", "credential": "anthropic-key"},
+    {"name": "moks-cms-quality", "model": "anthropic/<large-model-id>", "credential": "anthropic-key"},
+    {"name": "moks-cms-image", "model": "gemini/gemini-3.1-flash-image", "credential": "gemini-api-key", "mode": "image_generation"},
+    {"name": "ops-gpt-prompt-review", "model": "openai/gpt-6.2-sol", "credential": "openai-api-key"}
+  ]
+}
+```
+
+I've put placeholders where the file names the provider models; the real file names them exactly. [YOUR DETAIL: decide whether to show the exact model IDs.]
+
+The `credential` field is a name, not a key, so the file is safe in a public repository. `scripts/litellm-models.py` refuses any field it doesn't know, precisely so nobody pastes a key into it by mistake.
+
+The `litellm-models` workflow (or the script with `LITELLM_MASTER_KEY` set) reads everything first, then, only with `--apply`:
+
+1. creates each alias LiteLLM doesn't have (`POST /model/new`, with `litellm_credential_name`);
+2. adds the aliases to the team's allowed models, then to each key's. The order matters: LiteLLM refuses to give a key a model its team may not use.
+
+It only adds. An alias that exists is never changed, nothing is removed from a list, and budgets aren't touched. `--test` sends one tiny request to each chat alias. Without `--apply` it only says what it would do.
+
+Alias names are the contract with the apps, so I name them for their job, not their model: `ops-claude-haiku-latest` is "the fast, cheap one", whatever it points at next month.
+
+## Step 3: a team and one key per caller
+
+`scripts/issue-litellm-keys.sh` in moks-rag creates the team and four keys. It reaches LiteLLM through a port-forward, reads the master key from the cluster, and writes each new key straight into the Secret its caller reads. The core, trimmed:
+
+```python
+TEAM = "jithendar.com"
+KEYS = [  # alias, Secret, Secret key
+    ("jithendar-agent", "seo-agent-env", "LITELLM_API_KEY"),
+    ("jithendar-ask", "seo-agent-env", "LITELLM_ASK_API_KEY"),
+    ("jithendar-web", "jithendar-com-env", "LITELLM_API_KEY"),
+    ("jithendar-practice", "jithendar-com-env", "LITELLM_PRACTICE_API_KEY"),
+]
+
+teams = call("GET", "/team/list")
+teams = teams if isinstance(teams, list) else teams.get("teams", [])
+team = next((t for t in teams if t.get("team_alias") == TEAM), None)
+if team is None:
+    team = call("POST", "/team/new", {"team_alias": TEAM, "models": MODELS, "metadata": {"app": "jithendar.com"}})
+
+for alias, secret, field in KEYS:
+    found = call("GET", "/key/list", query={"key_alias": alias, "return_full_object": "true"}).get("keys") or []
+    if found and not ROTATE:
+        continue                      # a key's value can't be read back, so an existing one is kept
+    if found:
+        call("POST", "/key/delete", {"key_aliases": [alias]})
+    key = call("POST", "/key/generate", {"key_alias": alias, "team_id": team["team_id"], "models": MODELS,
+                                         "metadata": {"app": "jithendar.com", "caller": alias.split("-", 1)[1]}})["key"]
+    patches.setdefault(secret, {})[field] = key
+```
+
+The keys go from LiteLLM's answer to `kubectl patch` through stdin and are never printed:
+
+```bash
+printf '%s' "$patch" | kubectl -n jithendar patch secret "$secret" --type merge --patch-file /dev/stdin
+```
+
+Why four keys and not one:
+
+- **Ask the Blog has its own key** because readers can start it. If someone hammers it, it hits its own daily budget and the SEO agent's flows keep running.
+- **The tutor has its own key** for the same reason.
+- **Rotation is per caller.** `--rotate` replaces every key, and the old ones stop working at once, so the script tells you which Deployments to restart.
+
+Running it:
+
+```bash
+KUBE_CONTEXT=<your-context> scripts/issue-litellm-keys.sh
+```
+
+[YOUR DETAIL: paste the stderr lines of a `DRY_SECRETS=1` run; they name the team and keys, never the key values]
+
+## Step 4: wire the callers
+
+The applications get two things: the base URL and their key.
+
+| Variable | Secret or config | Meaning |
+|---|---|---|
+| `LITELLM_BASE_URL` | both containers | `http://litellm.rag.svc.cluster.local:4000/v1` |
+| `LITELLM_API_KEY` | `jithendar-com-env` (web), `seo-agent-env` (agent) | the caller's virtual key |
+| `LITELLM_ASK_API_KEY` | `seo-agent-env` | Ask the Blog's key |
+| `LITELLM_PRACTICE_API_KEY` | `jithendar-com-env` | the tutor's key |
+| `LITELLM_MODEL` | both | default alias, `cms-claude-sonnet-latest` |
+| `LITELLM_MODEL_FAST` | both | fast alias, `ops-claude-haiku-latest` |
+
+Two network rules make LiteLLM the only door in practice, not just in config. The site's NetworkPolicy allows egress to `rag/litellm:4000`, and an Istio `AuthorizationPolicy` on LiteLLM admits only the ingress gateway and namespace `jithendar`:
+
+```yaml
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: litellm-callers
+  namespace: rag
+spec:
+  selector:
+    matchLabels:
+      app: litellm
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            namespaces: ["istio-ingress", "jithendar"]
+      to:
+        - operation:
+            ports: ["4000"]
+```
+
+The network rule decides who can reach LiteLLM; the key decides what each request may do.
+
+## Step 5: set the budgets
+
+Both scripts deliberately set **no budget**. Budgets are set in the Admin UI (**Teams** and **Virtual Keys**), and an empty budget means no limit. The plan from `docs/LLM_GATEWAY.md`:
+
+- **Team `jithendar.com`:** one budget for all four keys together, for example per 30 days.
+- **Each key:** its own budget and reset, for example Ask the Blog per day and the tutor per day, plus optional RPM and TPM limits.
+
+The UI writes the same fields the API takes. From the LiteLLM docs, a team budget and a key budget look like this:
+
+```bash
+curl -X POST "$LITELLM_URL/team/update" \
+  -H "Authorization: Bearer $LITELLM_MASTER_KEY" -H 'Content-Type: application/json' \
+  -d '{"team_id": "<team-id>", "max_budget": <usd>, "budget_duration": "30d"}'
+
+curl -X POST "$LITELLM_URL/key/update" \
+  -H "Authorization: Bearer $LITELLM_MASTER_KEY" -H 'Content-Type: application/json' \
+  -d '{"key": "<virtual-key>", "max_budget": <usd>, "budget_duration": "1d", "rpm_limit": <n>}'
+```
+
+`max_budget` is in US dollars; `budget_duration` takes values like `"1d"` or `"30d"`, and a budget with no duration never resets. A key in a team is held to both its own budget and the team's.
+
+[YOUR DETAIL: the team budget and reset, and Ask the Blog's key budget, as you set them]
+
+:::callout{type="info" title="Budgets across pods need Redis"}
+The LiteLLM docs note that without Redis each instance keeps its own rate-limit counters, so with several pods a key could get up to its limit per pod. That's why LiteLLM here uses a database of the shared Valkey. Budgets themselves are enforced against spend in the database. If Valkey doesn't answer at start-up, LiteLLM logs `cross-pod coordination stays in-memory` and runs on.
+:::
+
+## Step 6: handle the refusal in the callers
+
+When a budget is used up, LiteLLM refuses the call before contacting the provider. The docs show HTTP 422 with `"type": "budget_exceeded"` and a message naming the team or key and the current cost.
+
+Both moks-cms clients turn that into a specific error, not a generic failure. The SEO agent's version, from `seo-agent/app/llm_gateway.py`:
+
+```python
+def budget_refusal(status: int, body: Any, purpose: str) -> BudgetExceeded | None:
+    """LiteLLM's answer to a call over a budget (HTTP 422 or 400, error.type budget_exceeded), as BudgetExceeded: the
+    key's own budget ("Key=…") or the team's ("Team=…"). Anything else: None."""
+    msg, code = _error_of(status, body)
+    if code != "budget_exceeded" and "budget has been exceeded" not in msg.lower():
+        return None
+    whose = "team" if "Team=" in msg else "key"
+    ...
+```
+
+What each feature does with it is a product decision, written down in `docs/LLM_GATEWAY.md`:
+
+- a CrewAI flow run pauses (`paused_budget`) instead of failing;
+- Ask the Blog tells the reader it's unavailable;
+- the tutor says it reached its budget;
+- the editors' "Suggest title" buttons switch off, after reading the key's and team's budget from `/key/info`;
+- the AI and SEO admin pages show a banner.
+
+The clients also record what each call cost from LiteLLM's `x-litellm-response-cost` header, as a record, not a limit. LiteLLM's spend is the source of truth.
+
+## Verify it works
+
+Check which model an alias really reaches. The answer's headers name both:
+
+```bash
+curl -s -D - -o /dev/null "$LITELLM_URL/v1/chat/completions" \
+  -H "Authorization: Bearer $CALLER_KEY" -H 'Content-Type: application/json' \
+  -d '{"model":"cms-claude-sonnet-latest","messages":[{"role":"user","content":"ping"}]}' \
+  | grep -i -E 'x-litellm-model-(group|name)'
+```
+
+Check a key's spend and limits with its own key:
+
+```bash
+curl -s "$LITELLM_URL/key/info" -H "Authorization: Bearer $CALLER_KEY"
+```
+
+[YOUR DETAIL: paste a trimmed /key/info answer for the Ask the Blog key, without the key or ids]
+
+On the site itself, **Settings → AI & models → LiteLLM** shows whether the web app and the agent reach LiteLLM, any alias a key lacks, and each key's and the team's spend, budget and reset.
+
+## Switching a model without a deploy
+
+Because the apps only know aliases, changing the model behind one is an edit in the Admin UI: **Models + Endpoints → the alias → Edit Settings → LiteLLM Model Name**. The pod that saved it reloads at once, others within 30 seconds (or at once through the Valkey broadcast). No application restarts. What still needs Git and a restart is `litellm_config.yaml` and the environment. For those, the manifest carries an annotation, `rag.jithendar.com/litellm-config`, changed in the same commit as the ConfigMap so Argo CD rolls the pod once by itself.
+
+## Common problems
+
+| Symptom | Cause |
+|---|---|
+| `Invalid model name passed in model=…` | LiteLLM has no such alias. Create it, or fix the name the caller asks for. |
+| `HTTP 403 key_model_access_denied` | The alias exists but isn't on the key's (or team's) model list. |
+| Flow runs `paused_budget` | A key's or the team's budget is used up. Raise it or wait for the reset. |
+| Models added in the UI vanished after a restart | `LITELLM_SALT_KEY` changed. Put the old one back. |
+| Pod not Ready, readiness 503 | PostgreSQL can't be reached; LiteLLM can't check keys without it, and stays unready on purpose. |
+| Two answers alternate for one alias | Two models share one public name; LiteLLM serves both in turn. |
+| Node memory pressure during a rollout | LiteLLM's start is the expensive part (the README records about 1.16 GiB working set). Don't stack a `rollout restart` on a rollout in progress. |
+
+## What I'd do next
+
+- **Move the Admin UI to its own host name.** The moks-rag README points out that LiteLLM's UI session cookie sits on the site's main origin and is readable by JavaScript, so any script on the site could read it while I'm signed in. Until it moves, I sign out after use.
+- **Alert at 80% of the team budget,** not only at 100%.
+- **Give each crew its own key** if one flow starts to dominate spend.
+
+## Summary
+
+- LiteLLM is the only way the site reaches a model; apps hold a URL, a virtual key and alias names.
+- Models, credentials, keys and budgets live in PostgreSQL; the salt key must never change.
+- `litellm/models.json` plus a workflow creates aliases and allows them for the team and keys, and only ever adds.
+- `issue-litellm-keys.sh` creates a team and one key per caller, and writes them into Secrets without printing them.
+- Budgets are set per team and per key in LiteLLM; a call over budget gets a 422 `budget_exceeded`, and each feature handles it on purpose.
+
+## FAQ
+
+**Do I need the database for virtual keys?** Yes. The LiteLLM docs require PostgreSQL (`DATABASE_URL`) and a master key for keys, teams and budgets.
+
+**Can an application use the master key?** It shouldn't. The master key can create keys and change every model and credential. Apps get virtual keys.
+
+**Do embeddings go through LiteLLM too?** Not on my site. bge-m3 is called through Ollama in the same namespace; only chat, image and video models go through LiteLLM.
