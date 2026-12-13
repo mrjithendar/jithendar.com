@@ -548,6 +548,99 @@ spec:
     - { name: grpc-otlp, port: 4317, targetPort: otlp-grpc, protocol: TCP }
     - { name: http-otlp, port: 4318, targetPort: otlp-http, protocol: TCP }
 ---
+# Fallbacks (moks-cms D-251): used only when the primary (lab-pool-redpanda, lab-pool-opensearch) has no Ready pod within
+# SEO_LAB_POOL_WAKE_SECONDS; then the agent wakes the fallback on its own demand key and the run uses it with the same
+# env. Sizes as their primaries (owner delegated emulator resources, 2026-12-14).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-pool-kafka
+  namespace: jithendar
+  labels: { app: lab-pool-kafka, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  # No replicas: KEDA owns the count (ScaledObjects at the end, D-245).
+  selector: { matchLabels: { app: lab-pool-kafka } }
+  template:
+    metadata:
+      labels: { app: lab-pool-kafka, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false  # no KAFKA_PORT-style service env: the image reads every KAFKA_* variable as config
+      containers:
+        - name: kafka
+          image: ghcr.io/mrjithendar/lab-emulators:kafka-4.3.2@sha256:852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7  # apache/kafka:4.3.2
+          env:  # one node in KRaft mode: broker and controller in one process
+            - { name: CLUSTER_ID, value: bGFiLXBvb2wta2Fma2EtMQ }
+            - { name: KAFKA_NODE_ID, value: "1" }
+            - { name: KAFKA_PROCESS_ROLES, value: "broker,controller" }
+            - { name: KAFKA_LISTENERS, value: "PLAINTEXT://0.0.0.0:9092,CONTROLLER://127.0.0.1:9093" }
+            - { name: KAFKA_ADVERTISED_LISTENERS, value: "PLAINTEXT://lab-pool-kafka.jithendar.svc.cluster.local:9092" }
+            - { name: KAFKA_CONTROLLER_LISTENER_NAMES, value: CONTROLLER }
+            - { name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP, value: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT" }
+            - { name: KAFKA_CONTROLLER_QUORUM_VOTERS, value: "1@127.0.0.1:9093" }
+            - { name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "1" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR, value: "1" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR, value: "1" }
+            - { name: KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR, value: "1" }
+            - { name: KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR, value: "1" }
+            - { name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS, value: "0" }
+            - { name: KAFKA_NUM_PARTITIONS, value: "1" }
+            - { name: KAFKA_HEAP_OPTS, value: "-Xms512m -Xmx512m" }  # half of the 1Gi limit, as Redpanda's (D-251)
+          ports: [{ name: kafka, containerPort: 9092, protocol: TCP }]
+          readinessProbe: { tcpSocket: { port: kafka }, periodSeconds: 10 }
+          resources: { requests: { cpu: "500m", memory: 1Gi }, limits: { cpu: "500m", memory: 1Gi } }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-pool-kafka
+  namespace: jithendar
+  labels: { app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  selector: { app: lab-pool-kafka }
+  ports: [{ name: tcp-kafka, port: 9092, targetPort: kafka, protocol: TCP }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-pool-elasticsearch
+  namespace: jithendar
+  labels: { app: lab-pool-elasticsearch, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  # No replicas: KEDA owns the count (ScaledObjects at the end, D-245).
+  selector: { matchLabels: { app: lab-pool-elasticsearch } }
+  template:
+    metadata:
+      labels: { app: lab-pool-elasticsearch, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: elasticsearch
+          image: ghcr.io/mrjithendar/lab-emulators:elasticsearch-9.5.7@sha256:6a49bc82dbe14b1619032578b0769e0ae56f0ddec5e4fe9e3eea1bf468e22500  # elasticsearch:9.5.7
+          env:
+            - { name: discovery.type, value: single-node }
+            - { name: xpack.security.enabled, value: "false" }  # test emulator: plain HTTP, no users
+            - { name: xpack.ml.enabled, value: "false" }  # no ML process in a 1536Mi pod
+            - { name: ingest.geoip.downloader.enabled, value: "false" }  # the pool has no internet
+            - { name: action.destructive_requires_name, value: "false" }
+            - { name: ES_JAVA_OPTS, value: "-Xms512m -Xmx512m" }  # as OpenSearch's (D-251)
+          ports: [{ name: http, containerPort: 9200, protocol: TCP }]
+          readinessProbe: { httpGet: { path: /_cluster/health, port: http }, periodSeconds: 10 }
+          resources: { requests: { cpu: "1", memory: 1536Mi }, limits: { cpu: "1", memory: 1536Mi } }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-pool-elasticsearch
+  namespace: jithendar
+  labels: { app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  selector: { app: lab-pool-elasticsearch }
+  ports: [{ name: http, port: 9200, targetPort: http, protocol: TCP }]
+---
 # Only sandbox lab pods reach the pool; the pool reaches only DNS (no internet). Its sidecars' istiod traffic is
 # NetworkPolicy istio-sidecars (75-mesh.yaml).
 apiVersion: networking.k8s.io/v1
@@ -847,5 +940,49 @@ spec:
         url: http://seo-agent.jithendar.svc.cluster.local:8080/internal/lab/demand
         format: json
         valueLocation: lab-pool-otel
+        targetValue: "1"
+        activationTargetValue: "0"
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: lab-pool-kafka
+  namespace: jithendar
+  labels: { app: lab-pool-kafka, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  scaleTargetRef:
+    name: lab-pool-kafka
+  minReplicaCount: 0
+  maxReplicaCount: 1   # one copy: runs share it, each in its own space
+  cooldownPeriod: 600
+  triggers:
+    - type: metrics-api
+      metricType: AverageValue
+      metadata:
+        url: http://seo-agent.jithendar.svc.cluster.local:8080/internal/lab/demand
+        format: json
+        valueLocation: lab-pool-kafka
+        targetValue: "1"
+        activationTargetValue: "0"
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: lab-pool-elasticsearch
+  namespace: jithendar
+  labels: { app: lab-pool-elasticsearch, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  scaleTargetRef:
+    name: lab-pool-elasticsearch
+  minReplicaCount: 0
+  maxReplicaCount: 1   # one copy: runs share it, each in its own space
+  cooldownPeriod: 600
+  triggers:
+    - type: metrics-api
+      metricType: AverageValue
+      metadata:
+        url: http://seo-agent.jithendar.svc.cluster.local:8080/internal/lab/demand
+        format: json
+        valueLocation: lab-pool-elasticsearch
         targetValue: "1"
         activationTargetValue: "0"
