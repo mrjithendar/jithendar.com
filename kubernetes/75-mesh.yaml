@@ -77,6 +77,13 @@ spec:
       - lab-pool-opensearch
       - lab-pool-keycloak
       - lab-pool-gcp
+      - lab-pool-rabbitmq
+      - lab-pool-nats
+      - lab-pool-clickhouse
+      - lab-pool-dex
+      - lab-pool-openldap
+      - lab-pool-prometheus
+      - lab-pool-otel
   policyTypes:
   - Ingress
   - Egress
