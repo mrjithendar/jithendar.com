@@ -336,7 +336,7 @@ spec:
               valueFrom: { secretKeyRef: { name: seo-agent-rag, key: RAG_API_URL, optional: true } }
             - name: RAG_BEARER_TOKEN
               valueFrom: { secretKeyRef: { name: seo-agent-rag, key: RAG_BEARER_TOKEN, optional: true } }
-            # This pod's own IP (moks-cms D-251): lab Jobs call back, and reach the research MCP, at http://<POD_IP>:8080
+            # This pod's own IP (moks-cms D-252): lab Jobs call back, and reach the research MCP, at http://<POD_IP>:8080
             # instead of the Service, so a run started by the old pod in a rolling update never lands on the new pod
             # (which does not know the run's token and answers 401). Unset = SEO_LAB_CALLBACK_BASE_URL. The lab
             # NetworkPolicies select app=seo-agent pods, so a pod-IP call is allowed by the same rules.
