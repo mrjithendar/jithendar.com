@@ -67,6 +67,8 @@ spec:
       # every Job timed out after 45 s with only istio-proxy started.
       - seo-lab-sandbox
       - seo-lab-k3s-ro
+      # The lab's tool cache (seo-agent-45-lab-tool-cache.yaml, moks-cms D-225).
+      - lab-tool-cache
   policyTypes:
   - Ingress
   - Egress
