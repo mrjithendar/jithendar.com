@@ -1,0 +1,193 @@
+---
+title: "Planning a Lab Sandbox That Installs Its Own Tools: An Offline Tool Cache, Cloud Emulators and Fallbacks"
+slug: self-installing-lab-sandbox-offline-tool-cache-emulators
+description: "My plan for letting the jithendar.com lab sandbox install the tools an article needs, without giving it the internet: a tool cache, Homebrew, emulators and fallbacks."
+seoTitle: "A Self-Installing Lab Sandbox: Offline Tool Cache Plan"
+seoDescription: "How I plan to let an offline Kubernetes sandbox install DevOps tools, cloud CLIs and Python packages through a checksummed cache, with emulators and fallbacks."
+author: jithendar-dharmapuri
+category: devops-sre
+tags: [Kubernetes, Sandbox, DevOps, Homebrew, LocalStack, Emulators, NetworkPolicy, CrewAI, Claude Code, LiteLLM]
+contentType: analysis
+status: draft
+related:
+  - blog/run-untrusted-python-k3s-gvisor-sandbox-pods
+  - blog/crewai-flows-crews-jithendar-com-seo-agent
+sources:
+  - title: "Network Policies"
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+    publisher: Kubernetes
+  - title: "Homebrew on Linux"
+    url: https://docs.brew.sh/Homebrew-on-Linux
+    publisher: Homebrew
+  - title: "Homebrew manpage: environment variables"
+    url: https://docs.brew.sh/Manpage#environment
+    publisher: Homebrew
+  - title: "Secure installs (hash-checking mode)"
+    url: https://pip.pypa.io/en/stable/topics/secure-installs/
+    publisher: pip
+  - title: "Moto server mode"
+    url: https://docs.getmoto.org/en/latest/docs/server_mode.html
+    publisher: Moto
+  - title: "Service-specific endpoints (AWS_ENDPOINT_URL)"
+    url: https://docs.aws.amazon.com/sdkref/latest/guide/feature-ss-endpoints.html
+    publisher: AWS
+  - title: "Use the Azurite emulator for local Azure Storage development"
+    url: https://learn.microsoft.com/en-us/azure/storage/common/storage-use-azurite
+    publisher: Microsoft
+  - title: "LocalStack documentation"
+    url: https://docs.localstack.cloud/
+    publisher: LocalStack
+  - title: "Claude Code: LLM gateway configuration"
+    url: https://docs.anthropic.com/en/docs/claude-code/llm-gateway
+    publisher: Anthropic
+  - title: "Claude Code: headless mode"
+    url: https://docs.anthropic.com/en/docs/claude-code/headless
+    publisher: Anthropic
+---
+
+<Todo>Plan written 2026-12-13; nothing in it is built yet. Tracked in Jira KAN-90 (sub-tasks KAN-91 to KAN-100).
+
+Before publishing:
+1. Decide whether to publish now as a plan, or wait and rewrite it in past tense once steps 1 and 2 are live (then add real install logs and timings).
+2. Re-open every source link on the day. Claude Code's docs may have moved to a new domain.
+3. Check LocalStack's current free tier and licence terms before publishing the sentence about it.
+4. Fill in the decisions from KAN-91 that are settled by then (image size cap, approved download sites, cache storage), or leave the section as open questions.</Todo>
+
+Every article on this site that shows a command goes through a lab check before I see it as a draft. The editorial crew marks the commands it wants verified, and a sandbox pod on my k3s cluster runs them. If a command fails, the draft stops at "Validation failed" and I look at why.
+
+That check is only as good as the tools inside the sandbox. Today the lab image has four extra tools: kubectl, helm, terraform and tofu. I added the last two after a Terraform article failed with `terraform: command not found`. Each new topic hits the same wall. An article about jq, Ansible, the AWS CLI or Kafka can't be checked, because the tool isn't there.
+
+I don't want to keep adding tools one at a time. I want the lab to install what an article needs on its own. But the sandbox runs commands a language model wrote, so it must never get open internet access. This post is the plan I settled on to do both.
+
+::toc
+
+## The rule that shapes everything: the sandbox stays offline
+
+The lab pod runs with a read-only root filesystem, a `/tmp` scratch folder, and NetworkPolicies that allow almost nothing. I'm keeping all of that. Instead of opening the sandbox up, I'm adding one new service that is allowed to download: a tool cache.
+
+```mermaid
+flowchart LR
+  crew["Editorial crew<br/>marks commands,<br/>reads results"] <--> runner
+  subgraph pod["Lab pod (no internet)"]
+    runner["lab_runner<br/>scan, install, run"]
+    side["Emulator sidecars<br/>moto, MinIO, Azurite, Postgres"]
+    cli["Claude CLI<br/>research mode"]
+  end
+  runner --> cache["Tool cache<br/>sha256 checks, mirrors,<br/>Homebrew bottles"]
+  cache --> sites["Approved download sites"]
+  cli --> llm["LiteLLM gateway"]
+  cli --> mcp["Research MCP tools"]
+  pod --> pool["Shared emulator pool<br/>LocalStack, Redpanda, vcluster"]
+```
+
+The rules I wrote down before anything else:
+
+- Only the tool cache reaches the internet, and only the download sites I approve. The lab pod reaches the cache, its own emulators and nothing else.
+- Nothing installs without a checksum: a sha256 per binary, hashes per Python package, Homebrew's bottle hashes, and pinned digests for emulator images.
+- No real cloud keys and no app Secrets reach the sandbox. Cloud commands run against emulators with fake credentials.
+- When something falls back to a second choice, the run log and the fact-check flag say so. A fallback is never silent and never less safe.
+- Limits, budgets and retry counts are settings I fill in, not numbers baked into code.
+
+## How an install works
+
+When the crew sends a block of commands, `lab_runner` reads the first word of each command and every Python `import`. It looks each one up in the tool list, a TOML file with a version, a download URL per CPU type and a sha256 for every tool. Anything the image doesn't already have is fetched from the cache into `/tmp/tools` and added to `PATH`. Then the commands run in a fresh scratch folder, as before.
+
+If a command still fails with exit 127 ("command not found") and the tool is on the list, the runner installs it and tries once more. If the tool isn't on any list, the result is a warning, and the crew drafts a new tool list entry with the checksum from the project's published release. That entry waits for my approval. Nothing joins the list on its own.
+
+## What goes in the lab
+
+I sorted about 200 tools into groups by how they get installed.
+
+| Group | Examples | How it installs |
+|---|---|---|
+| Linux basics | bash, jq, yq, ripgrep, curl, dig, mtr, nmap, tcpdump, strace, gdb, git, make, gcc, Python, Node.js, Go, shellcheck | Built into the image from Debian packages |
+| DevOps and automation | kubectl, helm, kustomize, k9s, argocd, flux, terraform, tofu, terragrunt, tflint, ansible, podman, skopeo, cosign, trivy, vault, sops, promtool, k6 | Tool list, served by the cache |
+| Cloud CLIs | aws, gcloud, az, oci, doctl, hcloud, cntb, wrangler, flyctl, vercel, supabase, rclone | Tool list, served by the cache |
+| AI tools | Claude Code CLI, llm, aider, MCP inspector, huggingface-cli, uv | Tool list, through the npm and pip mirrors |
+| Python | requests, httpx, pydantic, pytest, ruff, boto3, pandas, duckdb, anthropic, litellm, crewai, scikit-learn | Base set in the image; larger sets from hashed lock files |
+
+Small tools that articles use all the time are built in. Big ones, like `gcloud` and `az` at several hundred MB each, only come from the cache when an article needs them.
+
+Python works by sets: cloud, devops, data, ai, ml, web and security. Each set is a lock file generated with hashes, installed with `pip install --require-hashes` into its own virtual environment under `/tmp/venvs`. If an article runs `import boto3`, the lab installs the cloud set first.
+
+## Homebrew for everything else
+
+The tool list is strict on purpose: a fixed version and a checksum I can audit. That makes it slow to grow. For the long tail I'm adding Homebrew, which runs on Linux too and installs prebuilt "bottles" in seconds.
+
+Homebrew lives at `/home/linuxbrew/.linuxbrew` in the image, because bottles only work at that prefix. The folders it writes to sit on the run's `/tmp`, so the read-only root stays read-only. Brew never talks to the internet either. `HOMEBREW_API_DOMAIN`, `HOMEBREW_BOTTLE_DOMAIN` and `HOMEBREW_ARTIFACT_DOMAIN` point at the cache, which keeps a dated copy of Homebrew's package list and the bottles. Auto-update and analytics are off.
+
+Only `homebrew/core` is allowed: no casks and no third-party taps. If no bottle exists for a CPU type, brew doesn't compile from source. It moves on to the next fallback.
+
+## Emulators instead of cloud accounts
+
+Installing the AWS CLI is only half the job. Without an account, `aws s3 ls` just fails. Giving the lab real cloud keys is out of the question, so commands run against emulators instead.
+
+Light emulators run as sidecars inside each run's lab pod and start clean every time: moto for AWS, MinIO for S3-compatible storage, Azurite for Azure Storage, fake-gcs-server for Google Cloud Storage, plus Postgres, Valkey, Mailpit, WireMock and Toxiproxy. Heavy ones run once in a shared pool, and each run gets its own bucket, queue or prefix that is deleted afterwards: LocalStack, the Google Cloud emulators, Redpanda, OpenSearch, Keycloak and a vcluster host for Kubernetes examples.
+
+The lab connects tools to them with the variables the SDKs already read, such as `AWS_ENDPOINT_URL`, `STORAGE_EMULATOR_HOST`, `PUBSUB_EMULATOR_HOST` and an Azurite connection string, plus fake credentials. Moto is the default for AWS because it's open source. LocalStack's free tier has changed, so I'll check its terms before I depend on it.
+
+An emulator isn't the real cloud. A command that passes against moto is marked "verified on emulator", not "verified", and the fact check treats it as a warning.
+
+## Research inside the lab with the Claude CLI
+
+The crew's researcher already searches the web through DataForSEO. I also want a deeper research mode that can run commands while it reads. For that, the lab gets the Claude Code CLI in a new `research` mode.
+
+It still can't reach the internet. `ANTHROPIC_BASE_URL` points at my in-cluster LiteLLM gateway, and the only key in the sandbox is a lab key with its own spend limit. Claude Code's own web fetch is turned off. It reads the web through MCP tools that run outside the sandbox: DataForSEO search and page fetch, my RAG service, and Docling for PDFs. It runs headless with `claude -p`, JSON output, a short list of allowed tools, and a turn limit.
+
+Web pages can contain instructions aimed at the model. With no secrets and no internet route in the sandbox, there's little for an injected instruction to reach. The output goes back to the crew as untrusted data with its sources, and the fact check verifies it like anything else.
+
+## When something fails, fall back to the next choice
+
+The cluster runs on a few Contabo VPS nodes, and things do break. One worker recently couldn't pull images from GHCR for a while. So every layer gets an ordered list of options, and one shared fallback runner tries them in order.
+
+| Layer | Order to try |
+|---|---|
+| Install source | tool list → Homebrew bottle → backup copy in the cache → fresh download through the cache → older version in the image |
+| Tool | terraform → tofu · docker → podman · kind → k3d → vcluster · aws → awslocal |
+| Python | pip mirror → wheels stored in the cache → base set in the image |
+| Emulator | LocalStack → moto · sidecar ↔ shared pool · Redpanda → Kafka |
+| Lab pod | another node → the other CPU type under qemu → the previous good image |
+| Model | the LiteLLM router's fallback aliases |
+| Research | DataForSEO → my RAG service → stored pages via Docling → "not verified" |
+
+Each tool list entry says how safe a swap is: `drop-in` (same commands, like tofu for terraform), `rewrite` (the lab adjusts the command, like awslocal for aws) or `none` (never substitute). An option that keeps failing is skipped for a while, then tried again once its health check passes. CI will block the first choice of each layer on purpose and check that the next one runs and the result is labelled.
+
+## What the fact check will say
+
+| What happened | Flag |
+|---|---|
+| Ran with the listed tool or a Homebrew bottle | Verified |
+| Ran against an emulator | Verified on emulator (warning) |
+| Ran on a fallback | Warning naming the fallback |
+| Needs a daemon, cloud keys or a cluster | Can't verify in the lab (warning) |
+| Tool not on any list | Warning and a proposed addition |
+| Fails on the first choice | Error, as today |
+
+The writer also gets a list of what's installed and what can be installed, so it stops marking commands the lab can't run.
+
+## The build order
+
+1. Linux tools and the Python base set built into the lab image
+2. The tool cache, its network rules, the fallback runner, and the DevOps and cloud tools in the tool list
+3. Mirrors in the cache for apt, pip, npm and Terraform providers, plus Homebrew
+4. The new fact-check flags and the writer's tool list
+5. Emulator sidecars per run
+6. The Claude CLI research mode
+7. The shared emulator pool
+8. Failover for the lab pod itself
+9. Optionally, a rootless container-build sidecar for `docker build` and kind
+
+Steps 1 and 2 are first because they fix the most failed drafts: most of them failed on a missing tool.
+
+## Decisions I still have to make
+
+A few choices aren't technical:
+
+- How large the lab image may get, and which download sites the cache may reach
+- Whether new tools are approved in the admin or by pull request
+- All of `homebrew/core`, or an approved subset
+- Whether a result from a fallback can ever count as fully verified
+- How much memory the emulators get, and how many runs may use them at once
+- Whether the lab may ever run privileged pods for container builds
+
+I'll write a follow-up once the first steps are live, with real install logs, how long installs take, and whatever broke on the way.
