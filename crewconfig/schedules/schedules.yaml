@@ -98,7 +98,7 @@ schedules:
     enabled: true
   - name: weekly-index-pipeline
     flow: custom_flow
-    description: "Sundays: the article reindex, then the SEO models and the retrieval eval (step flow weekly_index_pipeline)."
+    description: "Sundays: the article reindex, then the SEO models and the retrieval eval, then the SEO knowledge sync (step flow weekly_index_pipeline)."
     cron: 17 3 * * 0
     timezone: Etc/UTC
     inputs:
