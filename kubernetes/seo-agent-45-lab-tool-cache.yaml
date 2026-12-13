@@ -44,7 +44,7 @@ spec:
           # The same requests and limits as a sandbox lab pod (seo-agent-lab-jobs).
           resources:
             requests: { cpu: 100m, memory: 128Mi }
-            limits: { cpu: 500m, memory: 512Mi }
+            limits: { cpu: 500m, memory: 1Gi }  # D-234: a runtime download (JDK 200 MB) is held once while it is checked
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           volumeMounts:
             - { name: cache, mountPath: /var/cache/lab-tools }

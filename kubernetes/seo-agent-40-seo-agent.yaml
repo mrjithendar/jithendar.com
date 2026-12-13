@@ -145,7 +145,7 @@ data:
               volumeMounts:
                 - { name: tmp, mountPath: /tmp }
           volumes:
-            - { name: tmp, emptyDir: { sizeLimit: 128Mi } }
+            - { name: tmp, emptyDir: { sizeLimit: 2Gi }  # D-234: unpacked runtimes (JDK ≈ 330 MB, Dart ≈ 500 MB) live here }
   k3s-ro-job.yaml: |
     apiVersion: batch/v1
     kind: Job
