@@ -1,0 +1,34 @@
+---
+title: "KAN-45 test: an article pushed from Git goes through the editorial calendar"
+slug: kan-45-git-calendar-test
+description: "A throwaway test article for KAN-45: a new article pushed from Git should land in the editorial calendar, not in Posts."
+author: jithendar-dharmapuri
+category: mlops
+tags: [Test]
+contentType: tutorial
+status: draft
+---
+
+This is a test article for KAN-45. It is deleted after the check.
+
+## What should happen
+
+The CMS puts this article in the editorial calendar with source git, adds images where it has none, and checks it before it becomes a draft in Admin → Posts.
+
+## What is checked
+
+The calendar item shows "from Git" in the editorial pipeline, and the post is not listed in Posts while it is being prepared.
+
+## Lab check (D-201)
+
+This command should pass in the lab:
+
+```bash verify="sandbox"
+echo "lab check ok"
+```
+
+This one fails on purpose, so the item should stop at Validation failed with one failed command:
+
+```bash verify="sandbox"
+ls /kan-45-path-that-does-not-exist
+```
