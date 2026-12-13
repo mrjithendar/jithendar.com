@@ -14,7 +14,8 @@ metadata:
   namespace: jithendar
   labels: { app: lab-tool-cache, app.kubernetes.io/part-of: jithendar-com }
 spec:
-  replicas: 1
+  # No replicas: KEDA owns the count once the ScaledObject below is applied (scale to zero, KAN-105); until then the
+  # default is one pod. A replicas field here would be applied over KEDA's count on every deploy.
   strategy: { type: Recreate }
   selector: { matchLabels: { app: lab-tool-cache } }
   template:
@@ -95,3 +96,35 @@ spec:
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
     - to: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16] } }]
       ports: [{ port: 443, protocol: TCP }]
+---
+# Scale to zero (moks-cms D-237, KAN-105). KEDA's metrics-api scaler reads the agent's GET /internal/lab/demand
+# ({"tool_cache": runs needing the cache now, ...}): one pod while any lab run needs the cache, zero after
+# cooldownPeriod seconds without one. The agent wakes the cache before it creates a lab Job and waits up to
+# SEO_LAB_TOOL_CACHE_WAKE_SECONDS (seo-agent-config) for /healthz; the downloaded tools stay on the volume meanwhile.
+#
+# SET-ME is the owner's (no preset values): the idle time. Until it is a number the deploy leaves this ScaledObject out
+# with a warning (scripts/ci-app-manifests.py) and the cache stays at one pod. Set it in the same PR as
+# SEO_LAB_TOOL_CACHE_WAKE_SECONDS: without a wake time, the first run after an idle period does not wait for the
+# cache (scripts/tests/test_lab_scale_to_zero.py checks they are set together). KEDA polls every 30 s (its default),
+# so a wake takes up to 30 s plus the pod's start.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: lab-tool-cache
+  namespace: jithendar
+  labels: { app: lab-tool-cache, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  scaleTargetRef:
+    name: lab-tool-cache
+  minReplicaCount: 0
+  maxReplicaCount: 1   # one volume (local-path, ReadWriteOnce): never two pods
+  cooldownPeriod: SET-ME   # seconds with no lab run needing the cache before it scales to zero
+  triggers:
+    - type: metrics-api
+      metricType: AverageValue
+      metadata:
+        url: http://seo-agent.jithendar.svc.cluster.local:8080/internal/lab/demand
+        format: json
+        valueLocation: tool_cache
+        targetValue: "1"
+        activationTargetValue: "0"   # any run that needs the cache wakes it
