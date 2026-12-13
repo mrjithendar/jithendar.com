@@ -50,23 +50,83 @@ sources:
   - title: "Service-specific endpoints (AWS_ENDPOINT_URL)"
     url: https://docs.aws.amazon.com/sdkref/latest/guide/feature-ss-endpoints.html
     publisher: AWS
-  - title: "Claude Code: LLM gateway configuration"
-    url: https://docs.anthropic.com/en/docs/claude-code/llm-gateway
+  - title: "Claude Code: other LLM gateways"
+    url: https://code.claude.com/docs/en/llm-gateway
     publisher: Anthropic
-  - title: "Claude Code: headless mode"
-    url: https://docs.anthropic.com/en/docs/claude-code/headless
+  - title: "Claude Code: connect to an LLM gateway"
+    url: https://code.claude.com/docs/en/llm-gateway-connect
     publisher: Anthropic
+  - title: "Claude Code: run Claude Code programmatically (headless)"
+    url: https://code.claude.com/docs/en/headless
+    publisher: Anthropic
+  - title: "Claude Code: CLI reference"
+    url: https://code.claude.com/docs/en/cli-reference
+    publisher: Anthropic
+  - title: "Claude Code: configure permissions"
+    url: https://code.claude.com/docs/en/permissions
+    publisher: Anthropic
+  - title: "Verify HashiCorp binary downloads"
+    url: https://developer.hashicorp.com/well-architected-framework/operational-excellence/verify-hashicorp-binary
+    publisher: HashiCorp
+  - title: "ScaledObject specification"
+    url: https://keda.sh/docs/latest/reference/scaledobject-spec/
+    publisher: KEDA
+  - title: "HTTP Add-on: Autoscale an App"
+    url: https://keda.sh/http-add-on/0.16/user-guide/autoscale-an-app/
+    publisher: KEDA
+  - title: "HTTP Add-on: InterceptorRoute reference"
+    url: https://keda.sh/http-add-on/0.16/reference/interceptorroute/
+    publisher: KEDA
+  - title: "HTTP Add-on: Architecture"
+    url: https://keda.sh/http-add-on/0.16/concepts/architecture/
+    publisher: KEDA
+  - title: "Customizing DNS Service"
+    url: https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/
+    publisher: Kubernetes
+  - title: "brew(1) manual page: environment"
+    url: https://docs.brew.sh/Manpage
+    publisher: Homebrew
+  - title: "mise: directories"
+    url: https://mise.jdx.dev/directories.html
+    publisher: mise
+  - title: "mise: core tools"
+    url: https://mise.jdx.dev/core-tools.html
+    publisher: mise
+  - title: "mise: registry"
+    url: https://mise.jdx.dev/registry.html
+    publisher: mise
+  - title: "mise: Node.js"
+    url: https://mise.jdx.dev/lang/node.html
+    publisher: mise
+  - title: "pip configuration"
+    url: https://pip.pypa.io/en/stable/topics/configuration/
+    publisher: pip
+  - title: "uv environment variables"
+    url: https://docs.astral.sh/uv/reference/environment/
+    publisher: Astral
+  - title: "Go Modules Reference"
+    url: https://go.dev/ref/mod
+    publisher: Go
+  - title: "npm config"
+    url: https://docs.npmjs.com/cli/v11/using-npm/config
+    publisher: npm
+  - title: "Ubuntu noble: yq package"
+    url: https://packages.ubuntu.com/noble/yq
+    publisher: Ubuntu
+  - title: "Ubuntu noble: nodejs package"
+    url: https://packages.ubuntu.com/noble/nodejs
+    publisher: Ubuntu
 ---
 
 <Todo>Written 2026-12-13. Nothing in the new design is built yet; the "Where it starts" section describes what runs today. Tracked in Jira KAN-90 (sub-tasks KAN-91 to KAN-101 and KAN-105). Build order to tickets: 0 = KAN-91, 1 = KAN-92, 2 = KAN-93 + KAN-105, 3 = KAN-94 + KAN-101, 4 = KAN-95, 5 = KAN-96, 6 = KAN-97, 7 = KAN-98 + KAN-105, 8 = KAN-99. The optional container-build sidecar (KAN-100) is left out of the post until it has a design.
 
 The post is now written as a plan: title, opening and every unbuilt part use future wording. Before publishing:
 1. Decide whether to publish now as a plan, or after steps 1 and 2 are live (then switch to past tense and add real install times and cold-start times).
-2. Check the cluster's Kubernetes version supports native sidecars (1.29 or later; stable in 1.33).
-3. Check the Homebrew layout on a read-only root in a real pod: which folders need an emptyDir, and whether `brew` and the HOMEBREW_* mirror variables work with them mounted.
-4. Confirm how mise is pointed at the cache for runtime downloads, name the setting, and confirm the install folder setting for `/tmp/lang`. Check the language table against mise's docs.
-5. Check the KEDA HTTP add-on is still maintained, works with the KEDA version on the cluster, and that the HTTPScaledObject fields match that version. Otherwise use the Metrics API pattern for the cache too.
-6. Check the package-manager variables (PIP_REQUIRE_HASHES, UV_DEFAULT_INDEX, GOSUMDB, NPM_CONFIG_REGISTRY), the moto readiness path, and the Claude Code flags against each tool's docs.
+2. Check the cluster's Kubernetes version is 1.29 or later, for native sidecars.
+3. Check the Homebrew layout on a read-only root in a real pod: which folders under the prefix need an emptyDir, and whether `brew` works with them mounted.
+4. Look up the mirror setting for each mise language other than Node.js, and check R and the remaining package managers in the language table.
+5. Check which HTTP add-on release works with the KEDA version on the cluster (the add-on docs don't state it). Otherwise use the Metrics API pattern for the cache too.
+6. Check that `/moto-api/` is a good readiness check for the moto sidecar, how the Azure and Google Cloud emulators are configured, and whether `go` accepts an `http://` GOPROXY URL (the Go docs don't say).
 7. Pin the Ubuntu release for the lab image, and choose the yq to ship.
 8. Fill in the owner settings (idle time, wake timeout, `/tmp` size, image size cap, approved sites) once chosen, or leave them as placeholders. Every `<...>` in the snippets is one of these or a value to fill in.</Todo>
 
@@ -149,7 +209,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 ```
 
-Two caveats. Ubuntu's `yq` package is not mikefarah's Go `yq`, which most articles mean, so that one may come from the tool list instead. And the distro's `nodejs` and `golang` can be old. They're a baseline only; an article that needs a newer version gets it through mise in section 6.
+Two caveats. Ubuntu's `yq` package is kislyuk's jq wrapper for YAML, not mikefarah's Go `yq`. On Ubuntu 24.04 (noble), for example, it's version 3.1.0. So the Go `yq` may come from the tool list instead. And the distro's `nodejs` can be old: noble ships 18.19. The distro's `nodejs` and `golang` are a baseline only; an article that needs a newer version will get it through mise in section 6.
 
 Plus the Python base set (requests, httpx, pydantic, pyyaml, pytest, ruff, rich), installed from a lock file with hashes.
 
@@ -167,7 +227,7 @@ It will do three jobs:
 
 Its storage will be a volume or an R2 bucket, so it survives a restart and scale to zero. Which one is still my decision.
 
-The tool list keeps its current format and gains two fields. The values below are illustrative placeholders, not real versions or hashes. Real entries take the version and the full sha256 from each project's release page:
+The tool list keeps its current format and gains two fields. The values below are illustrative placeholders, not real versions or hashes. Real entries take the version and the full sha256 from each project's release page. For Terraform, HashiCorp publishes the zip at the URL pattern below, next to a `terraform_<version>_SHA256SUMS` file and a `.sig` signature for that file:
 
 ```toml
 [tools.terraform]
@@ -175,7 +235,7 @@ version = "<version>"
 check = "terraform version"
 url = "https://releases.hashicorp.com/terraform/{version}/terraform_{version}_linux_{arch}.zip"
 member = "terraform"
-sha256 = { amd64 = "<sha256 from the release's SHA256SUMS>", arm64 = "<sha256 from the release's SHA256SUMS>" }
+sha256 = { amd64 = "<sha256 from terraform_<version>_SHA256SUMS>", arm64 = "<sha256 from terraform_<version>_SHA256SUMS>" }
 fallbacks = ["tofu"]          # tried in order if terraform can't be installed or run
 compat = "drop-in"            # drop-in | rewrite | none
 
@@ -220,11 +280,13 @@ spec:
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
 ```
 
-A NetworkPolicy only does something if the cluster's network plugin (CNI) enforces it. With a plugin that ignores policies, this file changes nothing, so the CI test in section 11 will try a blocked route and expect it to fail.
+A NetworkPolicy only does something if the cluster's network plugin (CNI) supports it. The Kubernetes docs say that creating one without a controller that implements it has no effect. So the CI test in section 11 will try a blocked route and expect it to fail.
 
-DNS is the gap I can't close with this policy. The pod can still send DNS queries, and the cluster DNS forwards outside names upstream. In theory a command could leak data inside those queries. I accept that risk for now. A stricter option, such as a DNS server that only answers for in-cluster names, is something to look at later.
+The DNS route has to be there: the docs warn that denying egress also blocks DNS. The `namespaceSelector` and `podSelector` sit in one entry, so the rule means "kube-dns pods in kube-system", not either one.
 
-The cache is the harder side. A Kubernetes NetworkPolicy matches IP addresses, not domain names, so it can't say "only github.com and pypi.org". The cache's policy will allow HTTPS out, and the cache itself will refuse any URL whose host isn't on the approved list. That list is a setting, and the cache logs every refused URL.
+DNS is also the gap I can't close with this policy. The pod can still send DNS queries, and by default CoreDNS forwards any name outside the cluster domain to the resolvers in the node's `/etc/resolv.conf`. In theory a command could leak data inside those queries. I accept that risk for now. A stricter option, such as a DNS server that only answers for in-cluster names, is something to look at later.
+
+The cache is the harder side. A NetworkPolicy controls traffic at the IP address and port level, so it can't say "only github.com and pypi.org". The cache's policy will allow HTTPS out, and the cache itself will refuse any URL whose host isn't on the approved list. That list is a setting, and the cache logs every refused URL.
 
 ### The install step inside the pod
 
@@ -266,31 +328,57 @@ The lab pod is already on demand. The tool cache and the shared emulators would 
 
 ### The tool cache wakes on its first request
 
-The cache speaks HTTP, so the KEDA HTTP add-on is the planned fit. Its interceptor holds the first request while the cache pod starts. That only works for requests that go through the interceptor. If a lab pod calls the `lab-tool-cache` Service directly, nothing holds the request and it fails while the cache is at zero.
+The cache speaks HTTP, so the KEDA HTTP add-on is the planned fit. The add-on is in beta, and the latest docs are for 0.16. Its interceptor sits in the request path and holds a request open while the backend becomes ready, up to a readiness timeout. That only works for requests that go through the interceptor. If a lab pod calls the `lab-tool-cache` Service directly, nothing holds the request and it fails while the cache is at zero.
 
-So lab pods will call the cache by one host name that routes to the interceptor's proxy Service. The `hosts` entry below must match the `Host` header of those requests. Every cache URL in section 5 uses the placeholder `<cache-host>` for that name. The network rules will then need a route to the interceptor as well.
+For callers inside the cluster, the add-on's guide uses an `ExternalName` Service called `<service>-proxy` that points at `keda-add-ons-http-interceptor-proxy.keda.svc.cluster.local` on port 8080. Callers then use that name. So lab pods will call `lab-tool-cache-proxy`, and the route's `hosts` must include the name they send in the `Host` header. Every cache URL in section 5 uses the placeholder `<cache-host>` for that name. The network rules will then need a route to the interceptor in the `keda` namespace as well.
 
-I haven't checked this manifest against the add-on version that matches my cluster's KEDA. Treat the field names and `apiVersion` as a sketch:
+Since 0.14, the add-on's `HTTPScaledObject` (v1alpha1) is deprecated and replaced by `InterceptorRoute` (v1beta1). The route is paired with a normal ScaledObject that reads the add-on's external scaler. This follows the 0.16 guide; which add-on release matches my cluster's KEDA is still to check:
 
 ```yaml
-apiVersion: http.keda.sh/v1alpha1
-kind: HTTPScaledObject
+apiVersion: http.keda.sh/v1beta1
+kind: InterceptorRoute
 metadata:
   name: lab-tool-cache
   namespace: jithendar
 spec:
-  hosts: [<cache-host>]             # the host lab pods call; routed to the interceptor
-  scaleTargetRef:
-    name: lab-tool-cache
-    kind: Deployment
-    apiVersion: apps/v1
+  target:
     service: lab-tool-cache
     port: 8080
-  replicas:
-    min: 0
-    max: 1
-  scaledownPeriod: <idle seconds>   # owner setting, not chosen yet
+  rules:
+    - hosts: [<cache-host>]         # the name lab pods send in the Host header
+  scalingMetric:
+    concurrency:
+      targetValue: <requests per replica>   # owner setting, not chosen yet
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-tool-cache-proxy
+  namespace: jithendar
+spec:
+  type: ExternalName
+  externalName: keda-add-ons-http-interceptor-proxy.keda.svc.cluster.local
+  ports: [{ port: 8080 }]
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: lab-tool-cache
+  namespace: jithendar
+spec:
+  scaleTargetRef:
+    name: lab-tool-cache
+  minReplicaCount: 0
+  maxReplicaCount: 1
+  cooldownPeriod: <idle seconds>    # owner setting; KEDA's default is 300
+  triggers:
+    - type: external-push
+      metadata:
+        scalerAddress: keda-add-ons-http-external-scaler.keda:9090
+        interceptorRoute: lab-tool-cache
 ```
+
+The guide says to create the ScaledObject after the InterceptorRoute, or scale-up won't work.
 
 If the add-on doesn't fit, the fallback is the Metrics API pattern below. The lab manager already knows when a run needs the cache, so it can publish that demand and wait for the cache's health check, the same way as for the emulators.
 
@@ -317,7 +405,7 @@ spec:
     name: lab-localstack
   minReplicaCount: 0
   maxReplicaCount: 1
-  cooldownPeriod: <idle seconds>    # owner setting, not chosen yet
+  cooldownPeriod: <idle seconds>    # owner setting; KEDA's default is 300
   triggers:
     - type: metrics-api
       metadata:
@@ -327,6 +415,8 @@ spec:
         targetValue: "1"
         activationTargetValue: "0"
 ```
+
+`valueLocation` is a GJSON path into the JSON. KEDA only activates a workload when the value is greater than the activation value, so `0` means "any active run". The scaler page says that when the metric is 0 or less, KEDA scales down to 0. `cooldownPeriod` is how long KEDA waits after the last active report before it does that, and it only applies to scaling to zero.
 
 The order matters. Today the lab manager starts its timer the moment it creates the Job. A cold LocalStack would use up that time before the command even ran. So the wake-up will get its own wait, before the Job exists:
 
@@ -341,29 +431,33 @@ The cost is a slower first run after a quiet period. I expect LocalStack and Ope
 
 Every package manager in the pod will point at the cache through its own environment variables or config file. The pod's network rules make this the only route that works anyway. The config just makes it the first one tried, instead of a timeout.
 
-These are the variables I plan to use. I still have to check each one against that tool's docs before I rely on it:
+These are the variables I plan to use:
 
 ```bash
 # Python: pip and uv, hashes required
 PIP_INDEX_URL=http://<cache-host>/pypi/simple
-UV_DEFAULT_INDEX=http://<cache-host>/pypi/simple
 PIP_REQUIRE_HASHES=1
+UV_DEFAULT_INDEX=http://<cache-host>/pypi/simple
+UV_REQUIRE_HASHES=true
 
 # JavaScript
 NPM_CONFIG_REGISTRY=http://<cache-host>/npm/
 
-# Go: modules and the checksum database through the cache
+# Go: modules through the cache; GOSUMDB stays at its default, sum.golang.org
 GOPROXY=http://<cache-host>/goproxy
-GOSUMDB="sum.golang.org http://<cache-host>/sumdb/sum.golang.org"
 
 # Terraform: providers from a network mirror
-TF_CLI_CONFIG_FILE=/etc/lab/terraformrc
+TF_CLI_CONFIG_FILE=/etc/lab/lab.tfrc
 ```
 
-Terraform requires an `https` URL for a network mirror. So the cache will need TLS inside the cluster, with a certificate the lab image trusts. That part isn't set up yet.
+pip reads any option from a `PIP_<LONG_NAME>` variable, so these match `--index-url` and `--require-hashes`. uv has its own `UV_DEFAULT_INDEX` and `UV_REQUIRE_HASHES`. npm reads any variable that starts with `npm_config_`, and `registry` is the base URL of the registry.
+
+For Go, the docs say the `go` command doesn't need to reach the checksum database directly. It can ask a module proxy that mirrors the database, and if a proxy in `GOPROXY` does that, the `go` command won't contact `sum.golang.org` itself. So the cache will mirror the checksum database too, and `GOSUMDB` keeps checking every module. Whether `go` accepts a plain `http://` proxy URL is still to confirm; if not, Go gets the same TLS as Terraform below.
+
+Terraform's docs say the network mirror URL should use the `https:` scheme and end with a trailing slash. So the cache will need TLS inside the cluster, with a certificate the lab image trusts. That part isn't set up yet. The docs also say a file named in `TF_CLI_CONFIG_FILE` should follow the `*.tfrc` naming pattern.
 
 ```hcl
-# /etc/lab/terraformrc
+# /etc/lab/lab.tfrc
 provider_installation {
   network_mirror {
     url = "https://<cache-host>/terraform/providers/"   # needs TLS on the cache, not set up yet
@@ -375,18 +469,22 @@ Cargo, Maven, NuGet, RubyGems and the rest will get the same treatment through t
 
 Python works in sets: cloud, devops, data, ai, ml, web and security. Each set is a lock file generated with hashes. The first time a run needs a set, the runner installs it into its own virtual environment under `/tmp/venvs/<set>`.
 
-Homebrew covers the long tail of tools. It will sit at `/home/linuxbrew/.linuxbrew` in the image, because its prebuilt bottles only work at that path. The plan is to mount the folders it writes to as emptyDir volumes, so the root filesystem stays read-only. I haven't tested this yet. I don't know which folders need a mount, or whether `brew` still runs with them mounted.
+Homebrew covers the long tail of tools. It will sit at `/home/linuxbrew/.linuxbrew` in the image. Homebrew's docs call that the supported install, and say it allows the use of most prebuilt packages (bottles). The plan is to mount the folders it writes to as emptyDir volumes, so the root filesystem stays read-only. I haven't tested this yet. I don't know which folders under the prefix need a mount, or whether `brew` still runs with them mounted.
 
-The mirror variables below are untested as well. I still have to check each one against Homebrew's docs:
+These are the variables from Homebrew's manual page I plan to use:
 
 ```bash
-HOMEBREW_API_DOMAIN=http://<cache-host>/homebrew/api
-HOMEBREW_BOTTLE_DOMAIN=http://<cache-host>/homebrew/bottles
-HOMEBREW_ARTIFACT_DOMAIN=http://<cache-host>/homebrew/artifacts
+HOMEBREW_API_DOMAIN=http://<cache-host>/homebrew/api           # mirror for the JSON API
+HOMEBREW_BOTTLE_DOMAIN=http://<cache-host>/homebrew/bottles    # mirror for bottles and their manifests
+HOMEBREW_ARTIFACT_DOMAIN=http://<cache-host>/homebrew/artifacts  # prefix for all other download URLs
+HOMEBREW_CACHE=/tmp/brew/cache     # download cache; default on Linux is ~/.cache/Homebrew
+HOMEBREW_TEMP=/tmp/brew/tmp        # temp folder; default on Linux is /var/tmp
 HOMEBREW_NO_AUTO_UPDATE=1
 HOMEBREW_NO_ANALYTICS=1
 HOMEBREW_NO_ENV_HINTS=1
 ```
+
+The manual says that if a file is missing from the API or bottle mirror, `brew` falls back to the default domain. In the lab pod that fallback can't reach the internet, so a miss will fail and the runner moves on.
 
 Only `homebrew/core` will be allowed: no casks and no third-party taps. Brew comes after the approved list in the fallback order. If there's no bottle for the pod's CPU type, it won't build from source; the runner moves on to the next option.
 
@@ -394,7 +492,7 @@ Only `homebrew/core` will be allowed: no casks and no third-party taps. Brew com
 
 A Rust or C# article deserves the same check as a shell one. The lab will use mise as its single version manager.
 
-This is the planned list. I still have to confirm each toolchain against mise's docs, and anything mise can't install on Linux drops off:
+This is the planned list. mise has core support for Bun, Deno, .NET, Elixir, Erlang, Go, Java, Node.js, Python, Ruby, Rust, Swift and Zig. Its registry also lists Kotlin, Scala, sbt, Maven, Gradle, PHP, Perl, Lua, Dart, GHC, cabal, Julia, PowerShell, DuckDB, wasmtime, pnpm, yarn, poetry, uv, conan, CMake and clang, through other backends. I haven't found R in it yet. The rest of the package managers come with their language. Anything mise can't install on Linux drops off:
 
 | Language | Toolchain | Packages |
 |---|---|---|
@@ -407,13 +505,14 @@ This is the planned list. I still have to confirm each toolchain against mise's 
 | C# / F# | .NET SDK | NuGet |
 | Ruby, PHP, Perl, Lua | ruby, php, perl, lua | gem, composer, cpanm, luarocks |
 | Swift, Dart, Zig | Linux toolchains | SwiftPM, pub, zig build |
-| Elixir, Haskell, R, Julia | OTP, GHC, R, julia | hex, cabal, CRAN, Pkg |
-| Shell, SQL, WebAssembly | bash, pwsh, sqlite3, duckdb, wasmtime | n/a |
+| Elixir, Haskell, Julia | Erlang/OTP, GHC, julia | hex, cabal, Pkg |
+| R (to confirm) | R | CRAN |
+| Shell, SQL, WebAssembly | bash, PowerShell, sqlite3, duckdb, wasmtime | n/a |
 
 How a code fence will run:
 
 1. The fence's language tag picks the toolchain, and `lab:versions` picks the version.
-2. mise installs that version into `/tmp/lang`. I'll set that folder through mise's config; the exact setting is still to be confirmed. How mise gets pointed at the tool cache, and which setting does it, isn't designed yet. Until it is, the checksum claim for these downloads is a goal, not a fact.
+2. mise installs that version into `/tmp/lang`. `MISE_INSTALLS_DIR` moves its installs folder, and mise's docs say to set it where mise starts, not in its `[env]` section. Each language has its own download setting. For Node.js it's `node.mirror_url` (`MISE_NODE_MIRROR_URL`), the base URL for the archives and their `SHASUMS256.txt`, and `node.verify` checks each archive against those SHA-256 sums by default. The settings for the other languages are still to look up. Until they are, checksums for those downloads are a goal, not a fact.
 3. The runner writes the code to a file in the scratch folder and runs it with that language's usual command: `go run`, `cargo run`, `javac` then `java`, `dotnet run`, `ruby`, `php`, and so on.
 4. If the exact version isn't available, the lab will run a close version and name it in the fact check as a warning. Which version counts as close enough is a rule I still have to decide. If none fits, the result is "can't verify in the lab".
 
@@ -423,11 +522,11 @@ Python, Node.js, Go, gcc and bash will be built into the image. Everything else 
 
 Installing the AWS CLI does nothing without an account, and real cloud keys will never go into the sandbox. So cloud commands will run against emulators with fake credentials.
 
-Light emulators will run as sidecars in the run's own pod: moto, MinIO, Azurite, fake-gcs-server, Postgres, Valkey, Mailpit, WireMock and Toxiproxy. They'll be Kubernetes native sidecars: init containers with `restartPolicy: Always`. Kubernetes stops them when the main container ends. With ordinary sidecar containers, the Job would never finish.
+Light emulators will run as sidecars in the run's own pod: moto, MinIO, Azurite, fake-gcs-server, Postgres, Valkey, Mailpit, WireMock and Toxiproxy. They'll be Kubernetes native sidecars: init containers with `restartPolicy: Always`. The Kubernetes docs say a sidecar like this does not prevent the Job from completing after the main container has finished. When the pod shuts down, the kubelet stops the sidecars only after the main container has stopped.
 
-Native sidecars need Kubernetes 1.29 or later, where they're on by default. They're stable from 1.33. I still have to confirm my cluster's version meets that.
+Native sidecars were first available in Kubernetes 1.28, are on by default since 1.29, and are stable since 1.33. I still have to confirm my cluster's version is 1.29 or later.
 
-The image digest below is a placeholder, and I still have to verify the `/moto-api/` readiness path against moto's server-mode docs:
+The image digest below is a placeholder. moto's server listens on port 5000 by default, and its docs show a dashboard at `/moto-api/`. I'll use that path for the readiness probe until a test shows a better one:
 
 ```yaml
 spec:
@@ -436,7 +535,7 @@ spec:
       image: ghcr.io/mrjithendar/lab-moto@sha256:<digest>   # placeholder: mirrored and pinned by digest
       restartPolicy: Always
       ports: [{ containerPort: 5000 }]
-      readinessProbe: { httpGet: { path: /moto-api/, port: 5000 } }   # path to verify
+      readinessProbe: { httpGet: { path: /moto-api/, port: 5000 } }   # moto's dashboard path
   containers:
     - name: lab
       env:
@@ -446,7 +545,7 @@ spec:
         - { name: AWS_DEFAULT_REGION, value: "us-east-1" }
 ```
 
-Every SDK and CLI already reads these variables. Azurite gets a connection string, fake-gcs gets `STORAGE_EMULATOR_HOST`, and Postgres gets a `DATABASE_URL`. An article's `aws s3 mb s3://demo` should then work unchanged.
+`AWS_ENDPOINT_URL` sends every service to one endpoint in the AWS CLI and the AWS SDKs that support service-specific endpoints. An article's `aws s3 mb s3://demo` should then work unchanged. Postgres gets a `DATABASE_URL`. The settings for the Azure and Google Cloud emulators are still to work out.
 
 Heavy emulators will live in the shared pool from section 4: LocalStack, the Google Cloud emulators, Redpanda, OpenSearch, Keycloak and a vcluster host. Each run gets its own bucket, topic or prefix, and the lab deletes it afterwards. If the pool is down or switched off, the runner falls back to a sidecar where one exists, such as LocalStack to moto.
 
@@ -458,7 +557,7 @@ The third lab mode, beside `sandbox` and `k3s-ro`, will be `research`. It runs t
 
 The tool list doesn't keep it off the internet. Blocking `WebFetch` and `WebSearch` stops the CLI's own web tools, but `Bash` could still try a network call. The NetworkPolicy is what blocks the internet. Research mode will need its own policy with one extra route: egress to my in-cluster LiteLLM gateway, because the CLI has to reach a model.
 
-The flags and variables below are the ones I plan to use. I still have to check each against the current Claude Code docs, including whether `--allowedTools` accepts the `mcp__server__*` wildcard:
+The flags and variables below are the ones I plan to use:
 
 ```bash
 ANTHROPIC_BASE_URL=http://litellm.litellm.svc:4000    # my in-cluster gateway
@@ -467,10 +566,20 @@ ANTHROPIC_AUTH_TOKEN=<lab-only LiteLLM key>            # own models, own spend l
 claude -p "$RESEARCH_QUESTION" \
   --output-format json \
   --mcp-config /etc/lab/research-mcp.json --strict-mcp-config \
+  --tools "Bash,Read" \
   --allowedTools "Bash,Read,mcp__dataforseo__*,mcp__rag__*,mcp__docling__*" \
   --disallowedTools "WebFetch,WebSearch" \
   --max-turns <setting>
 ```
+
+What each part does, from the Claude Code docs:
+
+- `ANTHROPIC_BASE_URL` points Claude Code at the gateway. `ANTHROPIC_AUTH_TOKEN` sends the key as `Authorization: Bearer`.
+- `--strict-mcp-config` skips MCP servers from any other config and loads only the ones in `--mcp-config`.
+- `--tools` restricts the built-in tools. It doesn't affect MCP tools, but the strict MCP config already limits those to my three servers.
+- `--allowedTools` doesn't restrict anything. It lists tools that run without asking for permission. Allow rules accept a wildcard after a literal `mcp__<server>__` prefix, so `mcp__rag__*` covers every tool of the `rag` server.
+- `--disallowedTools` removes the named tools from the session. With `--tools` set it's a second lock, not the only one.
+- `--max-turns` limits the agent turns in print mode. There's no limit by default, so the setting matters.
 
 Web pages will reach it only through MCP tools that run outside the sandbox: DataForSEO search and page fetch, my RAG service, and Docling for PDFs. The JSON it returns, with findings, sources and the commands it tried, goes to the crew as untrusted data. The fact check treats it like everything else.
 
