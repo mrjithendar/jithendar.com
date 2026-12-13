@@ -68,6 +68,7 @@ spec:
       # every Job timed out after 45 s with only istio-proxy started.
       - seo-lab-sandbox
       - seo-lab-k3s-ro
+      - seo-lab-research
       # The lab's tool cache (seo-agent-45-lab-tool-cache.yaml, moks-cms D-225).
       - lab-tool-cache
       # The lab's shared emulator pool (seo-agent-55-lab-pool.yaml, moks-cms D-238).

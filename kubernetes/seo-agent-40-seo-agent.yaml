@@ -102,6 +102,13 @@ data:
   SEO_LAB_CALLBACK_BASE_URL: http://seo-agent.jithendar.svc.cluster.local:8080
   SEO_LAB_SANDBOX_JOB_TEMPLATE: /etc/seo-agent/lab-templates/sandbox-job.yaml
   SEO_LAB_K3S_RO_JOB_TEMPLATE: /etc/seo-agent/lab-templates/k3s-ro-job.yaml
+  # The lab's research mode (moks-cms D-232, KAN-97): the Claude Code CLI researches a question in a lab pod, models
+  # through LiteLLM with a lab-only key (Secret seo-lab-research, key litellm-key: the owner creates the key in LiteLLM
+  # and the Secret by hand). It stays off until the owner also sets SEO_LAB_RESEARCH_MODEL (the key's alias),
+  # SEO_LAB_RESEARCH_MAX_TURNS and SEO_LAB_RESEARCH_TIMEOUT_SECONDS; SEO_LAB_RESEARCH_CREW=true lets the Editorial
+  # Researcher start research runs on its own.
+  SEO_LAB_RESEARCH_JOB_TEMPLATE: /etc/seo-agent/lab-templates/research-job.yaml
+  SEO_LAB_RESEARCH_LLM_BASE_URL: http://litellm.rag.svc.cluster.local:4000
   # Sandbox lab runs install `install = "cache"` tools from the tool cache (seo-agent-45-lab-tool-cache.yaml, moks-cms
   # D-225). Empty = off. SEO_LAB_INSTALL_ATTEMPTS / SEO_LAB_INSTALL_WAIT_SECONDS are unset: one try, no wait.
   SEO_LAB_TOOL_CACHE_URL: http://lab-tool-cache.jithendar.svc.cluster.local:8080
@@ -177,6 +184,39 @@ data:
                 - { name: tmp, mountPath: /tmp }
           volumes:
             - { name: tmp, emptyDir: { sizeLimit: 128Mi } }
+  # Research runs (moks-cms D-232): no Kubernetes token, no internet; egress only to DNS, the agent (its research tools
+  # and the callback) and LiteLLM (NetworkPolicy seo-lab-research). The only Secret is the lab's own LiteLLM key, optional:
+  # without it the run refuses at once. Resources and /tmp as the sandbox's (the owner's to change).
+  research-job.yaml: |
+    apiVersion: batch/v1
+    kind: Job
+    metadata:
+      labels: { app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      template:
+        metadata:
+          labels: { app: seo-lab-research, app.kubernetes.io/part-of: jithendar-com }
+        spec:
+          serviceAccountName: flow-runner
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          terminationGracePeriodSeconds: 10
+          securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+          containers:
+            - name: lab
+              image: ghcr.io/mrjithendar/moks-cms-lab:latest
+              imagePullPolicy: Always
+              env:
+                - name: ANTHROPIC_AUTH_TOKEN
+                  valueFrom: { secretKeyRef: { name: seo-lab-research, key: litellm-key, optional: true } }
+              resources:
+                requests: { cpu: 100m, memory: 128Mi }
+                limits: { cpu: 500m, memory: 512Mi }
+              securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - { name: tmp, emptyDir: { sizeLimit: 2Gi } }
 ---
 # The pod of one flow run (moks-cms app/execution/jobs.py adds the name, the run's ids, the time limits, backoffLimit 0,
 # restartPolicy Never and the agent's configuration above). Resources are those of the former seo-agent container.
@@ -344,7 +384,7 @@ spec:
   policyTypes: ["Ingress", "Egress"]
   ingress:
     - from:
-        - podSelector: { matchExpressions: [{ key: app, operator: In, values: [jithendar-com, jithendar-com-worker, seo-agent-trigger, flow-run, seo-lab-sandbox, seo-lab-k3s-ro] }] }
+        - podSelector: { matchExpressions: [{ key: app, operator: In, values: [jithendar-com, jithendar-com-worker, seo-agent-trigger, flow-run, seo-lab-sandbox, seo-lab-k3s-ro, seo-lab-research] }] }
       ports: [{ port: 8080, protocol: TCP }]
     - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: istio-ingress } }, podSelector: { matchLabels: { istio: ingressgateway } } }]
       ports: [{ port: 8090, protocol: TCP }]
@@ -466,6 +506,26 @@ spec:
     # The shared emulator pool (seo-agent-55-lab-pool.yaml, moks-cms D-238); its pods run only when the owner scales them up.
     - to: [{ podSelector: { matchLabels: { app.kubernetes.io/component: lab-pool } } }]
       ports: [{ port: 4566, protocol: TCP }, { port: 9092, protocol: TCP }, { port: 8082, protocol: TCP }, { port: 9200, protocol: TCP }, { port: 8080, protocol: TCP }, { port: 8085, protocol: TCP }, { port: 8086, protocol: TCP }]
+---
+# Lab research pods (moks-cms D-232): egress ONLY to kube-dns, seo-agent:8080 (the run's research tools over MCP and the
+# callback) and LiteLLM (namespace rag, port 4000; moks-rag's AuthorizationPolicy litellm-callers admits namespace
+# jithendar). No internet: the CLI's web tools are off and its research goes through the agent.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: seo-lab-research
+  namespace: jithendar
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  podSelector: { matchLabels: { app: seo-lab-research } }
+  policyTypes: ["Ingress", "Egress"]
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ podSelector: { matchLabels: { app: seo-agent } } }]
+      ports: [{ port: 8080, protocol: TCP }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: rag } }, podSelector: { matchLabels: { app: litellm } } }]
+      ports: [{ port: 4000, protocol: TCP }]
 ---
 # Ephemeral read-only k3s lab pods (namespace jithendar): egress ONLY to kube-dns, seo-agent:8080, and kube-apiserver
 # (via seo-lab-k3s-ro-kube-api below). The sidecar's istiod traffic: NetworkPolicy istio-sidecars (75-mesh.yaml).
