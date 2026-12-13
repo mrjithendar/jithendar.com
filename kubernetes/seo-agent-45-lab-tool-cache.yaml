@@ -4,9 +4,9 @@
 # sha256 differs, and keeps good files on its volume. Anything else is a 404. It runs from the lab image
 # (`python3 -m app.tool_cache`), so a new tool on the list reaches the cache when this Deployment next pulls :latest.
 #
-# Storage is an emptyDir: a restart empties it and files are downloaded again on first use. Where the cache keeps its
-# files (a volume or R2) and how much space it gets are the owner's decision (KAN-91); change the volume below then.
-# Scale to zero is KAN-105.
+# Storage is a 10Gi local-path volume (the size Loki and Postgres use here), so downloaded tools survive restarts and
+# scale to zero (KAN-105). Recommended value set 2026-12-13, for the owner to review (KAN-91). local-path ties the volume
+# to one node, so the Deployment is Recreate: the old pod lets go of the volume before the new one starts.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -15,6 +15,7 @@ metadata:
   labels: { app: lab-tool-cache, app.kubernetes.io/part-of: jithendar-com }
 spec:
   replicas: 1
+  strategy: { type: Recreate }
   selector: { matchLabels: { app: lab-tool-cache } }
   template:
     metadata:
@@ -43,8 +44,20 @@ spec:
             - { name: cache, mountPath: /var/cache/lab-tools }
             - { name: tmp, mountPath: /tmp }
       volumes:
-        - { name: cache, emptyDir: {} }
+        - { name: cache, persistentVolumeClaim: { claimName: lab-tool-cache } }
         - { name: tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lab-tool-cache
+  namespace: jithendar
+  labels: { app: lab-tool-cache, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests: { storage: 10Gi }
 ---
 apiVersion: v1
 kind: Service
