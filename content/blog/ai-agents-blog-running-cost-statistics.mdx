@@ -1,0 +1,122 @@
+---
+title: "What AI Agents Cost to Run a Blog: Spend by Task and Model (December 2026)"
+slug: ai-agents-blog-running-cost-statistics
+description: "What the AI agents that run jithendar.com cost in December 2026: model calls, tokens and dollars by task and model, read from LiteLLM."
+seoTitle: "AI Agent Running Costs for a Blog: Real Spend by Task"
+seoDescription: "1,396 model calls, 15.9 million tokens and about $40 in 11 days: what AI agents cost to run a blog, split by task and model, with the planning estimates."
+author: jithendar-dharmapuri
+category: ai-agents
+tags: [AI Agents, LLM Costs, LiteLLM, CrewAI, Token Usage, Statistics, FinOps, SEO]
+contentType: analysis
+status: draft
+related:
+  - blog/crewai-flows-crews-jithendar-com-seo-agent
+  - blog/rag-evaluation-ask-the-blog-jithendar-com
+  - blog/hetzner-to-contabo-k3s-cloud-cost-comparison
+sources:
+  - title: "moks-cms SEO LLM costs (planning estimates)"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/docs/seo/COSTS.md
+    publisher: mrjithendar/moks-cms
+  - title: "moks-cms news desk costs (planning estimates)"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/docs/news/COSTS.md
+    publisher: mrjithendar/moks-cms
+  - title: "LiteLLM: Team budgets"
+    url: https://docs.litellm.ai/docs/proxy/team_budgets
+    publisher: LiteLLM
+  - title: "LiteLLM: Budgets and rate limits"
+    url: https://docs.litellm.ai/docs/proxy/users
+    publisher: LiteLLM
+---
+
+<Todo>Statistics page, drafted 2026-12-11 by Claude from the site's LiteLLM usage (read through the site's admin tools on 11 December 2026, period "month") and the COSTS.md planning files in moks-cms; nothing was run. Target keyword: ai agent running costs. Secondary: llm cost per task; crewai cost; litellm spend tracking; cost to run ai agents; ai blog automation cost.
+
+Before publishing:
+1. **The two spend totals disagree. Settle which one counts.** The usage rows add up to $40.42 (1,396 calls). LiteLLM's team `jithendar.com` shows $27.05 spent, and the agent key $20.46, on the same read. This page uses the rows because every figure below can be traced to them. Find out why the team total is lower (a key outside the team, rows counted from a different date, or spend logs switched off for some callers) and fill [YOUR DETAIL: reconciliation] below. Don't publish until they agree or the page explains the gap.
+2. Confirm the period: the usage view's "month" read as 1 to 11 December 2026. [YOUR DETAIL: confirm the start date.]
+3. Re-read the usage at the end of December and replace the 11-day figures with the full month (same tables).
+4. Fill the model names in the "By model" table, or keep the size labels. They are LiteLLM's model names for the large, mid-size and small Claude models and one OpenAI model.
+5. Fill "actual cost per published article" from the run history (Settings → Claude usage → By flow).
+6. No working hours, keys, hostnames or per-person data are on this page. Keep it that way.
+7. Add a chart: a bar of spend by task.</Todo>
+
+**Last updated: 11 December 2026.** Most posts about AI costs give one person's monthly bill. This page splits the bill of a real, small production site by what the money was spent on: which job, which model, and how many calls and tokens each took. Everything on jithendar.com that calls a model goes through one gateway, LiteLLM, so every call is counted in one place.
+
+The site's AI work is the SEO agent's CrewAI crews (optimising and drafting articles), the web app's drafting tools, the news desk, Ask the Blog and a few small classifiers. You can see how they fit together in [how I run every AI job with CrewAI](/blog/crewai-flows-crews-jithendar-com-seo-agent).
+
+::toc
+
+## Key statistics
+
+- **1,396 model calls** from 1 to 11 December 2026, using **15.9 million tokens** and costing **$40.42** as LiteLLM priced each call.
+- **Crews are 75% of the spend:** $30.19 across 930 calls, at about 3 cents a call.
+- **The large model is 26% of the spend from 4% of the calls:** 58 calls cost $10.41, about 18 cents each.
+- **The small model handled 260 calls for 12 cents in total**, about $0.15 per million tokens.
+- **Classification is almost free:** 51 news classification calls cost 2.4 cents, and 31 intent labels under 1 cent.
+- **The team budget is $100**, and LiteLLM showed **$27.05** of it spent on the same day. [YOUR DETAIL: reconciliation with the $40.42 above.]
+
+## Spend by task
+
+Each call carries a purpose tag set by the code that made it. Grouped by the first part of that tag:
+
+| Task | Calls | Tokens | Cost | Share of cost | Cost per call |
+|---|---|---|---|---|---|
+| Crews (optimise, draft, review, visuals) | 930 | 11,389,769 | $30.19 | 74.7% | $0.032 |
+| Drafts from the admin | 332 | 3,737,940 | $8.78 | 21.7% | $0.026 |
+| Regenerate after review | 32 | 361,060 | $0.82 | 2.0% | $0.026 |
+| Reports | 11 | 172,354 | $0.55 | 1.4% | $0.050 |
+| Infographics | 2 | 9,856 | $0.04 | 0.1% | $0.019 |
+| News classification | 51 | 183,323 | $0.02 | 0.1% | $0.0005 |
+| ML labels | 5 | 23,320 | $0.009 | under 0.1% | $0.002 |
+| Search intent labels | 31 | 28,880 | $0.007 | under 0.1% | $0.0002 |
+| SEO meta suggestions | 2 | 14,484 | $0.002 | under 0.1% | $0.0008 |
+| **Total** | **1,396** | **15,920,986** | **$40.42** | 100% | $0.029 |
+
+Inside the crews, the main agent work is 693 calls and $28.90. The smaller crew steps are cheap: 138 prompt reviews by a second provider's model cost $0.44, and the image metadata, review and tidy steps together cost $0.86.
+
+## Spend by model
+
+| Model | Calls | Tokens | Cost | Share | Cost per million tokens |
+|---|---|---|---|---|---|
+| Mid-size Claude model [YOUR DETAIL: name] | 940 | 13,542,914 | $29.46 | 72.9% | $2.18 |
+| Large Claude model [YOUR DETAIL: name] | 58 | 1,456,047 | $10.41 | 25.8% | $7.15 |
+| OpenAI model for prompt review [YOUR DETAIL: name] | 138 | 135,113 | $0.44 | 1.1% | $3.24 |
+| Small Claude model [YOUR DETAIL: name] | 260 | 786,912 | $0.12 | 0.3% | $0.15 |
+
+Four of the small model's calls show 0 tokens and $0. They came through a different alias name. [YOUR DETAIL: whether those four calls failed or were cached.]
+
+The cost per million tokens is blended: it mixes input, output and cache reads, so it sits well below each model's output price. Crews resend their context on every turn, and much of that is read from the prompt cache.
+
+## Planned against actual
+
+Before the crews ran live, I wrote down what each job should cost in `docs/seo/COSTS.md` and `docs/news/COSTS.md` in moks-cms. Those are estimates from prompt sizes, not measurements:
+
+| Job | Planned cost (COSTS.md) | Measured |
+|---|---|---|
+| Optimise one article (Optimization Crew) | $0.12 to $0.15 | [YOUR NUMBER: from run history] |
+| Write one new article (Editorial Crew) | $0.60 to $1.00 | [YOUR NUMBER: from run history] |
+| One news draft | about $0.25 | [YOUR NUMBER] |
+| One approved news story | about $0.49 | [YOUR NUMBER] |
+| One answered Ask the Blog question | about $0.009 | [YOUR NUMBER] |
+| Admin total per month | $9.50 to $12.50 | $40.42 in 11 days (rows) |
+
+The 11-day spend is already about three times the planned month. [YOUR DETAIL: what drove it, for example backfilling drafts, many regenerations, or the large model on writing and review.]
+
+## What this tells me
+
+- **The model choice matters more than the call count.** The large model made 4% of the calls and a quarter of the cost. Moving one crew role down a size is the biggest lever.
+- **Cheap jobs should stay on the small model.** Classifiers and labels cost fractions of a cent per call, so they can run as often as they're useful.
+- **One gateway makes this page possible.** Because every call goes through LiteLLM with a purpose tag, the split by task is a query, not an estimate.
+- **Budgets need one source of truth.** Two totals for the same period is a reason to check the accounting before trusting either.
+
+## How I measured it
+
+The site's admin reads LiteLLM's usage by purpose and model, plus the budgets LiteLLM holds for the team and each key. I read it on 11 December 2026 with the period set to "month". The tables above are the rows as LiteLLM reported them, grouped and summed; the shares and per-call figures are my arithmetic.
+
+[YOUR DETAIL: reconciliation. Which total counts, $40.42 from the rows or $27.05 from the team, and why they differ.]
+
+## Summary
+
+- 1,396 calls, 15.9 million tokens and $40.42 in 11 days, by the usage rows.
+- Crews take three quarters of the money; classifiers and labels cost cents.
+- The large model is a quarter of the spend from 58 calls.
+- The planning estimates were well below what ran; the full month will show by how much.

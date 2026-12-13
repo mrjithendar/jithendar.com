@@ -1,0 +1,159 @@
+---
+title: "AI Coding Agent Commit Statistics: One Engineer, 13 Repos, 58 Days"
+slug: ai-coding-agent-commits-13-repos-statistics
+description: "How many of my 1,577 commits across 13 repositories in 58 days were co-authored by an AI coding agent, repo by repo, with Dependabot and merges counted apart."
+seoTitle: "AI Coding Agent Commit Statistics: 13 Repos, 58 Days"
+seoDescription: "1,838 commits, 1,577 non-merge, 795 AI co-authored (50.4%), 151 from Dependabot: git history from 13 repositories, 15 October to 11 December 2026."
+author: jithendar-dharmapuri
+category: ai-agents
+tags: [AI Coding Agents, Claude Code, Git, Statistics, Developer Productivity, Dependabot, GitHub, DevOps]
+contentType: analysis
+status: draft
+related:
+  - blog/dependabot-setup-five-repositories
+  - blog/four-ai-systems-one-cluster
+  - blog/how-i-built-jithendar-com
+  - blog/crewai-flows-crews-jithendar-com-seo-agent
+sources:
+  - title: "git log: commit limiting (--since, --until, --merges, --no-merges, --author)"
+    url: https://git-scm.com/docs/git-log
+    publisher: Git
+  - title: "git rev-list"
+    url: https://git-scm.com/docs/git-rev-list
+    publisher: Git
+  - title: "Creating a commit with multiple authors (Co-authored-by trailers)"
+    url: https://docs.github.com/en/pull-requests/committing-changes-to-your-project/creating-and-editing-commits/creating-a-commit-with-multiple-authors
+    publisher: GitHub Docs
+  - title: "mrjithendar/jithendar.com"
+    url: https://github.com/mrjithendar/jithendar.com
+    publisher: GitHub (mrjithendar)
+---
+
+<Todo>Statistics page. Drafted 2026-12-11 by Claude from the git history of 13 mrjithendar repositories (ansible, aws-infra, aws-vpc, k8s-deployments, moks-cms, moks-rag, moks-seo-agent, moks-sre-agent, monitoring, newsroom, practice-programming, roboshop-ai-app, jithendar.com) and the git docs; nothing in the repos was changed. The exact commands and a script are in S3-method.md next to this file.
+
+Target keywords (no volume data yet): ai coding agent statistics; claude code commits; ai co-authored commits; ai pair programming productivity data; co-authored-by trailer statistics.
+
+The title says 58 days: 15 October to 11 December 2026 inclusive. An earlier idea said 45 days; the window the counts use is 58.
+
+Before publishing:
+1. [YOUR DETAIL: how you used the agent: which tool, and whether every agent-assisted commit got the trailer, or only some.] This decides how to read the 50% figure.
+2. [YOUR DETAIL: why roboshop-ai-app (5.3%) and aws-infra (7.0%) have so few AI co-authored commits.] Don't publish a guess.
+3. Fill or delete the "Compared with published studies" section; cite only studies you've read.
+4. Rerun the script on the publish date if you move the window, and update every number and the "Last updated" line.
+5. Check which of the 13 repositories are public. Name private ones only if you're happy to.
+6. Add a chart: AI share of non-merge commits per repository, as horizontal bars.</Todo>
+
+**Last updated: 11 December 2026.** Most numbers about AI coding agents come from surveys or from controlled experiments. This page is a smaller, plainer thing: the git history of one engineer's 13 repositories over 58 days, counted with git and a short script. Commits co-authored by the agent carry a `Co-Authored-By: Claude` trailer, so they can be counted. What a count can't tell you is how much of each commit the agent wrote, and I say where that matters.
+
+::toc
+
+## Key statistics
+
+- **1,838 commits** landed on the default branches of 13 repositories between 15 October and 11 December 2026.
+- **1,577 of them (85.8%) are non-merge commits**; 261 are merge commits.
+- **795 non-merge commits (50.4%)** carry a Claude co-author trailer.
+- **55.7%** is the AI co-authored share once Dependabot's commits are left out (794 of 1,426).
+- **151 commits (9.6% of non-merge commits)** were authored by Dependabot, 52 of them in one repository.
+- **591 non-merge commits (37.5%)** were made by a person with no AI trailer.
+- **From 5.3% to 100%** is the range of the AI co-authored share between repositories.
+- **74 commits appear in more than one repository**, copied when services were split out with their history. Counted once: 1,492 non-merge commits, 727 AI co-authored (48.7%).
+
+## Commits by repository
+
+Default branch only, 15 October 2026 00:00 to 11 December 2026 23:59 UTC.
+
+| Repository | Commits | Merges | Non-merge | AI co-authored | AI share of non-merge | Dependabot |
+|---|---|---|---|---|---|---|
+| ansible | 10 | 4 | 6 | 4 | 66.7% | 2 |
+| aws-infra | 92 | 6 | 86 | 6 | 7.0% | 4 |
+| aws-vpc | 10 | 3 | 7 | 6 | 85.7% | 0 |
+| k8s-deployments | 181 | 20 | 161 | 87 | 54.0% | 14 |
+| moks-cms | 489 | 11 | 478 | 290 | 60.7% | 48 |
+| moks-rag | 138 | 47 | 91 | 49 | 53.8% | 1 |
+| moks-seo-agent | 134 | 41 | 93 | 79 | 84.9% | 8 |
+| moks-sre-agent | 229 | 20 | 209 | 49 | 23.4% | 52 |
+| monitoring | 20 | 9 | 11 | 11 | 100.0% | 0 |
+| newsroom | 91 | 25 | 66 | 52 | 78.8% | 8 |
+| practice-programming | 30 | 5 | 25 | 16 | 64.0% | 4 |
+| roboshop-ai-app | 194 | 4 | 190 | 10 | 5.3% | 10 |
+| jithendar.com | 220 | 66 | 154 | 136 | 88.3% | 0 |
+| **Total** | **1,838** | **261** | **1,577** | **795** | **50.4%** | **151** |
+
+Four repositories (ansible, aws-infra, aws-vpc, k8s-deployments) have history going back years; the other nine have no default-branch commits before the window, so for them this is close to their whole history.
+
+## Who made the non-merge commits
+
+Each of the 1,577 non-merge commits counted once:
+
+| Made by | Commits | Share |
+|---|---|---|
+| A person, with the agent as co-author | 795 | 50.4% |
+| A person, no AI trailer | 591 | 37.5% |
+| Dependabot | 150 | 9.5% |
+| GitHub Actions bot | 40 | 2.5% |
+| A release bot | 1 | 0.1% |
+
+One Dependabot commit also carries a Claude trailer and is counted in the first row, which is why Dependabot shows 151 in the table above and 150 here. The 40 GitHub Actions commits are automated updates in moks-rag (30), jithendar.com (7) and roboshop-ai-app (3).
+
+## Which model names the trailers carry
+
+The trailer usually names the model as well. On the 795 AI co-authored commits:
+
+| Trailer names | Commits |
+|---|---|
+| One named model | 725 |
+| "Claude" with no model name | 38 |
+| Two or more names | 32 |
+
+[YOUR DETAIL: whether to name the models here, and why 32 commits name more than one, for example commits squashed from several others.]
+
+## What these numbers do and don't say
+
+- **A trailer marks involvement, not authorship share.** A commit where the agent wrote everything and one where it fixed a typo count the same.
+- **A missing trailer doesn't prove no AI was used.** It depends on the tool adding the trailer and on nobody removing it. [YOUR DETAIL: whether that held for all 13 repositories.]
+- **Commit counts depend on habits.** Small, frequent commits inflate counts. Squash merges deflate them. The repositories here mix both: jithendar.com has 66 merge commits in the window, roboshop-ai-app 4.
+- **Dependabot is a big share in some repositories.** In moks-sre-agent it made 52 of 209 non-merge commits (24.9%). Leaving bots out moves the overall AI share from 50.4% to 55.7%.
+- **Split repositories duplicate history.** moks-seo-agent and newsroom share 51 copied commits, and a few more are shared with moks-cms, jithendar.com, practice-programming and moks-rag. The per-repository table counts each copy where it lives; the 1,492 figure counts each once.
+- **No working-time data.** I deliberately didn't count commits by hour, weekday or day. They'd say more about a person's life than about the tool.
+
+## Compared with published studies
+
+[YOUR DETAIL: add one to three published studies on AI-assisted coding (share of code or commits, productivity, quality), each with its method and sample, and compare honestly: this page is one person's repositories, not a sample.]
+
+| Study | Publisher and date | What it measured | Sample | Its number | This page |
+|---|---|---|---|---|---|
+| [YOUR DETAIL] | [YOUR DETAIL] | [YOUR DETAIL] | [YOUR DETAIL] | [YOUR NUMBER] | [YOUR NUMBER] |
+| [YOUR DETAIL] | [YOUR DETAIL] | [YOUR DETAIL] | [YOUR DETAIL] | [YOUR NUMBER] | [YOUR NUMBER] |
+
+## How I measured it
+
+Each repository's default branch was fetched with full history in the window (none stayed shallow). The counts come from `git log` and `git rev-list`, with git's date filters, which use the committer date:
+
+```bash
+export TZ=UTC S=2026-10-15T00:00:00Z U=2026-12-11T23:59:59Z
+b=origin/master   # origin/main for moks-rag and monitoring
+git rev-list --count --since=$S --until=$U $b                              # all commits
+git rev-list --count --merges --since=$S --until=$U $b                     # merge commits
+git rev-list --count --no-merges --since=$S --until=$U $b                  # non-merge commits
+git rev-list --count --since=$S --until=$U --author='dependabot\[bot\]' $b # Dependabot
+git log --no-merges --since=$S --until=$U --format='%B%x01' $b \
+  | python3 -c 'import sys,re; print(sum(bool(re.search(r"(?im)^co-authored-by:\s*claude", x)) for x in sys.stdin.read().split("\x01")))'
+```
+
+- **AI co-authored:** a non-merge commit with a line starting `Co-Authored-By: Claude` (any letter case), or authored as "Claude". Every commit authored as "Claude" also had the trailer.
+- **Dependabot:** author `dependabot[bot]`.
+- **Duplicates:** a non-merge commit with the same author date and subject in more than one repository.
+- **Not counted:** other branches, unmerged pull requests, lines changed, and anything outside these 13 repositories.
+
+An earlier quick read of the same history found 1,838 commits, about 50% of 1,577 non-merge commits AI co-authored, and 114 Dependabot commits. The first three match. For Dependabot I count 151 commits authored by `dependabot[bot]`; I don't know how the earlier read counted, so I can't account for the 37.
+
+## Methodology
+
+- **Window:** 15 October 2026 00:00 to 11 December 2026 23:59 UTC, 58 days inclusive.
+- **Scope:** the default branch of each of the 13 repositories, as fetched on 11 December 2026.
+- **Repositories:** ansible, aws-infra, aws-vpc, k8s-deployments, moks-cms, moks-rag, moks-seo-agent, moks-sre-agent, monitoring, newsroom, practice-programming, roboshop-ai-app and jithendar.com.
+- **One engineer:** every human-authored commit in the window is by the same person; the rest are bots or the agent itself.
+
+## Cite this page
+
+> Jithendar Dharmapuri, "AI Coding Agent Commit Statistics: One Engineer, 13 Repos, 58 Days", jithendar.com, last updated 11 December 2026, https://jithendar.com/blog/ai-coding-agent-commits-13-repos-statistics

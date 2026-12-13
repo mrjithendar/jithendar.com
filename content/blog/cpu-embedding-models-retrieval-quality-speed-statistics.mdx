@@ -1,0 +1,183 @@
+---
+title: "CPU Embedding Models: Retrieval Quality Against Speed (2026 Benchmark)"
+slug: cpu-embedding-models-retrieval-quality-speed-statistics
+description: "Eight embedding setups on CPU, from all-MiniLM-L6-v2 to bge-m3: nDCG@10, chunks per second, latency, memory and bytes per vector on 85 SRE questions."
+seoTitle: "CPU Embedding Models: Retrieval Quality vs Speed in 2026"
+seoDescription: "bge-m3, bge-base, bge-small, e5-base and all-MiniLM-L6-v2 on CPU: nDCG@10 with significance tests, chunks per second, query latency, memory and storage."
+author: jithendar-dharmapuri
+category: ai-engineering
+tags: [Benchmarks, Embeddings, CPU Inference, bge-m3, bge-base-en-v1.5, RAG, Hybrid Search, Statistics]
+contentType: analysis
+status: draft
+related:
+  - blog/bge-m3-ollama-pgvector-moks-sre-retire-opensearch
+  - blog/switch-embedding-model-bge-m3-seo-agent-jithendar-com
+  - blog/rag-evaluation-ask-the-blog-jithendar-com
+  - blog/moks-rag-and-skills-design
+sources:
+  - title: "moks-sre-agent: embedding benchmark report (2026-11-20)"
+    url: https://github.com/mrjithendar/moks-sre-agent/blob/master/docs/benchmarks/embeddings-2026-11-20/report.md
+    publisher: GitHub (mrjithendar)
+  - title: "moks-sre-agent: benchmark candidates and pinned revisions"
+    url: https://github.com/mrjithendar/moks-sre-agent/blob/master/docs/benchmarks/embeddings-2026-11-20/candidates.yaml
+    publisher: GitHub (mrjithendar)
+  - title: "moks-sre-agent: docs/EMBEDDINGS.md"
+    url: https://github.com/mrjithendar/moks-sre-agent/blob/master/docs/EMBEDDINGS.md
+    publisher: GitHub (mrjithendar)
+  - title: "BAAI/bge-m3 model card"
+    url: https://huggingface.co/BAAI/bge-m3
+    publisher: Hugging Face
+  - title: "BAAI/bge-base-en-v1.5 model card"
+    url: https://huggingface.co/BAAI/bge-base-en-v1.5
+    publisher: Hugging Face
+  - title: "intfloat/e5-base-v2 model card"
+    url: https://huggingface.co/intfloat/e5-base-v2
+    publisher: Hugging Face
+  - title: "sentence-transformers/all-MiniLM-L6-v2 model card"
+    url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2
+    publisher: Hugging Face
+  - title: "pgvector: vector storage"
+    url: https://github.com/pgvector/pgvector
+    publisher: pgvector
+---
+
+<Todo>Statistics page. Drafted 2026-12-11 by Claude from the mrjithendar/moks-sre-agent code (docs/benchmarks/embeddings-2026-11-20/report.md, results.json and candidates.yaml, docs/EMBEDDINGS.md) and official docs; nothing was run.
+
+Target keywords (no volume data yet): cpu embedding model benchmark; bge-m3 vs bge-base-en-v1.5; embedding model speed vs quality; best embedding model for cpu; all-MiniLM-L6-v2 vs bge-small.
+
+Every number marked "M3 Pro" is from the 20 November 2026 run in the repo, on an Apple M3 Pro laptop (arm64, macOS), 4 torch threads, fp32, with 81 synthetic documents. Quality numbers don't depend on the machine; speed and memory do.
+
+Before publishing:
+1. Rerun the benchmark on one Contabo Cloud VPS 6 worker (x86) with the command in "How I measured it", and fill every [YOUR NUMBER] in the Contabo columns. Paste the run's report.md into the repo next to the November one.
+2. [YOUR DETAIL: did moks-sre-agent switch to bge-base-en-v1.5 after its in-cluster evaluation, and when?] Update "What it means in practice" with the answer.
+3. Re-check the model cards (input lengths, prefixes, licences) as of the publish date.
+4. Add a chart: hybrid nDCG@10 against chunks per second, one dot per model (log scale on speed).
+5. Publish only once at least the bge-m3 and bge-base rows of the Contabo rerun are filled.
+6. Confirm moks-sre-agent is public on GitHub (I couldn't check); drop its source links if it isn't.</Todo>
+
+**Last updated: 11 December 2026.** Bigger embedding models are slower, need more memory and store bigger vectors. The question for a CPU-only cluster is what you actually get for that. This page compares eight embedding setups, five models with and without their recommended prefixes, on the same 85 SRE questions, with paired significance tests, so a difference you see here is either real or marked as noise.
+
+::toc
+
+## Key statistics
+
+- **+0.034 to +0.039 nDCG@10** is what every embedding model added to keyword-only search in hybrid mode (keyword-only scored 0.885). Every one of those gains is statistically significant.
+- **0 of 7** candidates differed measurably from bge-m3 in hybrid search. Every 95% interval against bge-m3 includes zero.
+- **0.927 nDCG@10** for bge-m3 in vector-only search, the highest of the eight setups.
+- **3.5 times the throughput** of bge-m3 for bge-base-en-v1.5 on the same laptop (12.66 against 3.64 chunks per second), with a vector-only difference of -0.013 that is not significant.
+- **33 times the throughput** of bge-m3 for all-MiniLM-L6-v2 (120.12 chunks per second), but its vector-only nDCG@10 was measurably worse (-0.037) and it reads only 256 word pieces.
+- **+0.028 vector-only nDCG@10** from bge-base-en-v1.5's query instruction, a significant gain, although its model card says v1.5 works nearly as well without it.
+- **4,104 bytes per vector** for bge-m3 against 3,080 for the 768-dimension models and 1,544 for the 384-dimension ones, in pgvector's `vector` type.
+- **[YOUR NUMBER: chunks per second]** for bge-base-en-v1.5 on a Contabo Cloud VPS 6 (x86).
+
+## Retrieval quality
+
+Hybrid is what my search actually runs: keyword ranking, exact identifier matching and vectors, fused with reciprocal rank fusion. Vector-only shows what the model alone finds, which is what answers a question whose words match nothing in the documents.
+
+| Model | Dims | nDCG@10 hybrid | nDCG@10 vector | Recall@5 hybrid | MRR@10 hybrid | Answer first, hybrid | Separation AUC | Margin |
+|---|---|---|---|---|---|---|---|---|
+| keyword only (no model) | - | 0.885 | - | 0.859 | 0.939 | 0.776 | - | - |
+| all-MiniLM-L6-v2 | 384 | 0.921 | 0.890 | 0.893 | 0.961 | 0.835 | 0.971 | 0.076 |
+| bge-small-en-v1.5 + instruction | 384 | 0.921 | 0.896 | 0.875 | 0.972 | 0.835 | 0.961 | 0.070 |
+| bge-small-en-v1.5, no instruction | 384 | 0.924 | 0.883 | 0.877 | 0.978 | 0.824 | 0.959 | 0.069 |
+| bge-base-en-v1.5 + instruction | 768 | 0.920 | 0.915 | 0.885 | 0.965 | 0.847 | 0.970 | 0.105 |
+| bge-base-en-v1.5, no instruction | 768 | 0.920 | 0.887 | 0.879 | 0.965 | 0.835 | 0.965 | 0.105 |
+| e5-base-v2 + prefixes | 768 | 0.919 | 0.902 | 0.880 | 0.978 | 0.824 | 0.964 | 0.037 |
+| e5-base-v2, no prefixes | 768 | 0.922 | 0.911 | 0.882 | 0.972 | 0.835 | 0.965 | 0.033 |
+| bge-m3 | 1024 | 0.923 | 0.927 | 0.879 | 0.972 | 0.835 | 0.961 | 0.098 |
+
+"Answer first" is the share of questions with a best-grade document at rank 1. "Margin" is the mean cosine similarity to the answers minus the mean to hard negatives (same words, wrong answer); "Separation AUC" is the chance a relevant document scores above an irrelevant one.
+
+## Is the difference real?
+
+Paired bootstrap over the 85 questions, 10,000 samples, nDCG@10, 95% interval. **Bold** marks an interval that excludes zero.
+
+| Model | Hybrid vs keyword only | Hybrid vs bge-m3 | Vector vs bge-m3 |
+|---|---|---|---|
+| all-MiniLM-L6-v2 | **+0.036 [+0.015, +0.059]** | -0.002 [-0.017, +0.013] | **-0.037 [-0.071, -0.005]** |
+| bge-small-en-v1.5 + instruction | **+0.036 [+0.017, +0.059]** | -0.001 [-0.011, +0.010] | -0.031 [-0.068, +0.002] |
+| bge-small-en-v1.5, no instruction | **+0.039 [+0.019, +0.062]** | +0.002 [-0.012, +0.017] | **-0.045 [-0.084, -0.009]** |
+| bge-base-en-v1.5 + instruction | **+0.035 [+0.014, +0.059]** | -0.003 [-0.016, +0.011] | -0.013 [-0.043, +0.017] |
+| bge-base-en-v1.5, no instruction | **+0.035 [+0.014, +0.058]** | -0.003 [-0.015, +0.010] | **-0.041 [-0.079, -0.004]** |
+| e5-base-v2 + prefixes | **+0.034 [+0.017, +0.054]** | -0.004 [-0.022, +0.016] | -0.025 [-0.056, +0.004] |
+| e5-base-v2, no prefixes | **+0.037 [+0.019, +0.057]** | -0.000 [-0.018, +0.018] | -0.016 [-0.046, +0.012] |
+| bge-m3 | **+0.037 [+0.015, +0.062]** | - | - |
+
+## Cost to run on CPU
+
+The M3 Pro columns are from the 20 November 2026 run. The Contabo columns are for the rerun on an x86 Cloud VPS 6 worker (6 vCPUs, 12 GB).
+
+| Model | Load s, M3 Pro | Cold query ms, M3 Pro | Query p50 ms, M3 Pro | Query p95 ms, M3 Pro | Chunks/s, M3 Pro | CPU s per chunk, M3 Pro | Model memory MB, M3 Pro | Chunks/s, Contabo | Query p50 ms, Contabo | Model memory MB, Contabo |
+|---|---|---|---|---|---|---|---|---|---|---|
+| all-MiniLM-L6-v2 | 2.70 | 114 | 3.1 | 3.5 | 120.12 | 0.0158 | 571 | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| bge-small-en-v1.5 + instruction | 1.97 | 178 | 6.0 | 6.5 | 32.99 | 0.0691 | 664 | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| bge-small-en-v1.5, no instruction | 1.97 | 11 | 6.3 | 7.2 | 31.86 | 0.0711 | 615 | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| bge-base-en-v1.5 + instruction | 2.02 | 666 | 16.4 | 17.2 | 12.66 | 0.1334 | 1,474 | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| bge-base-en-v1.5, no instruction | 2.64 | 34 | 16.2 | 17.5 | 13.01 | 0.1306 | 1,193 | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| e5-base-v2 + prefixes | 2.64 | 539 | 15.5 | 17.4 | 12.58 | 0.1351 | 1,582 | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| e5-base-v2, no prefixes | 2.54 | 33 | 15.8 | 16.6 | 12.86 | 0.1324 | 1,322 | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| bge-m3 | 3.60 | 2,709 | 53.7 | 56.3 | 3.64 | 0.4512 | 2,486 | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+
+"Model memory" is the process's peak resident memory minus what it used before the model loaded. Peak process memory on the M3 Pro ranged from 819 MB (all-MiniLM-L6-v2) to 2,734 MB (bge-m3). Cold query times vary a lot between runs of the same weights (for example 666 ms against 34 ms for bge-base with and without the instruction), so treat that column as a one-off reading, not a property of the model.
+
+## Storage per vector
+
+| Dimensions | Models | Bytes per vector (`vector`, 4 × dims + 8) | Per million chunks |
+|---|---|---|---|
+| 384 | all-MiniLM-L6-v2, bge-small-en-v1.5 | 1,544 | about 1.5 GB |
+| 768 | bge-base-en-v1.5, e5-base-v2 | 3,080 | about 3.1 GB |
+| 1024 | bge-m3 | 4,104 | about 4.1 GB |
+
+The per-million figures are the vectors alone, before any index. pgvector's `halfvec` type stores 2 × dims + 8 bytes instead; it wasn't part of this benchmark.
+
+## Quality by question type (nDCG@10, hybrid)
+
+| Model | Code | Conceptual | How-to | Identifier | Incident history | Troubleshooting |
+|---|---|---|---|---|---|---|
+| keyword only | 0.952 | 0.909 | 0.909 | 0.948 | 0.919 | 0.813 |
+| all-MiniLM-L6-v2 | 0.962 | 0.994 | 0.880 | 0.977 | 0.925 | 0.890 |
+| bge-small-en-v1.5 + instruction | 0.968 | 0.982 | 0.907 | 0.979 | 0.919 | 0.877 |
+| bge-base-en-v1.5 + instruction | 0.958 | 0.989 | 0.898 | 0.980 | 0.926 | 0.878 |
+| e5-base-v2 + prefixes | 0.962 | 0.997 | 0.932 | 0.969 | 0.919 | 0.865 |
+| bge-m3 | 0.979 | 0.994 | 0.895 | 0.976 | 0.922 | 0.883 |
+
+Troubleshooting questions gain the most from vectors (0.813 to between 0.865 and 0.890): that's where people describe symptoms in their own words. Identifier questions were already good with keywords alone. The full table, including the no-prefix rows and a breakdown by topic (Kubernetes, AWS, Terraform, Prometheus, Loki, OpenTelemetry and more), is in the repo's report.
+
+## What it means in practice
+
+- **In hybrid search, model size buys almost nothing on this dataset.** Exact identifiers and keywords already carry what a bigger model adds. Every model gets the same +0.035 or so over keywords.
+- **Vector-only quality is where models separate.** Only bge-base-en-v1.5 with its instruction stayed statistically indistinguishable from bge-m3 there, at about a third of the CPU per chunk and 25% less storage per vector. That's why moks-sre-agent's decision note of 20 November 2026 picks it. [YOUR DETAIL: whether the switch has happened.]
+- **Prefixes are model-specific, so measure them.** bge-base's instruction mattered (+0.028 vector nDCG@10). bge-small's (+0.014) didn't reach significance. e5-base-v2's prefixes, which its model card calls necessary, changed nothing measurable here.
+- **Short-context models look better on short documents.** all-MiniLM-L6-v2 truncates at 256 word pieces; this dataset's documents have a median of 487 characters, while production chunks run to about 350 tokens. The benchmark flatters it.
+- **Keep bge-m3 for what the others can't do:** non-English text and inputs far beyond 512 tokens (bge-m3 reads up to 8,192).
+- **x86 against Arm:** [YOUR NUMBER: chunks per second per vCPU for bge-base and bge-m3 on Contabo, compared with the M3 Pro column, once the rerun is filled].
+
+## How I measured it
+
+The benchmark is `moks.evals.embedding_bench` in moks-sre-agent. Each candidate runs in its own process through sentence-transformers, at a pinned model revision (listed in `candidates.yaml`). From `backend/` with sentence-transformers and torch installed:
+
+```bash
+python -m moks.evals.embedding_bench ../docs/benchmarks/embeddings-2026-11-20/candidates.yaml --out /tmp/embeddings
+```
+
+For the Contabo rerun, run the same command in a pod or on the node of one Cloud VPS 6 worker, with the same `threads: 4`, and record the CPU model from `lscpu`. [YOUR DETAIL: where you ran it and the CPU model.]
+
+What each number is:
+
+- **Quality:** graded nDCG@10 (documents graded 3, 2 or 1), Recall@5, MRR@10 and "answer first", for keyword-only, vector-only and hybrid ranking. Hybrid is the production fusion: identifier extraction, exact identifier ranking counted twice, RRF with k=60 and a pool of 32. Keyword ranking is BM25 with a light stemmer, an approximation of PostgreSQL's `ts_rank_cd`.
+- **Significance:** paired bootstrap over questions, 10,000 samples, 95% interval.
+- **Latency:** "cold query" is the first query right after the model loads. p50 and p95 come from 255 single-query embeddings per model (the 85 questions, three times), after the model had embedded the whole dataset.
+- **Throughput:** 64 chunks of 1,300 characters (the production chunk length) cut from the dataset's own text, in batches of 32; CPU seconds per chunk is user plus system CPU time over the same run.
+- **Memory:** `ru_maxrss` of the process, before the model and at the end.
+- **Storage:** 4 × dimensions + 8 bytes, pgvector's size for a `vector`.
+
+## Methodology and limits
+
+- **Machine:** Apple M3 Pro laptop, arm64, macOS, Python 3.12, 4 torch threads per model, fp32, measured 20 November 2026. Speed and memory are relative to this machine; quality isn't.
+- **Dataset:** `embedding` v1, 81 synthetic SRE documents and 85 questions across Kubernetes, AWS, Terraform, Prometheus and Grafana, Loki, OpenTelemetry, incident reports, runbooks and code. One person wrote the documents, the questions and the grades, so treat differences under about 0.02 as noise, as the intervals do.
+- **bge-m3 here ran in torch.** In my cluster it ran in Ollama as an F16 GGUF of the same weights: the same model, not the same speed or memory. The [bge-m3 and pgvector article](/blog/bge-m3-ollama-pgvector-moks-sre-retire-opensearch) has the in-cluster numbers.
+- **Not measured:** int8 or ONNX builds, `halfvec` storage, batch sizes other than 32, and any GPU.
+
+## Cite this page
+
+> Jithendar Dharmapuri, "CPU Embedding Models: Retrieval Quality Against Speed", jithendar.com, last updated 11 December 2026, https://jithendar.com/blog/cpu-embedding-models-retrieval-quality-speed-statistics

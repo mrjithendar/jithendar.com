@@ -1,0 +1,179 @@
+---
+title: "How Often Homelab CI Fails: GitHub Actions Success Rates, Workflow by Workflow"
+slug: homelab-ci-failure-rates-github-actions-statistics
+description: "Run counts, success rates and run times for the GitHub Actions workflows that build and deploy my k3s cluster and apps, one repository and workflow at a time."
+seoTitle: "Homelab CI Failure Rates: GitHub Actions Statistics"
+seoDescription: "How often GitHub Actions workflows fail in a one-person homelab: 417 runs in k8s-deployments, a cluster build that succeeds 42% of the time, and more."
+author: jithendar-dharmapuri
+category: devops-sre
+tags: [GitHub Actions, CI/CD, Statistics, Homelab, k3s, Kubernetes, DevOps, Reliability]
+contentType: analysis
+status: draft
+related:
+  - blog/moks-sre-github-actions-ci-cd-pipeline
+  - blog/contabo-k3s-terraform-ansible-github-actions
+  - blog/github-actions-runners-k3s-arc-terraform
+  - blog/multi-arch-docker-images-github-actions-native-runners
+sources:
+  - title: "REST API endpoints for workflow runs"
+    url: https://docs.github.com/en/rest/actions/workflow-runs
+    publisher: GitHub Docs
+  - title: "gh run list"
+    url: https://cli.github.com/manual/gh_run_list
+    publisher: GitHub CLI
+  - title: "mrjithendar/jithendar.com"
+    url: https://github.com/mrjithendar/jithendar.com
+    publisher: GitHub (mrjithendar)
+---
+
+<Todo>Statistics page. Drafted 2026-12-11 by Claude from the .github/workflows folders of mrjithendar/k8s-deployments, moks-sre-agent, roboshop-ai-app, moks-cms and jithendar.com, their git history, and figures read from the GitHub Actions API earlier on 11 December 2026 (given to me, not re-read: I had no API access); nothing was run.
+
+Target keywords (no volume data yet): github actions failure rate; ci success rate statistics; github actions workflow success rate; homelab ci/cd; how often does ci fail.
+
+Before publishing:
+1. Run the `gh run list` command in "How to measure it" for each repository and fill every [YOUR NUMBER].
+2. [YOUR DETAIL: the period the API figures cover (all time, or since a date), and whether cancelled and skipped runs are in the denominator of the 42% and 41%.] Say it under each table.
+3. [YOUR DETAIL: confirm the 316 moks-sre-agent runs are the ci.yml workflow (shown as "moks") only.]
+4. For failure reasons, read the failed runs' logs and classify them yourself (or delete that table). Don't publish a reason you haven't seen in a log.
+5. Check which repositories are public before linking any of them.
+6. Add a chart: success rate per workflow, with the run count beside each bar.</Todo>
+
+**Last updated: 11 December 2026.** Published CI numbers usually come from big companies with dedicated platform teams. This page is the other end: one person, a k3s cluster, and the GitHub Actions workflows that build the cluster, the images and the sites on it. How often do those workflows fail, which ones fail most, and how long does a run take? Some numbers are in; the rest are marked for me to fill from the same API.
+
+::toc
+
+## Key statistics
+
+All figures in this section were read from the GitHub Actions API on 11 December 2026.
+
+- **417 workflow runs** in k8s-deployments, the repository that builds and changes my k3s cluster.
+- **42%** of "Create Contabo k3s" runs succeeded, the workflow that builds the cluster on Contabo, with a **median run of 4.3 minutes**.
+- **316 runs** of moks-sre-agent's CI workflow, with a **41% success rate** and a **median run of 9.6 minutes**.
+- **1,514 workflow runs** in roboshop-ai-app, the repository with the most workflows (16).
+- **[YOUR NUMBER: runs and success rate]** for moks-cms and for jithendar.com.
+
+## k8s-deployments
+
+The cluster's repository: building and checking the Contabo k3s cluster, its CI runner image, and maintenance jobs.
+
+| Workflow | File | Triggers | Runs | Success rate | Median run |
+|---|---|---|---|---|---|
+| Create Contabo k3s | `create-contabo-k3s.yml` | manual | [YOUR NUMBER] | 42% | 4.3 min |
+| Check Contabo k3s | `check-contabo-k3s.yml` | manual, pull request | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| Contabo k3s CI access | `contabo-k3s-ci-access.yml` | manual | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| Migrate cluster | `migrate-cluster.yml` | manual | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| Build runner image | `build-runner-image.yml` | manual, pull request, push | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| Tests | `tests.yml` | manual, pull request | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| Disk cleanup | `disk-cleanup.yml` | schedule, manual | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| Workflows since removed (see below) | | | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| **All workflows** | | | **417** | [YOUR NUMBER] | [YOUR NUMBER] |
+
+Four workflow files were removed from this repository between 29 November and 4 December 2026: `build-harbor-images.yml`, `check-ovh-k3s.yml`, `check-mk-infrastructure.yml` and `create-mk-infrastructure.yml`. Their runs are part of the 417.
+
+"Create Contabo k3s" is a workflow I run by hand, and it reinstalls or cancels servers when the plan says so, so a failed run can be a guard stopping it on purpose, not only an error. [YOUR DETAIL: how many of the failed runs were stopped by the workflow's own guards (allow_new_servers, allow_cancel, allow_dns_takeover), if you can tell from the logs.]
+
+## moks-sre-agent
+
+| Workflow | File | Triggers | Runs | Success rate | Median run |
+|---|---|---|---|---|---|
+| moks (CI) | `ci.yml` | manual, push, pull request | 316 | 41% | 9.6 min |
+| shared-knowledge | `shared-knowledge.yml` | push, manual | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+
+## roboshop-ai-app
+
+| Workflow | File | Triggers | Runs | Success rate | Median run |
+|---|---|---|---|---|---|
+| Argo CD catalog checks | `argocd-checks.yml` | pull request, push, schedule, manual | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| ai-gateway image | `ci-ai-gateway.yml` | manual, push | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| cart-service image | `ci-cart-service.yml` | manual, push | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| catalogue-service image | `ci-catalogue-service.yml` | manual, push | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| currency-service image | `ci-currency-service.yml` | manual, push | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| kafka-bridge image | `ci-kafka-bridge.yml` | manual, push | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| mcp-server image | `ci-mcp-server.yml` | manual, push | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| moks image | `ci-moks.yml` | manual, push | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| payment-service image | `ci-payment-service.yml` | manual, push | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| shipping-service image | `ci-shipping-service.yml` | manual, push | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| user-service image | `ci-user-service.yml` | manual, push | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| web image | `ci-web.yml` | manual, push | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| LLM configuration checks | `llm-checks.yml` | manual | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| Isolated mocked load smoke | `load-smoke.yml` | manual, pull request | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| Robotics showcase checks | `showcase-checks.yml` | manual | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| Publish service image | `publish-image.yml` | called by other workflows | (runs inside its callers) | | |
+| Workflows since removed | | | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| **All workflows** | | | **1,514** | [YOUR NUMBER] | [YOUR NUMBER] |
+
+Fourteen workflow files were removed from roboshop-ai-app between 22 and 31 October 2026, among them `deploy-minikube.yml`, `create-infrastructure.yml` and image builds such as `ci-shopping-agent.yml` and `ci-langfuse.yml`. Their runs count in the 1,514.
+
+## moks-cms
+
+| Workflow | File | Triggers | Runs | Success rate | Median run |
+|---|---|---|---|---|---|
+| moks-cms | `ci-moks-cms.yml` | manual, pull request | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| repository checks | `ci-repo.yml` | manual, pull request | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| SEO agent RAG eval (manual) | `seo-agent-rag-eval.yml` | manual | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| Workflows since removed | | | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| **All workflows** | | | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+
+Nine workflow files were removed from moks-cms between 11 and 24 November 2026, four of them on 18 November, when the SEO agent moved to its own repository.
+
+## jithendar.com
+
+| Workflow | File | Triggers | Runs | Success rate | Median run |
+|---|---|---|---|---|---|
+| check | `check.yml` | manual, pull request | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| content | `content.yml` | manual, push | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| crewconfig | `crewconfig.yml` | push, manual, called by other workflows | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| deploy to kubernetes | `deploy-kubernetes.yml` | manual, push, pull request | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| litellm-models | `litellm-models.yml` | manual, push | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| `release.yml` (removed 16 November 2026) | | | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+| **All workflows** | | | [YOUR NUMBER] | [YOUR NUMBER] | [YOUR NUMBER] |
+
+## Why runs fail
+
+I haven't classified failures yet, so this table is empty on purpose. Fill it only from failed runs' logs.
+
+| Reason | Example workflow | Failed runs | Share of failures |
+|---|---|---|---|
+| [YOUR DETAIL: reason seen in logs] | [YOUR DETAIL] | [YOUR NUMBER] | [YOUR NUMBER] |
+| [YOUR DETAIL: reason seen in logs] | [YOUR DETAIL] | [YOUR NUMBER] | [YOUR NUMBER] |
+| [YOUR DETAIL: reason seen in logs] | [YOUR DETAIL] | [YOUR NUMBER] | [YOUR NUMBER] |
+
+## What it means in practice
+
+- **A success rate of around 40% isn't the same as broken CI.** In a repository where I build a cluster by hand, a run can be stopped early by a guard or a first error. The rate says how often a run got to the end, not how often the cluster was left broken. [YOUR DETAIL: whether that matches what you saw.]
+- **Run time matters as much as the rate.** A 4.3-minute median for a cluster build is quick to retry; a 9.6-minute median CI run makes every failure cost more.
+- [YOUR DETAIL: one or two observations once the per-workflow numbers are in, for example which workflow fails most and whether it's a code problem or the environment.]
+
+## How to measure it
+
+With the GitHub CLI, signed in, for one repository (change the repository name for the others). This lists completed runs, including those of disabled workflows, and prints runs, successes and the median duration per workflow:
+
+```bash
+gh run list --repo mrjithendar/k8s-deployments --all --status completed --limit 1000 \
+  --json workflowName,conclusion,startedAt,updatedAt \
+  --jq 'group_by(.workflowName)[] | {workflow: .[0].workflowName, runs: length,
+        success: (map(select(.conclusion == "success")) | length),
+        median_min: (map((.updatedAt | fromdateiso8601) - (.startedAt | fromdateiso8601)) | sort | .[length / 2 | floor] / 60 | . * 10 | round / 10)}'
+```
+
+To see what the failures were, list conclusions per workflow and open the failed runs' logs:
+
+```bash
+gh run list --repo mrjithendar/k8s-deployments --workflow create-contabo-k3s.yml --status failure --limit 100 \
+  --json databaseId,createdAt,displayTitle
+gh run view <run-id> --repo mrjithendar/k8s-deployments --log-failed
+```
+
+Raise `--limit` above the number of runs in the busiest repository (roboshop-ai-app has over 1,500). [YOUR DETAIL: paste the output for each repository.]
+
+## Methodology
+
+- **Source:** the GitHub Actions API (workflow runs), read on 11 December 2026 for the figures marked above.
+- **Success rate:** runs with conclusion `success` divided by runs counted. [YOUR DETAIL: whether cancelled and skipped runs are in the denominator.]
+- **Run time:** from a run's start to its last update, which for a completed run is close to when it finished. Re-runs of the same run aren't separated.
+- **Workflow list:** the files in each repository's `.github/workflows` on 11 December 2026; removed workflows come from each repository's git history.
+- **Not included:** runner queue time, the cost of runner minutes, and repositories other than the five above.
+
+## Cite this page
+
+> Jithendar Dharmapuri, "How Often Homelab CI Fails: GitHub Actions Success Rates, Workflow by Workflow", jithendar.com, last updated 11 December 2026, https://jithendar.com/blog/homelab-ci-failure-rates-github-actions-statistics
