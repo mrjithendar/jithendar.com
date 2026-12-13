@@ -115,9 +115,18 @@ data:
   # How long a lab pod may take to start before its command's time begins (moks-cms D-226). A node's first pull of the
   # 636 MB lab image took 97 s and 94 s on 2026-12-13; 180 s covers that with room. Owner: recommended value, to review.
   SEO_LAB_START_TIMEOUT_SECONDS: "180"
-  # Shared emulator pool names sandbox runs may use (moks-cms D-238, D-241): localstack, redpanda, opensearch, keycloak,
-  # gcp-pubsub, gcp-firestore, rabbitmq, nats, clickhouse, dex, openldap, prometheus, otel-collector. Empty = off. Owner's choice; scale the matching Deployment in seo-agent-55-lab-pool.yaml.
-  SEO_LAB_POOL_EMULATORS: ""
+  # Shared emulator pool names sandbox runs may use (moks-cms D-238, D-243, D-245). Every one but localstack (its image
+  # needs LOCALSTACK_AUTH_TOKEN, owner-only; `aws` uses the moto sidecar). Each Deployment in seo-agent-55-lab-pool.yaml
+  # scales from zero with KEDA when a run needs it; the agent waits up to SEO_LAB_POOL_WAKE_SECONDS for its Ready pod
+  # (KEDA polls every 30 s; OpenSearch and Keycloak take 60-90 s). Owner delegated 2026-12-14.
+  SEO_LAB_POOL_EMULATORS: redpanda,opensearch,keycloak,gcp-pubsub,gcp-firestore,rabbitmq,nats,clickhouse,dex,openldap,prometheus,otel-collector
+  SEO_LAB_POOL_WAKE_SECONDS: "240"
+  # Emulator sidecars (moks-cms D-231, D-245): `all` = every emulator in lab_emulators.toml; each starts only in a run
+  # whose command needs it, sized per emulator in that list (requests = limits). At most 4 runs with emulators at once:
+  # all nine in one run is 1.75 CPU / 1.8Gi, and the three workers had about 11.7 CPU / 18.6Gi unrequested on
+  # 2026-12-14. Owner delegated 2026-12-14.
+  SEO_LAB_EMULATORS: all
+  SEO_LAB_EMULATOR_MAX_RUNS: "4"
 ---
 # Ephemeral lab Job templates (namespace jithendar): spawned on demand by seo-agent-manager and deleted immediately after
 # returning their redacted command output and optional PNG/GIF capture. The lab image is published only as :latest

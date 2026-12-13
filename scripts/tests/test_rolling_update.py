@@ -174,9 +174,9 @@ class RealManifests(unittest.TestCase):
         agent = [d for d in files.read("agent") if d.get("kind") == "Deployment"]
         pool = ["lab-pool-localstack", "lab-pool-redpanda", "lab-pool-opensearch", "lab-pool-keycloak", "lab-pool-gcp", *(f"lab-pool-{n}" for n in ("rabbitmq", "nats", "clickhouse", "dex", "openldap", "prometheus", "otel"))]
         self.assertEqual(["seo-agent", "lab-tool-cache", *pool], [d["metadata"]["name"] for d in agent])
-        for d in agent[2:]:  # the emulator pool (moks-cms D-238): off (0 replicas) until the owner scales it up
-            self.assertEqual(0, d["spec"]["replicas"])
-            self.assertTrue(all("@sha256:" in c["image"] for c in d["spec"]["template"]["spec"]["containers"]))
+        for d in agent[2:]:  # the emulator pool (moks-cms D-245): KEDA owns the count, images only the GHCR copies
+            self.assertNotIn("replicas", d["spec"])
+            self.assertTrue(all(c["image"].startswith("ghcr.io/mrjithendar/lab-emulators:") and "@sha256:" in c["image"] for c in d["spec"]["template"]["spec"]["containers"]))
         # The lab's tool cache (moks-cms D-225) runs the lab image, which the deploy does not pin: it keeps :latest.
         self.assertEqual(["ghcr.io/mrjithendar/moks-cms-lab:latest"], images(agent[1]))
         self.assertEqual([f"{CREWS}@{DIGESTS[CREWS + ':latest']}"], images(agent[0]))
