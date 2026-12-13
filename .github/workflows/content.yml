@@ -10,8 +10,9 @@ name: content
 #    published article (scripts/check-content.sh). An invalid article stops the run here, before anything is sent.
 # 2. push (scripts/push-content.py):
 #    only what this push added or changed:
-#    - each added or changed article is sent as its file: a new one becomes a DRAFT in Admin → Posts, a post that is
-#      still a draft is updated, a published post is left alone (edit and publish it in the admin);
+#    - each added or changed article is sent as its file: a new one goes to the editorial calendar (source git), gets
+#      images where it has none and its checks, and becomes a DRAFT in Admin → Posts once ready for review; a post that
+#      is still a draft is updated (and checked again); a published post is left alone (edit and publish it in the admin);
 #    - the images those articles use, and each added or changed file under public/images/, go to R2 (a file the site
 #      already has with the same bytes is not sent again).
 #    Documents and media (PDF, MP4, WebM, MP3) go the same way; a file over 20 MB goes straight to R2 (presigned

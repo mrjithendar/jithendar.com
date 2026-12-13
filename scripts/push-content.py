@@ -14,8 +14,10 @@ the articles and images a push added or changed).
    site's storage (R2): POST …?action=start returns a presigned URL, the file is PUT there, POST action=complete has the
    site check its size, SHA-256 and type before it replaces the file at that path.
 2. Articles: each article file named on the command line (content/{blog,news,projects}/<slug>.mdx) is sent with
-   PUT /api/v1/posts/by-path/<collection>/<slug>.mdx. A new slug becomes a DRAFT, whatever the file's status says. A
-   post that is still a draft or in review is updated from the file. A published, scheduled or archived post is left
+   PUT /api/v1/posts/by-path/<collection>/<slug>.mdx. A new slug goes to the editorial calendar (source git): the CMS
+   adds images where it has none and checks it (fact check, rules, image audit); it becomes a DRAFT in Admin → Posts
+   once it is ready for review, whatever the file's status says. A post that is still a draft or in review is updated
+   from the file (and checked again). A published, scheduled or archived post is left
    alone: edit those in Admin → Posts. Nothing is ever published from here.
 
 Images go first, because the site refuses an article whose image it does not have. An article that names a related
@@ -270,7 +272,14 @@ def push_posts(api: Api, files: list[Path], create_only: bool, dry_run: bool) ->
 
     def answered(collection: str, slug: str, payload: dict, note: str = "") -> None:
         result = payload.get("data") or {}
-        report["results"].append((result.get("url") or f"/{collection}/{slug}", result.get("action", "?"), note or result.get("reason") or result.get("admin") or ""))
+        action = result.get("action", "?")
+        admin = result.get("admin") or ""
+        # A new article goes to the editorial calendar first (moks-cms D-199): images, then checks, then a draft.
+        calendar = result.get("calendar") or {}
+        if calendar.get("state"):
+            action = f"{action} → calendar ({str(calendar['state']).replace('_', ' ')})"
+            admin = calendar.get("admin") or admin
+        report["results"].append((result.get("url") or f"/{collection}/{slug}", action, note or result.get("reason") or admin))
 
     # Round after round while an article's related post is created later in the run.
     waiting: list[tuple[Path, str, str, int, dict]] = []

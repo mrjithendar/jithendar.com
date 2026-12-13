@@ -30,6 +30,7 @@ class Site:
     def __init__(self) -> None:
         self.images: dict[str, str] = {}
         self.posts: dict[str, dict] = {}
+        self.calendar = False  # a CMS that sends new articles to its editorial calendar first (moks-cms D-199)
         self.requests: list[tuple[str, str]] = []
         self.throttle = 0  # answer this many requests with 429 first
         self.has_api = True
@@ -115,7 +116,8 @@ def handler_for(site: Site):
                 result = {"url": f"/{ref}", "admin": f"/admin/posts/{ref}"}
                 if current is None:
                     site.posts[ref] = {"status": "draft", "body": text}
-                    return self.answer(200, {"data": {**result, "action": "created", "status": "draft"}})
+                    extra = {"calendar": {"id": "c1", "state": "article_drafted", "admin": "/admin/calendar?phase=all#item-c1"}} if site.calendar else {}
+                    return self.answer(200, {"data": {**result, "action": "created", "status": "draft", **extra}})
                 if query.get("mode") == ["create"]:
                     return self.answer(200, {"data": {**result, "action": "exists", "status": current["status"], "reason": f"/{ref} is already a post ({current['status']}); not changed"}})
                 if current["status"] != "draft":
@@ -267,6 +269,13 @@ class PushContent(unittest.TestCase):
         self.assertEqual(skipped.returncode, 0, "a published post that is left alone is not a failure")
         self.assertIn("| `/blog/first-post` | skipped | /blog/first-post is published; edit it in Admin → Posts |", skipped.stdout)
         self.assertNotIn("Edited after publishing.", self.site.posts["blog/first-post"]["body"])
+
+    def test_says_when_a_new_article_went_to_the_editorial_calendar(self) -> None:
+        self.site.calendar = True
+        post = self.write_post("blog", "calendar-post")
+        out = self.run_script("--no-images", post)
+        self.assertEqual(out.returncode, 0, out.stderr + out.stdout)
+        self.assertIn("| `/blog/calendar-post` | created → calendar (article drafted) | /admin/calendar?phase=all#item-c1 |", out.stdout)
 
     def test_create_only_never_changes_an_existing_post(self) -> None:
         post = self.write_post("blog", "first-post")
