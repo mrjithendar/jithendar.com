@@ -94,7 +94,7 @@ class Sidecars(unittest.TestCase):
     def test_the_lab_pods_are_meshed_and_reach_istiod(self) -> None:
         templates = pod_templates(documents())
         sidecars = next(d for d in documents() if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "istio-sidecars")
-        for app in ("seo-lab-sandbox", "seo-lab-k3s-ro"):
+        for app in ("seo-lab-sandbox", "seo-lab-k3s-ro", "seo-lab-research"):
             self.assertIn(app, templates)
             self.assertTrue(injected(templates[app]), f"{app}: STRICT mTLS, so the callback to the agent needs the sidecar")
             self.assertIn(app, apps(sidecars["spec"]["podSelector"]))
