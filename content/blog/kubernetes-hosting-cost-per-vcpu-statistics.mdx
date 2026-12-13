@@ -1,0 +1,145 @@
+---
+title: "What It Costs to Run Kubernetes Yourself in 2026: Price per vCPU and GB on Contabo, Hetzner, OVHcloud and AWS"
+slug: kubernetes-hosting-cost-per-vcpu-statistics
+description: "Price per vCPU and per GB of memory for k3s and Kubernetes servers, from Contabo and Hetzner to OVHcloud, DigitalOcean and AWS, plus control plane fees."
+seoTitle: "Kubernetes Hosting Cost per vCPU 2026: Contabo, Hetzner, AWS"
+seoDescription: "Price per vCPU and GB of RAM on Contabo, Hetzner, OVHcloud, Vultr, DigitalOcean and AWS, managed control plane fees, and a real k3s bill. December 2026."
+author: jithendar-dharmapuri
+category: devops-sre
+tags: [Kubernetes, k3s, Cloud Costs, Contabo, Hetzner, OVHcloud, AWS, EKS, Statistics]
+contentType: analysis
+status: draft
+related:
+  - blog/hetzner-to-contabo-k3s-cloud-cost-comparison
+  - blog/hetzner-to-contabo-k3s-migration-plan
+  - blog/deploy-moks-cms-amazon-eks
+sources:
+  - title: "Contabo: Cloud VPS"
+    url: https://contabo.com/en/vps/
+    publisher: Contabo
+  - title: "Contabo: Private networking"
+    url: https://contabo.com/en/private-networking/
+    publisher: Contabo
+  - title: "Hetzner: Cost-Optimized cloud servers"
+    url: https://www.hetzner.com/cloud/cost-optimized
+    publisher: Hetzner
+  - title: "Hetzner: Regular Performance cloud servers"
+    url: https://www.hetzner.com/cloud/regular-performance
+    publisher: Hetzner
+  - title: "OVHcloud: Public Cloud prices"
+    url: https://www.ovhcloud.com/en/public-cloud/prices/
+    publisher: OVHcloud
+  - title: "OVHcloud: VPS"
+    url: https://www.ovhcloud.com/en/vps/
+    publisher: OVHcloud
+  - title: "OVHcloud: Managed Kubernetes Service"
+    url: https://www.ovhcloud.com/en/public-cloud/kubernetes/
+    publisher: OVHcloud
+  - title: "Vultr API: List plans"
+    url: https://api.vultr.com/v2/plans?type=vc2
+    publisher: Vultr
+  - title: "DigitalOcean: Droplet pricing"
+    url: https://www.digitalocean.com/pricing/droplets
+    publisher: DigitalOcean
+  - title: "DigitalOcean: Kubernetes pricing"
+    url: https://www.digitalocean.com/pricing/kubernetes
+    publisher: DigitalOcean
+  - title: "Amazon Lightsail: Instance bundles"
+    url: https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-bundles.html
+    publisher: Amazon Web Services
+  - title: "Amazon EC2 On-Demand pricing"
+    url: https://aws.amazon.com/ec2/pricing/on-demand/
+    publisher: Amazon Web Services
+  - title: "Amazon EKS pricing"
+    url: https://aws.amazon.com/eks/pricing/
+    publisher: Amazon Web Services
+  - title: "Euro foreign exchange reference rates"
+    url: https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html
+    publisher: European Central Bank
+---
+
+<Todo>Statistics page, drafted 2026-12-11. Target keywords (no volume data yet): kubernetes hosting cost; cheapest kubernetes hosting; price per vcpu cloud; contabo vs hetzner price; eks cost per month. Contabo, Hetzner, Vultr, DigitalOcean, Lightsail and EC2 prices are the 30 November 2026 reads in docs/knowledge-sharing/hetzner-to-contabo/evidence/prices.txt. OVHcloud, EKS and the DigitalOcean control plane were read on 10 and 11 December 2026 from saved copies of the providers' pages, not live. Before publishing: (1) Contabo's VPS page showed €5.76 and €7.06 for Cloud VPS 4 and 6 in a copy saved on 10 December, against €4.40 and €6.00 on 30 November. The page adds the visitor's tax, so check from your own browser which it is and update the Contabo rows. (2) Fill in every [YOUR NUMBER] in "My own cluster's bill". (3) Re-read every price on the day you publish and change "Last updated".</Todo>
+
+**Last updated: 11 December 2026.** A small Kubernetes cluster can cost €33 a month or €1,000 a month for the same number of cores and gigabytes. This page lists what one vCPU and one GB of memory cost at the providers people actually run k3s and Kubernetes on, what a managed control plane adds, and what my own cluster costs. Every price is a list price with its source and the date I read it.
+
+::toc
+
+## Key statistics
+
+- **€1.00 per vCPU a month** is the lowest list price here: Contabo's Cloud VPS 6 (6 vCPU, 12 GB) at €6.00 on a 24-month term, read on 30 November 2026.
+- **€2.06 to €3.25 per vCPU** on Hetzner's cheap CX and CAX lines, which Hetzner lists as not available to order. The CPX line you can order costs **€7.44 to €7.62 per vCPU**.
+- **€27.47 per vCPU** for AWS EC2 Graviton (c7g) on demand in Frankfurt, and **€33.93** for x86 (c7i): about **27 to 34 times** Contabo's price per vCPU.
+- **$0.10 per cluster per hour** for the Amazon EKS control plane, about **$73 a month** before a single worker node, and **$0.60 an hour** (about $438 a month) once a Kubernetes version reaches extended support.
+- **Free** managed control planes at OVHcloud (Free plan) and DigitalOcean, which charges **$40 a month** for a highly available one. Hetzner and Contabo sell no managed Kubernetes.
+- **My own four-node k3s cluster** (22 vCPU, 44 GB) on Contabo: **[YOUR NUMBER: monthly invoice total, with tax]** a month, against €46.95 a month on Hetzner for a smaller 14 vCPU, 28 GB cluster.
+
+## Price per vCPU and per GB of memory
+
+Each row is one server size. "Per vCPU" is the whole monthly price divided by its vCPUs, and "per GB" is the whole monthly price divided by its memory, so the two columns are two views of the same price, not a split of it. Dollars are converted at the ECB reference rate of 27 November 2026, 1 EUR = 1.0957 USD.
+
+| Provider and size | vCPU | Memory | List price a month | In euros | € per vCPU | € per GB |
+|---|---|---|---|---|---|---|
+| Contabo Cloud VPS 6, 24-month rate | 6 | 12 GB | €6.00 | €6.00 | 1.00 | 0.50 |
+| Contabo Cloud VPS 4, 24-month rate | 4 | 8 GB | €4.40 | €4.40 | 1.10 | 0.55 |
+| OVHcloud VPS-3 ("from" price) | 6 | 12 GB | $12.32 | €11.24 | 1.87 | 0.94 |
+| OVHcloud VPS-2 ("from" price) | 4 | 8 GB | $8.50 | €7.76 | 1.94 | 0.97 |
+| Hetzner CX43 (x86), not available | 8 | 16 GB | €16.49 | €16.49 | 2.06 | 1.03 |
+| Hetzner CX33 (x86), not available | 4 | 8 GB | €8.99 | €8.99 | 2.25 | 1.12 |
+| Hetzner CAX31 (Arm), not available | 8 | 16 GB | €21.49 | €21.49 | 2.69 | 1.34 |
+| Hetzner CAX21 (Arm), not available | 4 | 8 GB | €10.99 | €10.99 | 2.75 | 1.37 |
+| Hetzner CPX42 (x86), Helsinki | 8 | 16 GB | €59.49 | €59.49 | 7.44 | 3.72 |
+| Hetzner CPX32 (x86), Helsinki | 4 | 8 GB | €30.49 | €30.49 | 7.62 | 3.81 |
+| Vultr vc2-4c-8gb | 4 | 8 GB | $40.00 | €36.51 | 9.13 | 4.56 |
+| DigitalOcean Basic | 4 | 8 GiB | $48.00 | €43.81 | 10.95 | 5.48 |
+| Vultr vc2-6c-16gb | 6 | 16 GB | $80.00 | €73.01 | 12.17 | 4.56 |
+| OVHcloud Public Cloud b3-16, 12-month plan | 4 | 16 GB | $74.96 | €68.41 | 17.10 | 4.28 |
+| AWS Lightsail 2Xlarge-32GB | 8 | 32 GB | $164.00 | €149.68 | 18.71 | 4.68 |
+| AWS Lightsail Xlarge-16GB | 4 | 16 GB | $84.00 | €76.66 | 19.17 | 4.79 |
+| AWS EC2 c7g.xlarge (Graviton), Frankfurt | 4 | 8 GiB | $120.38 | €109.86 | 27.47 | 13.73 |
+| AWS EC2 c7i.xlarge (x86), Frankfurt | 4 | 8 GiB | $148.70 | €135.71 | 33.93 | 16.96 |
+
+EC2 is on demand at 730 hours a month ($0.1649 and $0.2037 an hour) and doesn't include disk or a public IPv4 address. Most of the others include both.
+
+## What a managed control plane adds
+
+| Provider | Control plane price | A month (730 h) | Read on |
+|---|---|---|---|
+| Amazon EKS, standard support | $0.10 per cluster per hour | $73.00 | 10 December 2026 |
+| Amazon EKS, extended support | $0.60 per cluster per hour | $438.00 | 10 December 2026 |
+| OVHcloud Managed Kubernetes, Free plan | free (up to 100 nodes, 99.5% SLO) | $0 | 10 December 2026 |
+| OVHcloud Managed Kubernetes, Standard plan | $0.099 per cluster per hour (99.99% SLA, up to 500 nodes) | $72.27 | 10 December 2026 |
+| DigitalOcean Kubernetes | free; $40 a month for a highly available control plane | $0 or $40 | 10 December 2026 |
+| Hetzner Cloud, Contabo | no managed Kubernetes; you run k3s or similar yourself | — | 10 December 2026 |
+
+On a cluster the size of mine, the EKS control plane alone (about €66.62 a month) costs 1.7 to 2 times what the whole Contabo cluster does.
+
+## My own cluster's bill
+
+These are the only numbers on this page that aren't list prices.
+
+| | Hetzner (mk4, until November 2026) | Contabo (since 30 November 2026) |
+|---|---|---|
+| Servers | 1 × CAX11, 3 × CAX21, load balancer | 1 × Cloud VPS 4, 3 × Cloud VPS 6, private network |
+| vCPU and memory | 14 vCPU, 28 GB | 22 vCPU, 44 GB |
+| List price a month | €46.95 (excl. VAT) | €33.32 to €38.92 |
+| What I actually paid a month | [YOUR NUMBER: last Hetzner invoice for mk4, volumes included] | [YOUR NUMBER: first full Contabo invoice, term and tax as charged] |
+| Actual € per vCPU | [YOUR NUMBER: invoice ÷ 14] | [YOUR NUMBER: invoice ÷ 22] |
+
+How to measure it: take one full month's invoice from each provider, include volumes, IPs, the private network and tax as charged, and divide by the cluster's vCPUs and GB. The [cost comparison](/blog/hetzner-to-contabo-k3s-cloud-cost-comparison) has the full story of the move.
+
+## What the numbers don't show
+
+- **A vCPU isn't the same everywhere.** Contabo, OVHcloud VPS and most of the cheap lines share physical cores between customers. Linux reports the wait as CPU steal. My steal on Contabo: [YOUR NUMBER: average and peak CPU steal per worker over a week, from node-exporter's `node_cpu_seconds_total{mode="steal"}`].
+- **Terms differ.** Contabo's headline price is the monthly rate of a 24-month term with the visitor's tax included, and OVHcloud's b3 monthly price is a 12-month Savings Plan. Hetzner, Vultr, DigitalOcean and AWS bill by the hour or month with no term.
+- **Availability differs.** Hetzner lists its CX and CAX lines, the cheap ones, as not available, and its CPX prices are higher outside Helsinki (CPX32 €35.99 in Falkenstein and Nuremberg).
+
+## Methodology
+
+- **List prices only,** from each provider's own pricing page, price file or API. Contabo, Hetzner, Vultr, DigitalOcean, Lightsail and EC2 were read on 30 November 2026. OVHcloud, the EKS control plane and DigitalOcean's control plane were read from saved copies of their pages dated 10 December 2026.
+- **Taxes:** Contabo shows prices with the visitor's tax. Hetzner and OVHcloud Public Cloud show prices before VAT. Vultr, DigitalOcean and AWS list dollars before tax. OVHcloud's VPS page doesn't say.
+- **Currency:** dollars become euros at the ECB reference rate of 27 November 2026 (1 EUR = 1.0957 USD).
+- **Not counted:** traffic above each plan's allowance, backups, snapshots, support and setup fees.
+
+## Cite this page
+
+> Jithendar Dharmapuri, "What It Costs to Run Kubernetes Yourself in 2026: Price per vCPU and GB", jithendar.com, last updated 11 December 2026, https://jithendar.com/blog/kubernetes-hosting-cost-per-vcpu-statistics

@@ -1,0 +1,122 @@
+---
+title: "LLM API Pricing in December 2026: Cost per Million Tokens at Anthropic, OpenAI, Google, Mistral and More"
+slug: llm-api-pricing-per-million-tokens-statistics
+description: "Input, output and cached-input prices per million tokens for the main LLM APIs, from each provider's own pricing page, with batch and long-context rules."
+seoTitle: "LLM API Pricing per Million Tokens (December 2026)"
+seoDescription: "Cost per million input and output tokens for Claude, GPT, Gemini, Mistral, DeepSeek and Grok APIs, from each provider's pricing page, with batch discounts."
+author: jithendar-dharmapuri
+category: ai-engineering
+tags: [LLM, API Pricing, Anthropic, OpenAI, Gemini, Mistral, DeepSeek, xAI, Statistics]
+contentType: analysis
+status: draft
+related:
+  - blog/llmops-mlops-a-practical-guide-for-ml-platform-engineers-tq8j
+  - blog/shared-hybrid-rag-platform-qdrant-bge-m3-k3s-hetzner
+  - blog/crewai-flows-crews-jithendar-com-seo-agent
+sources:
+  - title: "Claude API pricing"
+    url: https://platform.claude.com/docs/en/about-claude/pricing
+    publisher: Anthropic
+  - title: "OpenAI API pricing"
+    url: https://developers.openai.com/api/docs/pricing
+    publisher: OpenAI
+  - title: "Gemini Developer API pricing"
+    url: https://ai.google.dev/gemini-api/docs/pricing
+    publisher: Google
+  - title: "Mistral AI pricing"
+    url: https://docs.mistral.ai/inference/pricing
+    publisher: Mistral AI
+  - title: "DeepSeek API: Models and pricing"
+    url: https://api-docs.deepseek.com/quick_start/pricing/
+    publisher: DeepSeek
+  - title: "xAI: Models and pricing"
+    url: https://docs.x.ai/developers/models
+    publisher: xAI
+---
+
+<Todo>Statistics page, drafted 2026-12-11, meant to be refreshed on the first of every month. Target keywords (no volume data yet): llm api pricing; cost per million tokens; claude api pricing; openai api pricing; cheapest llm api. Anthropic's page was read live on 11 December 2026. OpenAI, Mistral, DeepSeek and xAI were read from copies of their pages saved on 10 December 2026, not live. Before publishing: (1) Google's Gemini pricing page couldn't be read in a current version, so the Gemini rows are blanks: open the page in a browser and fill them in. (2) Fill in the one Anthropic row left blank (Opus) from the same pricing page. (3) Re-read every row on the day you publish, because these prices change often, and change "Last updated". (4) Fill in "What this site spends" from LiteLLM's spend logs, or remove that section.</Todo>
+
+**Last updated: 11 December 2026.** LLM API prices change every few weeks, and most comparison tables online are months old. This page lists the price per million tokens for each provider's current models, read from the provider's own pricing page, with the date I read it. All prices are US dollars per 1 million tokens, standard (not batch) rates.
+
+::toc
+
+## Key statistics
+
+- **$0.10 in and $0.50 out per million tokens** for the cheapest models at both Anthropic and OpenAI: Claude Haiku 5.5 (prompts up to 100,000 tokens) and gpt-6-luna cost exactly the same.
+- **$40 per million output tokens** is the top output rate in the table, charged by both Claude Fable 5.2 and OpenAI's gpt-6.2-astra.
+- **DeepSeek's off-peak rates are half its peak rates:** deepseek-flash costs $0.15 in and $0.60 out off-peak, against $0.30 and $1.20 at peak.
+- **Cached input costs 2% to 25% of the normal input price,** depending on provider and model: from DeepSeek's deepseek-flash ($0.006 against $0.30) to xAI's grok-4.7 ($0.50 against $2).
+- **Batch processing halves the price** at Anthropic (stated as a 50% discount) and OpenAI (its batch table is half the standard one).
+- **Long prompts cost more** at OpenAI (above 272K input tokens), xAI (at or above 200K) and on Claude Haiku 5.5 (above 100,000 tokens).
+
+## Prices per million tokens
+
+| Provider | Model | Input | Cached input | Output | Read on |
+|---|---|---|---|---|---|
+| Anthropic | Claude Fable 5.2 | $8.00 | $0.20 | $40.00 | 11 Dec 2026 |
+| Anthropic | Claude Opus (current) | [FILL IN from the pricing page] | [FILL IN] | [FILL IN] | |
+| Anthropic | Claude Sonnet 5.5 | $2.00 | $0.10 | $10.00 | 11 Dec 2026 |
+| Anthropic | Claude Haiku 5.5, prompts up to 100,000 tokens | $0.10 | $0.01 | $0.50 | 11 Dec 2026 |
+| Anthropic | Claude Haiku 5.5, prompts over 100,000 tokens | $0.50 | $0.05 | $2.50 | 11 Dec 2026 |
+| OpenAI | gpt-6.2-astra | $8.00 | $0.40 | $40.00 | 10 Dec 2026 |
+| OpenAI | gpt-6.2-sol | $2.00 | $0.10 | $10.00 | 10 Dec 2026 |
+| OpenAI | gpt-6.1-terra | $1.00 | $0.05 | $5.00 | 10 Dec 2026 |
+| OpenAI | gpt-6-luna | $0.10 | $0.01 | $0.50 | 10 Dec 2026 |
+| Google | [FILL IN: flagship Gemini model] | [FILL IN] | [FILL IN] | [FILL IN] | |
+| Google | [FILL IN: Flash model] | [FILL IN] | [FILL IN] | [FILL IN] | |
+| Google | [FILL IN: Flash-Lite model] | [FILL IN] | [FILL IN] | [FILL IN] | |
+| Mistral | Mistral Large 4 | $0.70 | $0.07 | $2.10 | 10 Dec 2026 |
+| Mistral | Mistral Small 4 | $0.15 | — | $0.60 | 10 Dec 2026 |
+| Mistral | Ministral 3 (3B) | $0.10 | — | $0.10 | 10 Dec 2026 |
+| DeepSeek | deepseek-v4-pro, peak | $1.32 | $0.044 | $3.96 | 10 Dec 2026 |
+| DeepSeek | deepseek-v4-pro, off-peak | $0.66 | $0.022 | $1.98 | 10 Dec 2026 |
+| DeepSeek | deepseek-flash, peak | $0.30 | $0.006 | $1.20 | 10 Dec 2026 |
+| DeepSeek | deepseek-flash, off-peak | $0.15 | $0.003 | $0.60 | 10 Dec 2026 |
+| xAI | grok-4.7, prompts under 200K | $2.00 | $0.50 | $6.00 | 10 Dec 2026 |
+| xAI | grok-4.20-0309-non-reasoning, prompts under 200K | $1.25 | $0.20 | $2.50 | 10 Dec 2026 |
+
+Model names are written exactly as each provider's page writes them.
+
+## Discounts and surcharges
+
+| Provider | Batch | Long prompts | Other |
+|---|---|---|---|
+| Anthropic | 50% off input and output | Haiku 5.5 costs more above 100,000 tokens; the other current models get the 1M-token context at the standard price | US-only inference costs 1.1 times the listed price |
+| OpenAI | batch table is half the standard rates | above 272K input tokens: gpt-6.2-astra $16 in, $60 out | eligible background requests 30% off (2-hour window) or 40% off (8-hour window) |
+| Google | [FILL IN] | [FILL IN] | [FILL IN] |
+| Mistral | not stated on the pricing page | not stated | also resells other models, such as GLM-5.4 |
+| DeepSeek | not stated | 1M context, 384K maximum output | off-peak is half price outside 01:00–04:00 and 06:00–10:00 UTC on weekdays |
+| xAI | not stated; not every model accepts batch requests | at or above 200K prompt tokens, every token in the request costs twice as much | — |
+
+## What a typical request costs
+
+A request with 2,000 input tokens and 500 output tokens, a common size for a RAG answer, at standard rates:
+
+| Model | Cost per request | Cost per 1,000 requests |
+|---|---|---|
+| Claude Haiku 5.5 | $0.00045 | $0.45 |
+| gpt-6-luna | $0.00045 | $0.45 |
+| deepseek-flash (off-peak) | $0.0006 | $0.60 |
+| Mistral Small 4 | $0.0006 | $0.60 |
+| Claude Sonnet 5.5 | $0.009 | $9.00 |
+| gpt-6.2-sol | $0.009 | $9.00 |
+| grok-4.7 | $0.007 | $7.00 |
+| Claude Fable 5.2 | $0.036 | $36.00 |
+| gpt-6.2-astra | $0.036 | $36.00 |
+
+The sum is (2,000 × input price + 500 × output price) ÷ 1,000,000.
+
+## What this site spends
+
+jithendar.com's AI features (Ask the Blog, the news desk and the CrewAI flows) call models through a LiteLLM proxy. [YOUR NUMBER: last month's LLM spend from LiteLLM, total and per model, and the number of requests]. To measure it, read the spend logs in the LiteLLM admin, or the site's LLM usage page under AI & SEO, for one full calendar month.
+
+## Methodology
+
+- **Only providers' own pages.** No aggregator figures. Prices are standard, pay-as-you-go rates in US dollars per 1 million tokens.
+- **Read dates:** Anthropic live on 11 December 2026. OpenAI, Mistral, DeepSeek and xAI from copies of their pricing pages saved on 10 December 2026. Google: not yet read (see the blanks).
+- **Not included:** image, audio and embedding prices, fine-tuning, cache write prices, and regional or enterprise pricing.
+- **Refreshed** on the first of every month. Each row keeps the date it was last read.
+
+## Cite this page
+
+> Jithendar Dharmapuri, "LLM API Pricing: Cost per Million Tokens", jithendar.com, last updated 11 December 2026, https://jithendar.com/blog/llm-api-pricing-per-million-tokens-statistics
