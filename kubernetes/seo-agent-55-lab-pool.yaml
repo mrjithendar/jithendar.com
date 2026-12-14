@@ -666,7 +666,7 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 1001, runAsGroup: 1001, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: browser
-          image: ghcr.io/mrjithendar/lab-emulators:browser-1.65.1@sha256:98dba79edfd65eb3e09f8228cf92689fd8d4252542abb6f7da6a97dd42663709  # moks-cms seo-agent/lab/browser (mcr.microsoft.com/playwright:v1.65.1-noble)
+          image: ghcr.io/mrjithendar/lab-emulators:browser-1.65.1@sha256:1d2762312bb5924810088a6842ee207818b36b8937077e3ac45539845ababd20  # moks-cms seo-agent/lab/browser (mcr.microsoft.com/playwright:v1.65.1-noble)
           env:
             - { name: HOME, value: /tmp }
           # moks-cms D-277 (KAN-114): LAB_BROWSER_PROXY_SERVER/_USERNAME/_PASSWORD send every website through the US
@@ -720,7 +720,7 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 1001, runAsGroup: 1001, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: image
-          image: ghcr.io/mrjithendar/lab-emulators:browser-1.65.1@sha256:98dba79edfd65eb3e09f8228cf92689fd8d4252542abb6f7da6a97dd42663709  # the same as lab-pool-browser
+          image: ghcr.io/mrjithendar/lab-emulators:browser-1.65.1@sha256:1d2762312bb5924810088a6842ee207818b36b8937077e3ac45539845ababd20  # the same as lab-pool-browser
           command: ["sleep", "infinity"]
           resources: { requests: { cpu: 1m, memory: 8Mi }, limits: { cpu: 10m, memory: 16Mi } }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
