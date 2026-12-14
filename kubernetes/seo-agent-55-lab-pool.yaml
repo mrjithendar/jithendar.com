@@ -641,6 +641,55 @@ spec:
   selector: { app: lab-pool-elasticsearch }
   ports: [{ name: http, port: 9200, targetPort: http, protocol: TCP }]
 ---
+# The lab's browser (moks-cms D-259, KAN-111): headless Chromium behind Playwright's run-server, the one pool emulator
+# with internet access. Its own pod, never a sidecar: a sidecar shares the lab pod's network. A run connects to
+# LAB_BROWSER_WS (ws://lab-pool-browser…:3000/) and gets a browser process of its own, closed when it disconnects;
+# downloads are refused and every page it opens is logged (moks-cms seo-agent/lab/browser). Built by moks-cms workflow
+# lab-browser-image.yml (linux/amd64 and linux/arm64), not mirrored. Sizing delegated (D-245): 1 CPU; memory 1Gi
+# request, 2Gi limit; a 1Gi memory-backed /dev/shm (Chromium crashes on the default 64 MB). Network: NetworkPolicy
+# lab-pool-browser below.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-pool-browser
+  namespace: jithendar
+  labels: { app: lab-pool-browser, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  # No replicas: KEDA owns the count (ScaledObjects at the end, D-245).
+  selector: { matchLabels: { app: lab-pool-browser } }
+  template:
+    metadata:
+      labels: { app: lab-pool-browser, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1001, runAsGroup: 1001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: browser
+          image: ghcr.io/mrjithendar/lab-emulators:browser-1.65.1@sha256:2edaa4b62edbe2f7cc6ad2541520c90db2977c1df089eae6f0138dc6581a660d  # moks-cms seo-agent/lab/browser (mcr.microsoft.com/playwright:v1.65.1-noble)
+          env:
+            - { name: HOME, value: /tmp }
+          ports: [{ name: playwright, containerPort: 3000, protocol: TCP }]
+          readinessProbe: { httpGet: { path: /, port: playwright }, periodSeconds: 5 }
+          resources: { requests: { cpu: "1", memory: 1Gi }, limits: { cpu: "1", memory: 2Gi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: dshm, mountPath: /dev/shm }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: dshm, emptyDir: { medium: Memory, sizeLimit: 1Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lab-pool-browser
+  namespace: jithendar
+  labels: { app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  selector: { app: lab-pool-browser }
+  ports: [{ name: tcp-playwright, port: 3000, targetPort: playwright, protocol: TCP }]  # a WebSocket: plain TCP through the mesh
+---
 # Only sandbox lab pods reach the pool; the pool reaches only DNS (no internet). Its sidecars' istiod traffic is
 # NetworkPolicy istio-sidecars (75-mesh.yaml).
 apiVersion: networking.k8s.io/v1
@@ -653,7 +702,8 @@ spec:
   podSelector: { matchLabels: { app.kubernetes.io/component: lab-pool } }
   policyTypes: ["Ingress", "Egress"]
   ingress:
-    - from: [{ podSelector: { matchLabels: { app: seo-lab-sandbox } } }]
+    # The lab's browser (D-259) too, so a run can open an emulator's own pages (Keycloak, Prometheus, RabbitMQ…).
+    - from: [{ podSelector: { matchLabels: { app: seo-lab-sandbox } } }, { podSelector: { matchLabels: { app: lab-pool-browser } } }]
       ports:
         - { port: 4566, protocol: TCP }
         - { port: 9092, protocol: TCP }
@@ -675,6 +725,58 @@ spec:
   egress:
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+
+---
+# The lab's browser (D-259): the pool's other rules (above) plus, for it alone, the emulators' pages and the internet.
+# Public addresses only, TCP 80 and 443: every private range is left out, which covers the cluster's pods (10.42.0.0/16),
+# Services (10.43.0.0/16, kubernetes.default 10.43.0.1), the nodes' private network (10.0.0.0/24) and the metadata
+# address (169.254.169.254); the nodes' public addresses (Contabo, `kubectl get nodes -o wide`, 2026-12-14) are left
+# out too, so the browser cannot reach the cluster's own NodePorts or the API server from outside. Kept in the mesh,
+# as the tool cache is: STRICT mTLS, so it needs its sidecar to open the emulators' pages; its own traffic to istiod
+# is NetworkPolicy istio-sidecars (75-mesh.yaml).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lab-pool-browser
+  namespace: jithendar
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  podSelector: { matchLabels: { app: lab-pool-browser } }
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: seo-lab-sandbox } } }]
+      ports: [{ port: 3000, protocol: TCP }]
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ podSelector: { matchLabels: { app.kubernetes.io/component: lab-pool } } }]
+      ports:
+        - { port: 4566, protocol: TCP }
+        - { port: 8082, protocol: TCP }
+        - { port: 9200, protocol: TCP }
+        - { port: 8080, protocol: TCP }
+        - { port: 8085, protocol: TCP }
+        - { port: 8086, protocol: TCP }
+        - { port: 15672, protocol: TCP }
+        - { port: 8123, protocol: TCP }
+        - { port: 5556, protocol: TCP }
+        - { port: 9090, protocol: TCP }
+        - { port: 4318, protocol: TCP }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 77.216.153.132/32  # master-1
+              - 77.216.152.245/32  # worker-1
+              - 77.216.152.244/32  # worker-2
+              - 77.216.152.243/32  # worker-3
+      ports: [{ port: 80, protocol: TCP }, { port: 443, protocol: TCP }]
 
 ---
 # Scale from zero (moks-cms D-245, as D-237): one ScaledObject per Deployment, on its own demand key. KEDA polls every
@@ -984,5 +1086,27 @@ spec:
         url: http://seo-agent.jithendar.svc.cluster.local:8080/internal/lab/demand
         format: json
         valueLocation: lab-pool-elasticsearch
+        targetValue: "1"
+        activationTargetValue: "0"
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: lab-pool-browser
+  namespace: jithendar
+  labels: { app: lab-pool-browser, app.kubernetes.io/component: lab-pool, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  scaleTargetRef:
+    name: lab-pool-browser
+  minReplicaCount: 0
+  maxReplicaCount: 1   # one copy: each run gets its own browser process in it (D-259)
+  cooldownPeriod: 600
+  triggers:
+    - type: metrics-api
+      metricType: AverageValue
+      metadata:
+        url: http://seo-agent.jithendar.svc.cluster.local:8080/internal/lab/demand
+        format: json
+        valueLocation: lab-pool-browser
         targetValue: "1"
         activationTargetValue: "0"

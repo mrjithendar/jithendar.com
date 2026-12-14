@@ -119,7 +119,8 @@ data:
   # needs LOCALSTACK_AUTH_TOKEN, owner-only; `aws` uses the moto sidecar). Each Deployment in seo-agent-55-lab-pool.yaml
   # scales from zero with KEDA when a run needs it; the agent waits up to SEO_LAB_POOL_WAKE_SECONDS for its Ready pod
   # (KEDA polls every 30 s; OpenSearch and Keycloak take 60-90 s). Owner delegated 2026-12-14.
-  SEO_LAB_POOL_EMULATORS: redpanda,opensearch,keycloak,gcp-pubsub,gcp-firestore,rabbitmq,nats,clickhouse,dex,openldap,prometheus,otel-collector
+  # browser (moks-cms D-259, KAN-111): headless Chromium with internet access, its own pod (lab-pool-browser).
+  SEO_LAB_POOL_EMULATORS: redpanda,opensearch,keycloak,gcp-pubsub,gcp-firestore,rabbitmq,nats,clickhouse,dex,openldap,prometheus,otel-collector,browser
   SEO_LAB_POOL_WAKE_SECONDS: "240"
   # Emulator sidecars (moks-cms D-231, D-245): `all` = every emulator in lab_emulators.toml; each starts only in a run
   # whose command needs it, sized per emulator in that list (requests = limits). At most 4 runs with emulators at once:
@@ -520,7 +521,7 @@ spec:
       ports: [{ port: 8080, protocol: TCP }]
     # The shared emulator pool (seo-agent-55-lab-pool.yaml, moks-cms D-238); its pods run only when the owner scales them up.
     - to: [{ podSelector: { matchLabels: { app.kubernetes.io/component: lab-pool } } }]
-      ports: [{ port: 4566, protocol: TCP }, { port: 9092, protocol: TCP }, { port: 8082, protocol: TCP }, { port: 9200, protocol: TCP }, { port: 8080, protocol: TCP }, { port: 8085, protocol: TCP }, { port: 8086, protocol: TCP }]
+      ports: [{ port: 4566, protocol: TCP }, { port: 9092, protocol: TCP }, { port: 8082, protocol: TCP }, { port: 9200, protocol: TCP }, { port: 8080, protocol: TCP }, { port: 8085, protocol: TCP }, { port: 8086, protocol: TCP }, { port: 3000, protocol: TCP }]  # 3000: the browser (D-259)
 ---
 # Lab research pods (moks-cms D-232): egress ONLY to kube-dns, seo-agent:8080 (the run's research tools over MCP and the
 # callback) and LiteLLM (namespace rag, port 4000; moks-rag's AuthorizationPolicy litellm-callers admits namespace
