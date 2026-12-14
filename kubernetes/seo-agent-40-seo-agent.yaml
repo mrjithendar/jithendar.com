@@ -112,6 +112,10 @@ data:
   # Owner 2026-12-14 (KAN-97): 20 turns, 600 s per research run. SEO_LAB_RESEARCH_MODEL stays for the owner (key alias).
   SEO_LAB_RESEARCH_MAX_TURNS: "20"
   SEO_LAB_RESEARCH_TIMEOUT_SECONDS: "600"
+  # Research mode's fetch_page reads PDFs and Office files (and pages whose text comes back empty) through Docling
+  # (moks-cms KAN-109): moks-rag's docling-serve, whose AuthorizationPolicy admits this pod's ServiceAccount for
+  # POST /v1/convert/source. Empty = off. SEO_RESEARCH_DOCLING_TIMEOUT_SECONDS is unset: the fetch timeout applies.
+  SEO_RESEARCH_DOCLING_URL: http://docling-serve.rag.svc.cluster.local:5001
   # Sandbox lab runs install `install = "cache"` tools from the tool cache (seo-agent-45-lab-tool-cache.yaml, moks-cms
   # D-225). Empty = off. SEO_LAB_INSTALL_ATTEMPTS / SEO_LAB_INSTALL_WAIT_SECONDS are unset: one try, no wait.
   SEO_LAB_TOOL_CACHE_URL: http://lab-tool-cache.jithendar.svc.cluster.local:8080
@@ -396,8 +400,8 @@ spec:
 # Allowed traffic of the agent service. In on 8080: the web and worker pods (admin run API, review decisions, /api/ask
 # proxy, backups and alerts), the dispatcher CronJob, Prometheus. In on 8090 (MCP edge) only: the Istio ingress gateway
 # (route mcp in 60-istio-routing.yaml) and the Kong gateway. Out:
-# Postgres, the worker's callback port, LiteLLM, rag-api, bge-m3, the OTel collector, the lab tool cache (GET /manifest
-# for Settings → AI & SEO → Lab, moks-cms D-266), DNS and HTTPS to public addresses.
+# Postgres, the worker's callback port, LiteLLM, rag-api, bge-m3, Docling, the OTel collector, the lab tool cache
+# (GET /manifest for Settings → AI & SEO → Lab, moks-cms D-266), DNS and HTTPS to public addresses.
 # The Kubernetes API server (to make the run pods) is policy seo-agent-kube-api below.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -439,6 +443,9 @@ spec:
     # The shared bge-m3 Ollama: its NetworkPolicy and AuthorizationPolicy (moks-rag) admit this pod's ServiceAccount.
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: rag } }, podSelector: { matchLabels: { app: bge-m3 } } }]
       ports: [{ port: 11434, protocol: TCP }]
+    # Docling (moks-rag docling-serve) for research mode's document fetches (KAN-109). The lab pod never reaches it.
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: rag } }, podSelector: { matchLabels: { app: docling-serve } } }]
+      ports: [{ port: 5001, protocol: TCP }]
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }, podSelector: { matchLabels: { app: otel-collector } } }]
       ports: [{ port: 4318, protocol: TCP }]
     - to: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16] } }]
