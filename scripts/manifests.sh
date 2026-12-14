@@ -5,7 +5,8 @@
 #   site               kustomization.yaml (00-… to 85-…): the site, routing, mesh, CI accounts
 #   seo-agent          seo-agent-*.yaml: SEO v4 agent service + the flow dispatcher CronJob (CI applies it since 2026-12-01)
 #   flow-runs          flow-runs-*.yaml: the ServiceAccounts of the agent and its flow run pods, and the agent's right to
-#                      make them (by hand only).
+#                      make them; the lab's vCluster namespace moks-lab (flow-runs-20, moks-cms D-302). By hand, or
+#                      k8s-deployments "Contabo k3s CI access"; never this repository's CI.
 #
 #   scripts/manifests.sh site | kubectl apply -f -
 #   scripts/manifests.sh seo-agent | kubectl diff -f -
