@@ -45,5 +45,30 @@ class ScaleToZero(unittest.TestCase):
         self.assertGreater(int(wake), 0)
 
 
+POOL = [d for d in yaml.safe_load_all((KUBERNETES / "seo-agent-55-lab-pool.yaml").read_text()) if d]
+
+
+class BrowserImageOnEveryNode(unittest.TestCase):
+    """moks-cms D-274: a DaemonSet keeps the browser image on every node, so a browser waking from zero skips the pull."""
+
+    def test_the_keeper_runs_the_browsers_exact_image(self):
+        browser = next(d for d in POOL if d["kind"] == "Deployment" and d["metadata"]["name"] == "lab-pool-browser")
+        keeper = next(d for d in POOL if d["kind"] == "DaemonSet" and d["metadata"]["name"] == "lab-pool-browser-image")
+        image = browser["spec"]["template"]["spec"]["containers"][0]["image"]
+        self.assertIn("@sha256:", image)
+        self.assertEqual([image], [c["image"] for c in keeper["spec"]["template"]["spec"]["containers"]])
+
+    def test_the_keeper_is_outside_the_mesh_and_the_network(self):
+        keeper = next(d for d in POOL if d["kind"] == "DaemonSet" and d["metadata"]["name"] == "lab-pool-browser-image")
+        pod = keeper["spec"]["template"]
+        self.assertEqual("false", pod["metadata"]["labels"]["sidecar.istio.io/inject"])
+        self.assertFalse(pod["spec"]["automountServiceAccountToken"])
+        policy = next(d for d in POOL if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "lab-pool-browser-image")
+        self.assertEqual({"app": "lab-pool-browser-image"}, policy["spec"]["podSelector"]["matchLabels"])
+        self.assertEqual(["Ingress", "Egress"], policy["spec"]["policyTypes"])
+        self.assertNotIn("ingress", policy["spec"])
+        self.assertNotIn("egress", policy["spec"])
+
+
 if __name__ == "__main__":
     unittest.main()

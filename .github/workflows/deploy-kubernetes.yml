@@ -190,15 +190,20 @@ jobs:
           # The flow dispatcher CronJob needs the CronJob rights the Role in 85-ci-applier.yaml gives; CI applies that
           # Role itself (site group), but every dry run comes before any apply. Until the Role has them, leave the
           # CronJob out: the Role is applied below, and the next deploy applies the CronJob.
-          if ! kubectl auth can-i create cronjobs.batch --quiet || ! kubectl auth can-i patch cronjobs.batch --quiet; then
-            echo "::warning::github-ci-applier may not manage CronJobs yet, so the flow dispatcher CronJob is left out of this deploy. This deploy applies the Role that allows it; run the deploy once more to apply the CronJob."
-            python - "$RUNNER_TEMP/seo-agent.yaml" <<'PY'
+          # The same for DaemonSets (the lab browser's image keeper, moks-cms D-274), allowed since 2026-12-14.
+          leave_out() {  # kind resource what
+            if ! kubectl auth can-i create "$2" --quiet || ! kubectl auth can-i patch "$2" --quiet; then
+              echo "::warning::github-ci-applier may not manage $1s yet, so the $3 is left out of this deploy. This deploy applies the Role that allows it; run the deploy once more to apply the $1."
+              python - "$RUNNER_TEMP/seo-agent.yaml" "$1" <<'PY'
           import sys, yaml
-          path = sys.argv[1]
-          docs = [d for d in yaml.safe_load_all(open(path, encoding="utf-8")) if d and d.get("kind") != "CronJob"]
+          path, kind = sys.argv[1], sys.argv[2]
+          docs = [d for d in yaml.safe_load_all(open(path, encoding="utf-8")) if d and d.get("kind") != kind]
           open(path, "w", encoding="utf-8").write(yaml.safe_dump_all(docs, sort_keys=False))
           PY
-          fi
+            fi
+          }
+          leave_out CronJob cronjobs.batch "flow dispatcher CronJob"
+          leave_out DaemonSet daemonsets.apps "lab browser image DaemonSet"
 
           # A ServiceAccount a person has still to create would leave its Deployment without pods: stop here instead.
           python scripts/preflight-deploy.py accounts "$RUNNER_TEMP/site.yaml" "$RUNNER_TEMP/seo-agent.yaml"

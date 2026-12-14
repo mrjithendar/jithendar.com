@@ -32,6 +32,7 @@ NAMESPACE = "jithendar"
 APPLY = {
     ("apps", "Deployment"),
     ("apps", "StatefulSet"),
+    ("apps", "DaemonSet"),  # the lab browser's image keeper (seo-agent-55-lab-pool.yaml, moks-cms D-274)
     ("", "Service"),
     ("", "ConfigMap"),
     ("", "PersistentVolumeClaim"),  # the lab tool cache's volume; CI never deletes one
