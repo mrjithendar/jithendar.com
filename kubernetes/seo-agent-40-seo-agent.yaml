@@ -130,6 +130,8 @@ data:
   # browser (moks-cms D-259, KAN-111): headless Chromium with internet access, its own pod (lab-pool-browser).
   SEO_LAB_POOL_EMULATORS: redpanda,opensearch,keycloak,gcp-pubsub,gcp-firestore,rabbitmq,nats,clickhouse,dex,openldap,prometheus,otel-collector,browser
   SEO_LAB_POOL_WAKE_SECONDS: "240"
+  # Owner 2026-12-14 (KAN-111, moks-cms D-268): at most 2 runs use the browser at once; a third waits for a slot.
+  SEO_LAB_BROWSER_MAX_PARALLEL: "2"
   # Emulator sidecars (moks-cms D-231, D-245): `all` = every emulator in lab_emulators.toml; each starts only in a run
   # whose command needs it, sized per emulator in that list (requests = limits). At most 4 runs with emulators at once:
   # all nine in one run is 1.75 CPU / 1.8Gi, and the three workers had about 11.7 CPU / 18.6Gi unrequested on
