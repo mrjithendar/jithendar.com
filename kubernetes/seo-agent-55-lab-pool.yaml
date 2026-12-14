@@ -669,9 +669,12 @@ spec:
           image: ghcr.io/mrjithendar/lab-emulators:browser-1.65.1@sha256:1d2762312bb5924810088a6842ee207818b36b8937077e3ac45539845ababd20  # moks-cms seo-agent/lab/browser (mcr.microsoft.com/playwright:v1.65.1-noble)
           env:
             - { name: HOME, value: /tmp }
-          # moks-cms D-277 (KAN-114): LAB_BROWSER_PROXY_SERVER/_USERNAME/_PASSWORD send every website through the US
-          # proxy. Written by k8s-deployments workflow "Lab US proxy"; optional, so without it the browser goes out
-          # directly (from Germany), as before.
+            # Fail closed (KAN-114): without the proxy settings the browser refuses every page, never goes out directly
+            # from Germany. The NetworkPolicy below lets it reach public addresses on the proxy's port only.
+            - { name: LAB_BROWSER_PROXY_REQUIRED, value: "true" }
+          # moks-cms D-277 (KAN-114): LAB_BROWSER_PROXY_SERVER/_USERNAME/_PASSWORD send every website through the
+          # proxy (fixed address, checked every 30 minutes and repaired by k8s-deployments workflow "Lab US proxy").
+          # Optional so the pod still starts without it, and then refuses pages with a clear error.
           envFrom:
             - secretRef: { name: lab-browser-proxy, optional: true }
           ports: [{ name: playwright, containerPort: 3000, protocol: TCP }]
@@ -822,9 +825,10 @@ spec:
               - 77.216.152.245/32  # worker-1
               - 77.216.152.244/32  # worker-2
               - 77.216.152.243/32  # worker-3
-      # 3128: the US proxy (moks-cms D-277, KAN-114: Squid on an Oracle Cloud VM, k8s-deployments lab-us-proxy/). Its
-      # address is only in Secret lab-browser-proxy, so the port is open to public addresses like 80 and 443.
-      ports: [{ port: 80, protocol: TCP }, { port: 443, protocol: TCP }, { port: 3128, protocol: TCP }]
+      # Only 3128, the proxy (moks-cms D-277, KAN-114: Squid on an Oracle Cloud VM, k8s-deployments lab-us-proxy/):
+      # every website goes through it, so the browser has no direct way out (no 80 or 443). Its address is only in
+      # Secret lab-browser-proxy, so the port is open to public addresses.
+      ports: [{ port: 3128, protocol: TCP }]
 
 ---
 # Scale from zero (moks-cms D-245, as D-237): one ScaledObject per Deployment, on its own demand key. KEDA polls every
