@@ -114,8 +114,9 @@ data:
   SEO_LAB_RESEARCH_TIMEOUT_SECONDS: "600"
   # Research mode's fetch_page reads PDFs and Office files (and pages whose text comes back empty) through Docling
   # (moks-cms KAN-109): moks-rag's docling-serve, whose AuthorizationPolicy admits this pod's ServiceAccount for
-  # POST /v1/convert/source. Empty = off. SEO_RESEARCH_DOCLING_TIMEOUT_SECONDS is unset: the fetch timeout applies.
+  # POST /v1/convert/source. Empty = off. Owner 2026-12-14 (KAN-109): 180 s per conversion (a 1.5 MB PDF took 40 s).
   SEO_RESEARCH_DOCLING_URL: http://docling-serve.rag.svc.cluster.local:5001
+  SEO_RESEARCH_DOCLING_TIMEOUT_SECONDS: "180"
   # Sandbox lab runs install `install = "cache"` tools from the tool cache (seo-agent-45-lab-tool-cache.yaml, moks-cms
   # D-225). Empty = off. SEO_LAB_INSTALL_ATTEMPTS / SEO_LAB_INSTALL_WAIT_SECONDS are unset: one try, no wait.
   SEO_LAB_TOOL_CACHE_URL: http://lab-tool-cache.jithendar.svc.cluster.local:8080
