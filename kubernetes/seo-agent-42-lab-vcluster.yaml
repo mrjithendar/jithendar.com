@@ -1,0 +1,883 @@
+# The template of the lab's throwaway vCluster per run (moks-cms D-302, KAN-130): the vCluster 0.38.0 chart ("k8s"
+# distro) rendered once by scripts/lab-vcluster/render.sh from scripts/lab-vcluster/values.yaml, with release name
+# lab-vc-run. The SEO agent reads it (SEO_LAB_VCLUSTER_TEMPLATE), replaces lab-vc-run with a run's own name, makes the
+# Service, the config Secret and the Deployment in namespace moks-lab (kubernetes/flow-runs-20-moks-lab.yaml: the
+# namespace, the ServiceAccounts, the agent's rights there, the quota and the network rules), and deletes the Service
+# after the run, which deletes everything the cluster made. Do not edit by hand: change values.yaml, render, paste.
+# Images: only the GHCR copies (moks-cms .github/lab-emulator-images.txt), pinned by digest.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: seo-agent-lab-vcluster
+  namespace: jithendar
+  labels: { app: seo-agent, app.kubernetes.io/part-of: jithendar-com }
+data:
+  vcluster.yaml: |
+    apiVersion: v1
+    kind: Secret
+    metadata:
+      name: vc-config-lab-vc-run
+      namespace: moks-lab
+      labels:
+        app: vcluster
+        chart: vcluster-0.38.0
+        release: lab-vc-run
+        heritage: Helm
+    type: Opaque
+    stringData:
+      config.yaml: |-
+        controlPlane:
+          advanced:
+            cloudControllerManager:
+              enabled: true
+            defaultImageRegistry: ""
+            globalMetadata:
+              annotations: {}
+            headlessService:
+              annotations: {}
+              labels: {}
+            konnectivity:
+              agent:
+                enabled: true
+                extraArgs: []
+                extraEnv: []
+                image: ""
+                imagePullPolicy: ""
+                nodeSelector: {}
+                replicas: 1
+                tolerations: []
+              server:
+                enabled: true
+                extraArgs: []
+            kubeVip:
+              enabled: false
+            podDisruptionBudget:
+              enabled: false
+            registry:
+              anonymousPull: true
+              config: {}
+              enabled: false
+            serviceAccount:
+              annotations: {}
+              enabled: false
+              imagePullSecrets: []
+              labels: {}
+              name: lab-vcluster
+            virtualScheduler:
+              enabled: false
+            workloadServiceAccount:
+              annotations: {}
+              enabled: false
+              imagePullSecrets: []
+              labels: {}
+              name: lab-vcluster-workload
+          backingStore:
+            database:
+              embedded:
+                enabled: false
+                extraArgs: []
+              external:
+                caFile: ""
+                certFile: ""
+                connector: ""
+                dataSource: ""
+                enabled: false
+                extraArgs: []
+                identityProvider: ""
+                keyFile: ""
+            etcd:
+              deploy:
+                enabled: false
+                headlessService:
+                  annotations: {}
+                service:
+                  annotations: {}
+                  enabled: true
+                statefulSet:
+                  annotations: {}
+                  enableServiceLinks: true
+                  enabled: true
+                  env: []
+                  extraArgs: []
+                  highAvailability:
+                    replicas: 1
+                  image:
+                    registry: registry.k8s.io
+                    repository: etcd
+                    tag: 3.6.16-0
+                  imagePullPolicy: ""
+                  labels: {}
+                  persistence:
+                    addVolumeMounts: []
+                    addVolumes: []
+                    volumeClaim:
+                      accessModes:
+                      - ReadWriteOnce
+                      enabled: true
+                      retentionPolicy: Retain
+                      size: 5Gi
+                      storageClass: ""
+                    volumeClaimTemplates: []
+                  pods:
+                    annotations: {}
+                    labels: {}
+                  resources:
+                    requests:
+                      cpu: 20m
+                      memory: 150Mi
+                  scheduling:
+                    affinity: {}
+                    nodeSelector: {}
+                    podManagementPolicy: Parallel
+                    priorityClassName: ""
+                    tolerations: []
+                    topologySpreadConstraints: []
+                  security:
+                    containerSecurityContext: {}
+                    podSecurityContext: {}
+              embedded:
+                defragTimeout: 5m
+                enabled: false
+                extraArgs: []
+                migrateFromDeployedEtcd: false
+              external:
+                enabled: false
+                endpoint: ""
+                tls:
+                  caFile: ""
+                  certFile: ""
+                  keyFile: ""
+          coredns:
+            deployment:
+              affinity: {}
+              annotations: {}
+              image: ghcr.io/mrjithendar/lab-emulators:coredns-1.14.2@sha256:e7e6440cfd1e919280958f5b5a6ab2b184d385bba774c12ad2a9e1e4183f90d9
+              labels: {}
+              nodeSelector: {}
+              pods:
+                annotations: {}
+                labels: {}
+              replicas: 1
+              resources:
+                limits:
+                  cpu: 1000m
+                  memory: 170Mi
+                requests:
+                  cpu: 20m
+                  memory: 64Mi
+              tolerations: []
+              topologySpreadConstraints:
+              - labelSelector:
+                  matchLabels:
+                    k8s-app: vcluster-kube-dns
+                maxSkew: 1
+                topologyKey: kubernetes.io/hostname
+                whenUnsatisfiable: DoNotSchedule
+            embedded: false
+            enabled: true
+            overwriteConfig: ""
+            overwriteManifests: ""
+            priorityClassName: ""
+            security:
+              containerSecurityContext: {}
+              podSecurityContext: {}
+            service:
+              annotations: {}
+              labels: {}
+              spec:
+                type: ClusterIP
+          distro:
+            k8s:
+              apiServer:
+                command: []
+                enabled: true
+                extraArgs: []
+              controllerManager:
+                command: []
+                enabled: true
+                extraArgs: []
+              enabled: true
+              env: []
+              image:
+                registry: ghcr.io
+                repository: mrjithendar/lab-emulators
+                tag: vcluster-kubernetes-v1.36.6@sha256:967b956bd407adcacc5e6323bb20346c58e190d8a292cc63dea7cef60b5e9cbc
+              imagePullPolicy: ""
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 256Mi
+                requests:
+                  cpu: 40m
+                  memory: 64Mi
+              scheduler:
+                command: []
+                enabled: false
+                extraArgs: []
+              securityContext: {}
+              version: ""
+          ingress:
+            annotations:
+              nginx.ingress.kubernetes.io/backend-protocol: HTTPS
+              nginx.ingress.kubernetes.io/ssl-passthrough: "true"
+              nginx.ingress.kubernetes.io/ssl-redirect: "true"
+            enabled: false
+            host: my-host.com
+            labels: {}
+            pathType: ImplementationSpecific
+            spec:
+              tls: []
+          proxy:
+            bindAddress: 0.0.0.0
+            extraSANs: []
+            port: 8443
+          service:
+            annotations: {}
+            enabled: true
+            httpsNodePort: 0
+            kubeletNodePort: 0
+            labels: {}
+            spec:
+              type: ClusterIP
+          serviceMonitor:
+            annotations: {}
+            enabled: false
+            interval: 30s
+            labels: {}
+          standalone:
+            dataDir: /var/lib/vcluster
+            joinNode:
+              containerd:
+                enabled: true
+              enabled: true
+          statefulSet:
+            annotations: {}
+            args: []
+            command: []
+            enableServiceLinks: true
+            env: []
+            highAvailability:
+              leaseDuration: 60
+              renewDeadline: 40
+              replicas: 1
+              retryPeriod: 15
+            hostAliases: []
+            image:
+              registry: ghcr.io
+              repository: mrjithendar/lab-emulators
+              tag: vcluster-oss-0.38.0@sha256:d8214360f7c1c62eabce0f15ca39d5a701b95bfb82b4a4bc0e9233f591e7f3d4
+            imagePullPolicy: ""
+            initContainers: []
+            labels: {}
+            persistence:
+              addVolumeMounts: []
+              addVolumes: []
+              binariesVolume:
+              - emptyDir: {}
+                name: binaries
+              dataVolume: []
+              volumeClaim:
+                accessModes:
+                - ReadWriteOnce
+                enabled: false
+                retentionPolicy: Retain
+                size: 5Gi
+                storageClass: ""
+              volumeClaimTemplates: []
+            pods:
+              annotations: {}
+              labels: {}
+            probes:
+              livenessProbe:
+                enabled: true
+                failureThreshold: 60
+                initialDelaySeconds: 60
+                periodSeconds: 2
+                timeoutSeconds: 3
+              readinessProbe:
+                enabled: true
+                failureThreshold: 60
+                periodSeconds: 2
+                timeoutSeconds: 3
+              startupProbe:
+                enabled: true
+                failureThreshold: 300
+                periodSeconds: 6
+                timeoutSeconds: 3
+            resources:
+              limits:
+                cpu: "1"
+                ephemeral-storage: 10Gi
+                memory: 512Mi
+              requests:
+                cpu: 200m
+                ephemeral-storage: 1Gi
+                memory: 256Mi
+            scheduling:
+              affinity: {}
+              nodeSelector: {}
+              podManagementPolicy: Parallel
+              priorityClassName: ""
+              tolerations: []
+              topologySpreadConstraints: []
+            security:
+              containerSecurityContext:
+                allowPrivilegeEscalation: false
+                runAsGroup: 0
+                runAsUser: 0
+              podSecurityContext: {}
+            sidecarContainers: []
+            workingDir: ""
+          tlsRoute:
+            annotations: {}
+            apiVersion: gateway.networking.k8s.io/v1
+            enabled: false
+            host: my-host.com
+            labels: {}
+            parentRefs: []
+            spec: {}
+        deploy:
+          cni:
+            flannel:
+              enabled: true
+          csi:
+            kubeVirt:
+              enabled: false
+              hostLabels: {}
+              image: ""
+              imagePullPolicy: ""
+              storageClass:
+                bus: scsi
+                default: true
+                enabled: true
+                hostStorageClassName: ""
+                hostVolumeMode: ""
+                name: kubevirt
+          ingressNginx:
+            defaultIngressClass: true
+            enabled: false
+          kubeProxy:
+            config: {}
+            enabled: true
+            extraArgs: []
+            extraEnv: []
+            image: ""
+            imagePullPolicy: ""
+            nodeSelector: {}
+            tolerations: []
+          localPathProvisioner:
+            enabled: true
+          metallb:
+            enabled: false
+            ipAddressPool:
+              addresses: []
+              l2Advertisement: true
+          metricsServer:
+            enabled: false
+        experimental:
+          deploy:
+            host:
+              manifests: ""
+              manifestsTemplate: ""
+            vcluster:
+              helm: []
+              manifests: ""
+              manifestsTemplate: ""
+          docker:
+            loadBalancer:
+              enabled: true
+              forwardPorts: true
+            registryProxy:
+              enabled: true
+          nodeMonitors: []
+          proxy:
+            customResources: {}
+          syncSettings:
+            setOwner: true
+        exportKubeConfig:
+          additionalSecrets: []
+          context: ""
+          insecure: false
+          secret:
+            name: ""
+            namespace: ""
+          server: https://lab-vc-run.moks-lab:443
+          serviceAccount:
+            clusterRole: ""
+            name: ""
+            namespace: ""
+        integrations:
+          certManager:
+            enabled: false
+            sync:
+              fromHost:
+                clusterIssuers:
+                  enabled: true
+                  selector:
+                    labels: {}
+              toHost:
+                certificates:
+                  enabled: true
+                issuers:
+                  enabled: true
+          externalSecrets:
+            enabled: false
+            sync:
+              fromHost:
+                clusterStores:
+                  enabled: false
+                  selector:
+                    matchLabels: {}
+              toHost:
+                externalSecrets:
+                  selector:
+                    matchLabels: {}
+                stores:
+                  enabled: false
+                  selector:
+                    matchLabels: {}
+            webhook:
+              enabled: false
+          istio:
+            enabled: false
+            sync:
+              toHost:
+                destinationRules:
+                  enabled: true
+                gateways:
+                  enabled: true
+                virtualServices:
+                  enabled: true
+          kubeVirt:
+            enabled: false
+            sync:
+              dataVolumes:
+                enabled: false
+              virtualMachineClones:
+                enabled: true
+              virtualMachineInstanceMigrations:
+                enabled: true
+              virtualMachineInstances:
+                enabled: true
+              virtualMachinePools:
+                enabled: true
+              virtualMachines:
+                enabled: true
+            webhook:
+              enabled: true
+          metricsServer:
+            enabled: false
+            nodes: true
+            pods: true
+        logging:
+          encoding: console
+          file:
+            enabled: false
+        networking:
+          advanced:
+            clusterDomain: cluster.local
+            fallbackHostCluster: false
+            proxyKubelets:
+              byHostname: true
+              byIP: true
+          podCIDR: 10.244.0.0/16
+          replicateServices:
+            fromHost: []
+            toHost: []
+          resolveDNS: []
+        plugins: {}
+        policies:
+          centralAdmission:
+            mutatingWebhooks: []
+            validatingWebhooks: []
+          limitRange:
+            annotations: {}
+            default:
+              cpu: "1"
+              ephemeral-storage: 8Gi
+              memory: 512Mi
+            defaultRequest:
+              cpu: 100m
+              ephemeral-storage: 3Gi
+              memory: 128Mi
+            enabled: auto
+            labels: {}
+            max: {}
+            min: {}
+          networkPolicy:
+            annotations: {}
+            controlPlane:
+              egress: []
+              ingress: []
+            enabled: false
+            fallbackDns: 8.8.8.8
+            labels: {}
+            workload:
+              egress: []
+              ingress: []
+              publicEgress:
+                cidr: 0.0.0.0/0
+                enabled: true
+                except:
+                - 100.64.0.0/10
+                - 127.0.0.0/8
+                - 10.0.0.0/8
+                - 172.16.0.0/12
+                - 192.168.0.0/16
+          resourceQuota:
+            annotations: {}
+            enabled: auto
+            labels: {}
+            quota:
+              count/configmaps: 100
+              count/endpoints: 40
+              count/persistentvolumeclaims: 20
+              count/pods: 20
+              count/secrets: 100
+              count/services: 20
+              limits.cpu: 20
+              limits.ephemeral-storage: 160Gi
+              limits.memory: 40Gi
+              requests.cpu: 10
+              requests.ephemeral-storage: 60Gi
+              requests.memory: 20Gi
+              requests.storage: 100Gi
+              services.loadbalancers: 1
+              services.nodeports: 0
+            scopeSelector:
+              matchExpressions: []
+            scopes: []
+        privateNodes:
+          autoNodes: []
+          autoUpgrade:
+            concurrency: 1
+            containerSecurityContext: {}
+            enabled: true
+            podSecurityContext: {}
+          daemon:
+            controlPlaneLoadBalancer:
+              enabled: false
+              kubeProxy: true
+              port: 11343
+            enabled: false
+          enabled: false
+          joinNode:
+            containerd:
+              enabled: true
+          kubelet:
+            config: {}
+          vpn:
+            enabled: false
+            nodeToNode:
+              enabled: false
+        rbac:
+          clusterRole:
+            enabled: false
+            extraRules: []
+            overwriteRules: []
+          enableVolumeSnapshotRules:
+            enabled: false
+          role:
+            enabled: false
+            extraRules: []
+            overwriteRules: []
+        sync:
+          fromHost:
+            configMaps:
+              enabled: false
+              mappings:
+                byName: {}
+            csiDrivers:
+              enabled: auto
+            csiNodes:
+              enabled: auto
+            csiStorageCapacities:
+              enabled: auto
+            deviceClasses:
+              enabled: false
+            events:
+              enabled: true
+            gatewayClasses:
+              enabled: false
+            gateways:
+              allowedRoutes:
+                defaultVirtualNamespacePolicy: {}
+                overrides: []
+              enabled: false
+              mappings:
+                byName: {}
+              metadata:
+                exposeSourceGateway: false
+              sanitize:
+                certificateRefs: true
+                infrastructure: true
+              selector: {}
+              status:
+                exposeAddresses: false
+            ingressClasses:
+              enabled: false
+            nodes:
+              clearImageStatus: false
+              enabled: false
+              selector:
+                all: false
+                labels: {}
+              syncBackChanges: false
+            priorityClasses:
+              enabled: false
+            runtimeClasses:
+              enabled: false
+            secrets:
+              enabled: false
+              mappings:
+                byName: {}
+            storageClasses:
+              enabled: auto
+            volumeSnapshotClasses:
+              enabled: false
+          toHost:
+            configMaps:
+              all: false
+              enabled: true
+            endpointSlices:
+              enabled: true
+            endpoints:
+              enabled: true
+            gatewayApi:
+              backendTLSPolicies:
+                enabled: false
+              enabled: false
+              gateways:
+                enabled: false
+              httpRoutes:
+                enabled: false
+              referenceGrants:
+                enabled: auto
+              tlsRoutes:
+                enabled: false
+            ingresses:
+              enabled: false
+            namespaces:
+              enabled: false
+              mappingsOnly: false
+            networkPolicies:
+              enabled: false
+            persistentVolumeClaims:
+              enabled: true
+            persistentVolumes:
+              enabled: false
+            podDisruptionBudgets:
+              enabled: false
+            pods:
+              enabled: true
+              enforceTolerations: []
+              hybridScheduling:
+                enabled: false
+                hostSchedulers: []
+              priorityClassName: ""
+              rewriteHosts:
+                enabled: true
+                initContainer:
+                  image:
+                    registry: ghcr.io
+                    repository: mrjithendar/lab-emulators
+                    tag: alpine-3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+                  resources:
+                    limits:
+                      cpu: 30m
+                      memory: 64Mi
+                    requests:
+                      cpu: 30m
+                      memory: 64Mi
+              runtimeClassName: ""
+              translateImage: {}
+              useSecretsForSATokens: false
+            priorityClasses:
+              enabled: false
+            resourceClaimTemplates:
+              enabled: false
+            resourceClaims:
+              enabled: false
+            secrets:
+              all: false
+              enabled: true
+            serviceAccounts:
+              enabled: false
+            services:
+              enabled: true
+            storageClasses:
+              enabled: false
+            volumeSnapshotContents:
+              enabled: false
+            volumeSnapshots:
+              enabled: false
+        telemetry:
+          enabled: false
+    ---
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: lab-vc-run
+      namespace: moks-lab
+      labels:
+        app: vcluster
+        chart: vcluster-0.38.0
+        release: lab-vc-run
+        heritage: Helm
+        vcluster.loft.sh/service: 'true'
+    spec:
+      type: ClusterIP
+      ports:
+      - name: https
+        port: 443
+        targetPort: 8443
+        nodePort: 0
+        protocol: TCP
+      - name: kubelet
+        port: 10250
+        targetPort: 8443
+        nodePort: 0
+        protocol: TCP
+      selector:
+        app: vcluster
+        release: lab-vc-run
+    ---
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: lab-vc-run
+      namespace: moks-lab
+      labels:
+        app: vcluster
+        chart: vcluster-0.38.0
+        release: lab-vc-run
+        heritage: Helm
+    spec:
+      selector:
+        matchLabels:
+          app: vcluster
+          release: lab-vc-run
+      strategy:
+        type: Recreate
+      replicas: 1
+      template:
+        metadata:
+          annotations:
+            vClusterConfigHash: eff4902169bc025a8731375701e73a39bfd765221e948cfd57f27f5046d4b55a
+          labels:
+            app: vcluster
+            release: lab-vc-run
+        spec:
+          terminationGracePeriodSeconds: 15
+          serviceAccountName: lab-vcluster
+          volumes:
+          - name: helm-cache
+            emptyDir: {}
+          - emptyDir: {}
+            name: binaries
+          - name: tmp
+            emptyDir: {}
+          - name: certs
+            emptyDir: {}
+          - name: vcluster-config
+            secret:
+              secretName: vc-config-lab-vc-run
+          - name: data
+            emptyDir: {}
+          initContainers:
+          - name: kubernetes
+            image: ghcr.io/mrjithendar/lab-emulators:vcluster-kubernetes-v1.36.6@sha256:967b956bd407adcacc5e6323bb20346c58e190d8a292cc63dea7cef60b5e9cbc
+            volumeMounts:
+            - mountPath: /binaries
+              name: binaries
+            command:
+            - cp
+            args:
+            - -r
+            - /kubernetes/.
+            - /binaries/
+            securityContext: {}
+            resources:
+              limits:
+                cpu: 100m
+                memory: 256Mi
+              requests:
+                cpu: 40m
+                memory: 64Mi
+          enableServiceLinks: true
+          containers:
+          - name: syncer
+            image: ghcr.io/mrjithendar/lab-emulators:vcluster-oss-0.38.0@sha256:d8214360f7c1c62eabce0f15ca39d5a701b95bfb82b4a4bc0e9233f591e7f3d4
+            imagePullPolicy: null
+            livenessProbe:
+              httpGet:
+                path: /healthz
+                port: 8443
+                scheme: HTTPS
+              initialDelaySeconds: 60
+              periodSeconds: 2
+              timeoutSeconds: 3
+              failureThreshold: 60
+            readinessProbe:
+              httpGet:
+                path: /readyz
+                port: 8443
+                scheme: HTTPS
+              periodSeconds: 2
+              timeoutSeconds: 3
+              failureThreshold: 60
+            startupProbe:
+              httpGet:
+                path: /readyz
+                port: 8443
+                scheme: HTTPS
+              periodSeconds: 6
+              timeoutSeconds: 3
+              failureThreshold: 300
+            securityContext:
+              allowPrivilegeEscalation: false
+              runAsGroup: 0
+              runAsUser: 0
+            resources:
+              limits:
+                cpu: '1'
+                ephemeral-storage: 10Gi
+                memory: 512Mi
+              requests:
+                cpu: 200m
+                ephemeral-storage: 1Gi
+                memory: 256Mi
+            env:
+            - name: VCLUSTER_NAME
+              value: lab-vc-run
+            - name: LOFT_LOG_ENCODING
+              value: console
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: binaries
+              mountPath: /binaries
+            - name: certs
+              mountPath: /pki
+            - name: helm-cache
+              mountPath: /.cache/helm
+            - name: vcluster-config
+              mountPath: /var/lib/vcluster
+            - name: tmp
+              mountPath: /tmp

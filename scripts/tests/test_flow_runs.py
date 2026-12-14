@@ -153,7 +153,8 @@ class RunPod(unittest.TestCase):
     def test_no_policy_selects_every_pod_of_the_shared_namespace(self) -> None:
         for path in KUBERNETES.glob("*.yaml"):
             for d in documents(path.name):
-                if d.get("kind") == "NetworkPolicy":
+                # moks-lab (the lab's vClusters, moks-cms D-302) holds nothing else: its policies cover every pod there.
+                if d.get("kind") == "NetworkPolicy" and d["metadata"].get("namespace") != "moks-lab":
                     self.assertTrue(d["spec"]["podSelector"], f"{path.name}: {d['metadata']['name']} selects every pod")
 
     def test_the_worker_takes_callbacks_from_run_pods_of_this_namespace(self) -> None:
@@ -175,6 +176,19 @@ class ByHand(unittest.TestCase):
                 ("ServiceAccount", "seo-lab-k3s-ro", "jithendar"),
                 ("ClusterRole", "seo-lab-k3s-ro", None),
                 ("ClusterRoleBinding", "seo-lab-k3s-ro", None),
+                # flow-runs-20-moks-lab.yaml: the lab's vClusters (moks-cms D-302), scripts/tests/test_lab_vcluster.py
+                ("Namespace", "moks-lab", None),
+                ("ServiceAccount", "lab-vcluster", "moks-lab"),
+                ("ServiceAccount", "lab-vcluster-workload", "moks-lab"),
+                ("Role", "lab-vcluster", "moks-lab"),
+                ("RoleBinding", "lab-vcluster", "moks-lab"),
+                ("Role", "seo-agent-vcluster", "moks-lab"),
+                ("RoleBinding", "seo-agent-vcluster", "moks-lab"),
+                ("ResourceQuota", "lab-vclusters", "moks-lab"),
+                ("LimitRange", "lab-vclusters", "moks-lab"),
+                ("NetworkPolicy", "lab-vclusters", "moks-lab"),
+                ("NetworkPolicy", "lab-vcluster-api", "moks-lab"),
+                ("NetworkPolicy", "lab-vcluster-kube-api", "moks-lab"),
             ],
             got,
         )

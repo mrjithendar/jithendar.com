@@ -97,6 +97,39 @@ kubectl -n keda logs deploy/keda-operator -c keda-operator --tail=50
 monitoring's AuthorizationPolicy in the miniKube repo). Pods `Pending` after a scale-up: no worker has the room the
 topology spread allows.
 
+## The lab's throwaway Kubernetes clusters (moks-cms D-302, KAN-130)
+
+A lab run that asks for a cluster (`cluster="vcluster"` on a sandbox block, or `lab:cluster=vcluster` in the command)
+gets one vCluster of its own (v0.38.0, "k8s" distro: a real API server and controller manager in one unprivileged
+pod), made by `seo-agent` before the run's Job and deleted after the run. The lab pod gets its kubeconfig (KUBECONFIG
+is set) and is cluster-admin there only. Owner 2026-12-14: in a namespace of its own, `moks-lab`, so the rights a
+vCluster needs (Secrets, pods, exec in its namespace) reach nothing of the site's.
+
+| What | Manifest | Applied by |
+|---|---|---|
+| Namespace `moks-lab`; ServiceAccounts `lab-vcluster` (control planes, the chart's own Role) and `lab-vcluster-workload` (no rights); Role `seo-agent-vcluster` for `jithendar/seo-agent-manager` (services, secrets, deployments: create, get, list, delete; pods: get, list); ResourceQuota and LimitRange; NetworkPolicies | `flow-runs-20-moks-lab.yaml` | k8s-deployments → "Contabo k3s CI access" (`contabo-k3s/ci-access.yml`) |
+| The template each cluster is made from (ConfigMap `seo-agent-lab-vcluster`): the chart rendered by `scripts/lab-vcluster/render.sh` from `scripts/lab-vcluster/values.yaml` | `seo-agent-42-lab-vcluster.yaml` | CI (seo-agent group) |
+| `SEO_LAB_VCLUSTER_TEMPLATE`, `SEO_LAB_VCLUSTER_NAMESPACE`; the sandbox pods' egress to a control plane (port 8443) | `seo-agent-40-seo-agent.yaml` | CI |
+
+The agent makes the run's Service first and the config Secret and Deployment owned by it; vCluster owns everything it
+makes (certificates, its kubeconfig Secret `vc-<name>`, synced pods and Services) by the same Service. Deleting the
+Service deletes the cluster, and the agent's leftover sweep finds clusters of a pod that is gone by their Service.
+
+Limits (no number chosen here; scripts/tests/test_lab_vcluster.py keeps them in step): each control plane gets the
+default run size as limits (1 CPU / 512Mi; measured 363 MB idle and 370 MB with three pods on 2026-12-14), every
+container without its own gets the same by LimitRange, none more than the large size (2 CPU / 2Gi), and the whole
+namespace at most `SEO_LAB_EMULATOR_MAX_RUNS` large runs' worth (8 CPU / 8Gi limits). A run with a cluster takes the
+large size and a run slot, so at most 4 clusters exist at once. **Owner, not set:** caps on the number of pods,
+Services and PersistentVolumeClaims and on `requests.storage` in `moks-lab`.
+
+Images (all `ghcr.io/mrjithendar/lab-emulators`, pinned by digest, amd64 + arm64, copied by moks-cms "Mirror lab
+emulator images"): `vcluster-oss-0.38.0`, `vcluster-kubernetes-v1.36.6`, `coredns-1.14.2`, `alpine-3.20`.
+
+```bash
+kubectl -n moks-lab get deploy,svc,pods        # clusters of runs in progress (lab-vc-<run id>)
+kubectl -n moks-lab get resourcequota lab-vclusters
+```
+
 ## Flow runs in their own pods (D-114)
 
 How it works: moks-cms `docs/seo/EXECUTION.md`. Here everything is in namespace `jithendar`:
