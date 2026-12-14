@@ -128,6 +128,8 @@ data:
   # Owner 2026-12-14 (KAN-91): two tries, 10 s apart.
   SEO_LAB_INSTALL_ATTEMPTS: "2"
   SEO_LAB_INSTALL_WAIT_SECONDS: "10"
+  # Owner 2026-12-14 (moks-cms D-273): installs get 300 s of their own (sentence-transformers took 189 s on 0.5 CPU).
+  SEO_LAB_INSTALL_TIMEOUT_SECONDS: "300"
   # How long a lab pod may take to start before its command's time begins (moks-cms D-226). A node's first pull of the
   # 636 MB lab image took 97 s and 94 s on 2026-12-13; 180 s covers that with room. Owner: recommended value, to review.
   SEO_LAB_START_TIMEOUT_SECONDS: "180"
@@ -188,7 +190,7 @@ data:
               imagePullPolicy: Always
               resources:
                 requests: { cpu: 100m, memory: 128Mi }
-                limits: { cpu: 500m, memory: 512Mi }
+                limits: { cpu: "1", memory: 512Mi }  # owner 2026-12-14 (D-273): 1 CPU so large installs fit
               securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
               volumeMounts:
                 - { name: tmp, mountPath: /tmp }
