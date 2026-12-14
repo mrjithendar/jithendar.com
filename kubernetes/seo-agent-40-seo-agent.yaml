@@ -396,7 +396,8 @@ spec:
 # Allowed traffic of the agent service. In on 8080: the web and worker pods (admin run API, review decisions, /api/ask
 # proxy, backups and alerts), the dispatcher CronJob, Prometheus. In on 8090 (MCP edge) only: the Istio ingress gateway
 # (route mcp in 60-istio-routing.yaml) and the Kong gateway. Out:
-# Postgres, the worker's callback port, LiteLLM, rag-api, bge-m3, the OTel collector, DNS and HTTPS to public addresses.
+# Postgres, the worker's callback port, LiteLLM, rag-api, bge-m3, the OTel collector, the lab tool cache (GET /manifest
+# for Settings → AI & SEO → Lab, moks-cms D-262), DNS and HTTPS to public addresses.
 # The Kubernetes API server (to make the run pods) is policy seo-agent-kube-api below.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -428,6 +429,8 @@ spec:
     - to: [{ podSelector: { matchLabels: { app: jithendar-com-worker } } }]
       ports: [{ port: 9465, protocol: TCP }]
     - to: [{ podSelector: { matchLabels: { app: seo-agent } } }]
+      ports: [{ port: 8080, protocol: TCP }]
+    - to: [{ podSelector: { matchLabels: { app: lab-tool-cache } } }]
       ports: [{ port: 8080, protocol: TCP }]
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: rag } }, podSelector: { matchLabels: { app: litellm } } }]
       ports: [{ port: 4000, protocol: TCP }]
