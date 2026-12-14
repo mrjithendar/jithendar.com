@@ -131,6 +131,12 @@ data:
   # 2026-12-14. Owner delegated 2026-12-14.
   SEO_LAB_EMULATORS: all
   SEO_LAB_EMULATOR_MAX_RUNS: "4"
+  # The rootless BuildKit sidecar for `docker build` lines in sandbox runs (moks-cms D-239, D-262, KAN-100). On by the
+  # owner 2026-12-14: seccomp/AppArmor Unconfined on that one container only, non-root, only SETUID/SETGID; the lab
+  # container is unchanged. Image: the GHCR default (D-251). 1Gi memory and 2Gi of BuildKit state per build run, no CPU
+  # limit of its own; picked for small article builds (owner delegated lab resources 2026-12-14).
+  SEO_LAB_BUILD_MEMORY_LIMIT: 1Gi
+  SEO_LAB_BUILD_STATE_SIZE: 2Gi
 ---
 # Ephemeral lab Job templates (namespace jithendar): spawned on demand by seo-agent-manager and deleted immediately after
 # returning their redacted command output and optional PNG/GIF capture. The lab image is published only as :latest
