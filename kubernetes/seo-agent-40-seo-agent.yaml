@@ -109,6 +109,9 @@ data:
   # Researcher start research runs on its own.
   SEO_LAB_RESEARCH_JOB_TEMPLATE: /etc/seo-agent/lab-templates/research-job.yaml
   SEO_LAB_RESEARCH_LLM_BASE_URL: http://litellm.rag.svc.cluster.local:4000
+  # Owner 2026-12-14 (KAN-97): 20 turns, 600 s per research run. SEO_LAB_RESEARCH_MODEL stays for the owner (key alias).
+  SEO_LAB_RESEARCH_MAX_TURNS: "20"
+  SEO_LAB_RESEARCH_TIMEOUT_SECONDS: "600"
   # Sandbox lab runs install `install = "cache"` tools from the tool cache (seo-agent-45-lab-tool-cache.yaml, moks-cms
   # D-225). Empty = off. SEO_LAB_INSTALL_ATTEMPTS / SEO_LAB_INSTALL_WAIT_SECONDS are unset: one try, no wait.
   SEO_LAB_TOOL_CACHE_URL: http://lab-tool-cache.jithendar.svc.cluster.local:8080
