@@ -666,9 +666,14 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 1001, runAsGroup: 1001, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: browser
-          image: ghcr.io/mrjithendar/lab-emulators:browser-1.65.1@sha256:ddd269df2d3d93660686c917501399d7cb421bd35f4a9dea527a97e9c97e382a  # moks-cms seo-agent/lab/browser (mcr.microsoft.com/playwright:v1.65.1-noble)
+          image: ghcr.io/mrjithendar/lab-emulators:browser-1.65.1@sha256:98dba79edfd65eb3e09f8228cf92689fd8d4252542abb6f7da6a97dd42663709  # moks-cms seo-agent/lab/browser (mcr.microsoft.com/playwright:v1.65.1-noble)
           env:
             - { name: HOME, value: /tmp }
+          # moks-cms D-277 (KAN-114): LAB_BROWSER_PROXY_SERVER/_USERNAME/_PASSWORD send every website through the US
+          # proxy. Written by k8s-deployments workflow "Lab US proxy"; optional, so without it the browser goes out
+          # directly (from Germany), as before.
+          envFrom:
+            - secretRef: { name: lab-browser-proxy, optional: true }
           ports: [{ name: playwright, containerPort: 3000, protocol: TCP }]
           readinessProbe: { httpGet: { path: /, port: playwright }, periodSeconds: 5 }
           resources: { requests: { cpu: "1", memory: 1Gi }, limits: { cpu: "1", memory: 2Gi } }
@@ -715,7 +720,7 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 1001, runAsGroup: 1001, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: image
-          image: ghcr.io/mrjithendar/lab-emulators:browser-1.65.1@sha256:ddd269df2d3d93660686c917501399d7cb421bd35f4a9dea527a97e9c97e382a  # the same as lab-pool-browser
+          image: ghcr.io/mrjithendar/lab-emulators:browser-1.65.1@sha256:98dba79edfd65eb3e09f8228cf92689fd8d4252542abb6f7da6a97dd42663709  # the same as lab-pool-browser
           command: ["sleep", "infinity"]
           resources: { requests: { cpu: 1m, memory: 8Mi }, limits: { cpu: 10m, memory: 16Mi } }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
@@ -817,7 +822,9 @@ spec:
               - 77.216.152.245/32  # worker-1
               - 77.216.152.244/32  # worker-2
               - 77.216.152.243/32  # worker-3
-      ports: [{ port: 80, protocol: TCP }, { port: 443, protocol: TCP }]
+      # 3128: the US proxy (moks-cms D-277, KAN-114: Squid on an Oracle Cloud VM, k8s-deployments lab-us-proxy/). Its
+      # address is only in Secret lab-browser-proxy, so the port is open to public addresses like 80 and 443.
+      ports: [{ port: 80, protocol: TCP }, { port: 443, protocol: TCP }, { port: 3128, protocol: TCP }]
 
 ---
 # Scale from zero (moks-cms D-245, as D-237): one ScaledObject per Deployment, on its own demand key. KEDA polls every
