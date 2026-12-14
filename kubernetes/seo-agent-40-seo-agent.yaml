@@ -109,7 +109,9 @@ data:
   # Researcher start research runs on its own.
   SEO_LAB_RESEARCH_JOB_TEMPLATE: /etc/seo-agent/lab-templates/research-job.yaml
   SEO_LAB_RESEARCH_LLM_BASE_URL: http://litellm.rag.svc.cluster.local:4000
-  # Owner 2026-12-14 (KAN-97): 20 turns, 600 s per research run. SEO_LAB_RESEARCH_MODEL stays for the owner (key alias).
+  # Owner 2026-12-14 (KAN-97): 20 turns, 600 s per research run, on cms-claude-sonnet-latest (one of the two models the
+  # lab key seo-lab-research may call; the other is ops-claude-haiku-latest).
+  SEO_LAB_RESEARCH_MODEL: cms-claude-sonnet-latest
   SEO_LAB_RESEARCH_MAX_TURNS: "20"
   SEO_LAB_RESEARCH_TIMEOUT_SECONDS: "600"
   # Owner 2026-12-14 (KAN-91): the Editorial crew may start research runs; tools stay DataForSEO, moks-rag and Docling
