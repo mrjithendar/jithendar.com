@@ -401,7 +401,7 @@ spec:
 # proxy, backups and alerts), the dispatcher CronJob, Prometheus. In on 8090 (MCP edge) only: the Istio ingress gateway
 # (route mcp in 60-istio-routing.yaml) and the Kong gateway. Out:
 # Postgres, the worker's callback port, LiteLLM, rag-api, bge-m3, Docling, the OTel collector, the lab tool cache
-# (GET /manifest for Settings → AI & SEO → Lab, moks-cms D-262), DNS and HTTPS to public addresses.
+# (GET /manifest for Settings → AI & SEO → Lab, moks-cms D-266), DNS and HTTPS to public addresses.
 # The Kubernetes API server (to make the run pods) is policy seo-agent-kube-api below.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
