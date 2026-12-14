@@ -94,7 +94,7 @@ spec:
   ports: [{ name: metrics, port: 8080, targetPort: http, protocol: TCP }]
 ---
 # Only sandbox lab pods may ask the cache for a file. Prometheus may scrape it too, and the agent reads GET /manifest for
-# Settings → AI & SEO → Lab (moks-cms D-262, KAN-108). The cache itself reaches DNS and HTTPS on public addresses only:
+# Settings → AI & SEO → Lab (moks-cms D-266, KAN-108). The cache itself reaches DNS and HTTPS on public addresses only:
 # a NetworkPolicy cannot name hosts, so the cache refuses any URL that is not on the tool list. Its sidecar's istiod
 # traffic is NetworkPolicy istio-sidecars (75-mesh.yaml).
 apiVersion: networking.k8s.io/v1
