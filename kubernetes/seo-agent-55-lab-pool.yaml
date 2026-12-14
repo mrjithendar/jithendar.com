@@ -666,7 +666,7 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 1001, runAsGroup: 1001, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: browser
-          image: ghcr.io/mrjithendar/lab-emulators:browser-1.65.1@sha256:2edaa4b62edbe2f7cc6ad2541520c90db2977c1df089eae6f0138dc6581a660d  # moks-cms seo-agent/lab/browser (mcr.microsoft.com/playwright:v1.65.1-noble)
+          image: ghcr.io/mrjithendar/lab-emulators:browser-1.65.1@sha256:ddd269df2d3d93660686c917501399d7cb421bd35f4a9dea527a97e9c97e382a  # moks-cms seo-agent/lab/browser (mcr.microsoft.com/playwright:v1.65.1-noble)
           env:
             - { name: HOME, value: /tmp }
           ports: [{ name: playwright, containerPort: 3000, protocol: TCP }]
@@ -689,6 +689,47 @@ metadata:
 spec:
   selector: { app: lab-pool-browser }
   ports: [{ name: tcp-playwright, port: 3000, targetPort: playwright, protocol: TCP }]  # a WebSocket: plain TCP through the mesh
+---
+# Keeps the browser image on every node (moks-cms D-274), so a browser that wakes from zero starts in seconds: the
+# image is about 1 GB and its first pull on a node took 2m18s on 2026-12-14, most of the pool's wake time. One pod per
+# worker runs `sleep` from the same image (same digest as lab-pool-browser: scripts/tests/test_lab_scale_to_zero.py),
+# so the kubelet never removes the image as unused, and a new digest is pulled on every node by this rollout, not by
+# the next lab run. No mesh sidecar, no service account, no network (NetworkPolicy below). The master is tainted
+# CriticalAddonsOnly, as it is for lab-pool-browser, so neither runs there.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: lab-pool-browser-image
+  namespace: jithendar
+  labels: { app: lab-pool-browser-image, app.kubernetes.io/component: lab-pool-image, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  selector: { matchLabels: { app: lab-pool-browser-image } }
+  updateStrategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: "100%" } }  # every node pulls a new digest at once
+  template:
+    metadata:
+      labels: { app: lab-pool-browser-image, app.kubernetes.io/component: lab-pool-image, app.kubernetes.io/part-of: jithendar-com, sidecar.istio.io/inject: "false" }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 1
+      securityContext: { runAsNonRoot: true, runAsUser: 1001, runAsGroup: 1001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: image
+          image: ghcr.io/mrjithendar/lab-emulators:browser-1.65.1@sha256:ddd269df2d3d93660686c917501399d7cb421bd35f4a9dea527a97e9c97e382a  # the same as lab-pool-browser
+          command: ["sleep", "infinity"]
+          resources: { requests: { cpu: 1m, memory: 8Mi }, limits: { cpu: 10m, memory: 16Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+---
+# The image keeper talks to nothing and nothing talks to it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lab-pool-browser-image
+  namespace: jithendar
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  podSelector: { matchLabels: { app: lab-pool-browser-image } }
+  policyTypes: ["Ingress", "Egress"]
 ---
 # Only sandbox lab pods reach the pool; the pool reaches only DNS (no internet). Its sidecars' istiod traffic is
 # NetworkPolicy istio-sidecars (75-mesh.yaml).
