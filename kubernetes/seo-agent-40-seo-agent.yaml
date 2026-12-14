@@ -533,7 +533,8 @@ spec:
       ports: [{ port: 8080, protocol: TCP }]
     # The shared emulator pool (seo-agent-55-lab-pool.yaml, moks-cms D-238); its pods run only when the owner scales them up.
     - to: [{ podSelector: { matchLabels: { app.kubernetes.io/component: lab-pool } } }]
-      ports: [{ port: 4566, protocol: TCP }, { port: 9092, protocol: TCP }, { port: 8082, protocol: TCP }, { port: 9200, protocol: TCP }, { port: 8080, protocol: TCP }, { port: 8085, protocol: TCP }, { port: 8086, protocol: TCP }, { port: 3000, protocol: TCP }]  # 3000: the browser (D-259)
+      # Every shared-pool emulator's port (moks-cms D-243/D-245/D-251/D-259); the D-240 ones were missing.
+      ports: [{ port: 389, protocol: TCP }, { port: 3000, protocol: TCP }, { port: 4222, protocol: TCP }, { port: 4317, protocol: TCP }, { port: 4318, protocol: TCP }, { port: 4566, protocol: TCP }, { port: 5556, protocol: TCP }, { port: 5672, protocol: TCP }, { port: 8080, protocol: TCP }, { port: 8082, protocol: TCP }, { port: 8085, protocol: TCP }, { port: 8086, protocol: TCP }, { port: 8123, protocol: TCP }, { port: 9000, protocol: TCP }, { port: 9090, protocol: TCP }, { port: 9092, protocol: TCP }, { port: 9200, protocol: TCP }, { port: 15672, protocol: TCP }]
 ---
 # Lab research pods (moks-cms D-232): egress ONLY to kube-dns, seo-agent:8080 (the run's research tools over MCP and the
 # callback) and LiteLLM (namespace rag, port 4000; moks-rag's AuthorizationPolicy litellm-callers admits namespace
