@@ -33,9 +33,9 @@ spec:
           env:
             - { name: LAB_TOOL_CACHE_DIR, value: /var/cache/lab-tools }
             - { name: LAB_TOOL_CACHE_PORT, value: "8080" }
-            # Package mirrors on (owner 2026-12-14): PyPI for the Python sets, npm for the npm tools (moks-cms D-235, D-244).
-            # terraform and brew stay off until the owner names them.
-            - { name: LAB_TOOL_CACHE_MIRRORS, value: "pypi,npm" }
+            # Package mirrors on (owner 2026-12-14): PyPI for the Python sets, npm for the npm tools (moks-cms D-235, D-244),
+            # Terraform providers (offline `terraform init`) and apt (moks-cms D-256). brew stays off: the lab image has no brew.
+            - { name: LAB_TOOL_CACHE_MIRRORS, value: "pypi,npm,terraform,apt" }
           # Second copy of every tool in R2 + the manifest site backups copy (moks-cms D-236, KAN-107). Optional: without
           # the Secret the cache works as before. Owner creates Secret lab-tool-cache-r2 with LAB_TOOL_CACHE_R2_BUCKET
           # (the media bucket), LAB_TOOL_CACHE_R2_ENDPOINT, LAB_TOOL_CACHE_R2_ACCESS_KEY_ID and
@@ -115,7 +115,9 @@ spec:
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
     - to: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16] } }]
-      ports: [{ port: 443, protocol: TCP }]
+      # 80 for the Ubuntu archives (apt mirror, D-256): plain HTTP upstream, but every file is checked against the
+      # signed InRelease / Packages hashes before the cache serves it.
+      ports: [{ port: 443, protocol: TCP }, { port: 80, protocol: TCP }]
 ---
 # Scale to zero (moks-cms D-237, KAN-105). KEDA's metrics-api scaler reads the agent's GET /internal/lab/demand
 # ({"tool_cache": runs needing the cache now, ...}): one pod while any lab run needs the cache, zero after
