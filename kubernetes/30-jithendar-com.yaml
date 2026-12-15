@@ -119,6 +119,14 @@ spec:
               name: redis-site-cachebus-credentials
               key: uri
               optional: true
+        # Shared page cache (31-page-cache.yaml, moks-cms D-329): the site's own Valkey that every web pod reads rendered
+        # pages from and writes them to, so a restarted or new pod does not render every page again. This pod's own
+        # memory is the first layer, so it can be small. Without PAGE_CACHE_REDIS_URL, or with the cache down, the pod
+        # serves and renders from its own memory alone.
+        - name: PAGE_CACHE_REDIS_URL
+          value: redis://page-cache.jithendar.svc.cluster.local:6379
+        - name: PAGE_CACHE_MAX_MB
+          value: "64"
         # CrewAI configuration in Git (crewconfig/ of this repository; moks-cms docs/seo/CREWCONFIG.md): where the
         # admin's AI & SEO → Configuration reads and writes it. Settings saved there win over these. The GitHub token is
         # a fine-grained token with Contents and Pull requests (read and write) on this repository only, in its own
@@ -423,6 +431,13 @@ spec:
               name: redis-site-cachebus-credentials
               key: uri
               optional: true
+        # Shared page cache (31-page-cache.yaml, moks-cms D-329): the worker renders no pages, but a change it makes
+        # (scheduled post, flow) moves the cache's generation so no pod serves a copy rendered before it. The size is
+        # set in both to keep them alike.
+        - name: PAGE_CACHE_REDIS_URL
+          value: redis://page-cache.jithendar.svc.cluster.local:6379
+        - name: PAGE_CACHE_MAX_MB
+          value: "64"
         # CrewAI configuration in Git (crewconfig/ of this repository; moks-cms docs/seo/CREWCONFIG.md): where the
         # admin's AI & SEO → Configuration reads and writes it. Settings saved there win over these. The GitHub token is
         # a fine-grained token with Contents and Pull requests (read and write) on this repository only, in its own

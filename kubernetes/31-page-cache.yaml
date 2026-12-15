@@ -1,0 +1,123 @@
+# The shared page cache (moks-cms D-329, owner's request 2026-12-15): a small Valkey of the site's own that every web
+# pod reads and writes its rendered pages to, so a restarted or new pod serves pages another pod already rendered
+# instead of rendering every page again. The site's own memory stays the first layer (PAGE_CACHE_MAX_MB in
+# 30-jithendar-com.yaml); this is the second.
+#
+# Not the shared Valkey in namespace redis: its 512 MB, disk copies and three replicas serve other applications, and
+# the site's ACL user there has no key access (pub/sub only, the cache bus). Here:
+#   - Only a cache: nothing is written to disk (no RDB, no AOF), so a restart of this pod starts it empty and the web
+#     pods fill it again as they render. Losing it costs renders, never data.
+#   - 384 MB, least used pages dropped first (allkeys-lru). Keys carry the release's build id and expire after a day.
+#   - One pod. If it is down the web pods serve and render from their own memory, as before it existed (moks-cms
+#     cache-handler.mjs), and /api/ready shows sharedCache "disconnected".
+#   - No password: only the web and worker pods may reach it (NetworkPolicy below, mesh mTLS STRICT in 75-mesh.yaml).
+# The image is the Valkey mirrored to ghcr.io (all images here come from ghcr.io/mrjithendar), pinned by digest.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: page-cache
+  namespace: jithendar
+  labels: { app: page-cache, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: page-cache } }
+  template:
+    metadata:
+      labels: { app: page-cache, app.kubernetes.io/part-of: jithendar-com }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # The image's own user (valkey, uid 999, gid 1000): its entrypoint switches to it only when started as root.
+      securityContext: { runAsNonRoot: true, runAsUser: 999, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: valkey
+          image: ghcr.io/mrjithendar/lab-emulators:valkey-9.2.2-alpine3.25@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+          command:
+            - valkey-server
+            - --port
+            - "6379"
+            - --bind
+            - 0.0.0.0
+            # Connections come through the pod's Istio sidecar; who may connect is the NetworkPolicy and the mesh.
+            - --protected-mode
+            - "no"
+            - --maxmemory
+            - 384mb
+            - --maxmemory-policy
+            - allkeys-lru
+            - --save
+            - ""
+            - --appendonly
+            - "no"
+            - --dir
+            - /data
+          ports: [{ name: tcp-valkey, containerPort: 6379, protocol: TCP }]
+          readinessProbe: { exec: { command: [valkey-cli, ping] }, periodSeconds: 10, timeoutSeconds: 3 }
+          livenessProbe: { exec: { command: [valkey-cli, ping] }, periodSeconds: 30, timeoutSeconds: 3, failureThreshold: 4 }
+          # 384 MB of pages plus Valkey's own overhead.
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - { name: data, emptyDir: { sizeLimit: 64Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: page-cache
+  namespace: jithendar
+  labels: { app: page-cache, app.kubernetes.io/part-of: jithendar-com }
+spec:
+  selector: { app: page-cache }
+  # tcp-: plain TCP to the mesh (no protocol sniffing, no Istio Redis proxy).
+  ports: [{ name: tcp-valkey, port: 6379, targetPort: tcp-valkey, protocol: TCP, appProtocol: tcp }]
+---
+# Only the site's own pods may use the cache: the web pods read and write pages, the worker moves the generation
+# after a change it makes (moks-cms page-cache.ts). The cache itself only needs DNS; its sidecar's istiod traffic is
+# NetworkPolicy istio-sidecars (75-mesh.yaml).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: page-cache
+  namespace: jithendar
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  podSelector: { matchLabels: { app: page-cache } }
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector: { matchExpressions: [{ key: app, operator: In, values: [jithendar-com, jithendar-com-worker] }] }
+      ports: [{ port: 6379, protocol: TCP }]
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+---
+# The site's side (additive, like jithendar-com-cache-bus in 30-jithendar-com.yaml): web and worker pods may reach the
+# page cache on 6379.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: jithendar-com-page-cache
+  namespace: jithendar
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  podSelector:
+    matchExpressions:
+    - key: app
+      operator: In
+      values: [jithendar-com, jithendar-com-worker]
+  policyTypes:
+  - Egress
+  egress:
+  - ports:
+    - port: 6379
+      protocol: TCP
+    to:
+    - podSelector:
+        matchLabels:
+          app: page-cache
