@@ -139,7 +139,7 @@ jobs:
       vars.MINIKUBE_DEPLOY == 'true' && github.event_name != 'pull_request' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: 60  # a web pod joins only once warm (/api/ready): a few minutes a pod, KEDA keeps 2-8
     concurrency:
       group: deploy-kubernetes-apply
       cancel-in-progress: false
@@ -231,7 +231,7 @@ jobs:
           rc=0
           : > "$RUNNER_TEMP/rollout.md"
           for g in "${groups[@]}"; do
-            python scripts/rolling-update.py apply --namespace jithendar --timeout 5m --summary "$RUNNER_TEMP/rollout.md" "$RUNNER_TEMP/$g.yaml" || rc=$?
+            python scripts/rolling-update.py apply --namespace jithendar --timeout 25m --summary "$RUNNER_TEMP/rollout.md" "$RUNNER_TEMP/$g.yaml" || rc=$?
             if [[ $rc -ne 0 ]]; then
               if [[ "$g" != "${groups[-1]}" ]]; then echo "::error::Group $g did not roll out, so the groups after it were not applied."; fi
               break

@@ -19,7 +19,9 @@ metadata:
   name: jithendar-com
   namespace: jithendar
 spec:
-  progressDeadlineSeconds: 600
+  # 20 minutes, not 10: a new pod joins only once its page warm-up has ended (readinessProbe → /api/ready below), which
+  # the site caps at 10 minutes after start.
+  progressDeadlineSeconds: 1200
   # No replicas: KEDA sets the count (35-autoscaling.yaml, at least 2). A count here would be applied over KEDA's on
   # every deploy.
   revisionHistoryLimit: 5
@@ -90,6 +92,10 @@ spec:
         # What this Deployment does (D-114): "web" here, "worker" in jithendar-com-worker.
         - name: WEB_ROLE
           value: web
+        # The web pods' readiness probe waits for the start-up page warm-up, so that warm-up runs flat out (moks-cms
+        # src/lib/warm.ts fastStartupWarmup). The worker renders no pages, so it ignores this; set in both to keep them alike.
+        - name: PAGE_WARMUP_READY_GATE
+          value: "true"
         # The site's half of the admin MCP switch (moks-cms src/lib/seo-agent/config.ts adminMcpEnabled): the OAuth
         # endpoints (consent page, register, token) refuse while it is not "true". The agent's half is ADMIN_MCP_ENABLED in
         # seo-agent-config (seo-agent-40-seo-agent.yaml); both must be on.
@@ -197,13 +203,16 @@ spec:
         - containerPort: 9464
           name: metrics
           protocol: TCP
+        # /api/ready answers 503 until the pod has rendered the site into its page cache (or 10 minutes after start), so
+        # during a release visitors and admins stay on the old, warm pods (maxSurge 1, maxUnavailable 0) instead of
+        # queuing behind the new pod's warm-up (moks-cms #552, 2026-12-15). Liveness stays on /api/health.
         readinessProbe:
           failureThreshold: 3
           httpGet:
-            path: "/api/health"
+            path: "/api/ready"
             port: http
             scheme: HTTP
-          periodSeconds: 10
+          periodSeconds: 5
           successThreshold: 1
           timeoutSeconds: 3
         resources:
@@ -389,6 +398,10 @@ spec:
         # What this Deployment does (D-114): "web" here, "worker" in jithendar-com-worker.
         - name: WEB_ROLE
           value: worker
+        # The web pods' readiness probe waits for the start-up page warm-up, so that warm-up runs flat out (moks-cms
+        # src/lib/warm.ts fastStartupWarmup). The worker renders no pages, so it ignores this; set in both to keep them alike.
+        - name: PAGE_WARMUP_READY_GATE
+          value: "true"
         # Same as the web container (test_flow_runs: the worker is the web container with another role).
         - name: ADMIN_MCP_ENABLED
           value: "true"
