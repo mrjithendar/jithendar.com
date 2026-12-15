@@ -1,8 +1,9 @@
 # The template of the lab's throwaway vCluster per run (moks-cms D-302, KAN-130): the vCluster 0.38.0 chart ("k8s"
 # distro) rendered once by scripts/lab-vcluster/render.sh from scripts/lab-vcluster/values.yaml, with release name
-# lab-vc-run. The SEO agent reads it (SEO_LAB_VCLUSTER_TEMPLATE), replaces lab-vc-run with a run's own name, makes the
-# Service, the config Secret and the Deployment in namespace moks-lab (kubernetes/flow-runs-20-moks-lab.yaml: the
-# namespace, the ServiceAccounts, the agent's rights there, the quota and the network rules), and deletes the Service
+# lab-vc-run in namespace moks-lab-1. The SEO agent reads it (SEO_LAB_VCLUSTER_TEMPLATE), replaces lab-vc-run with a
+# run's own name and lab-vc-run.moks-lab-1 with <name>.<slot>, makes the Service, the config Secret and the Deployment
+# in a free slot namespace (moks-cms D-325; kubernetes/flow-runs-20-moks-lab.yaml: the namespaces, the ServiceAccounts,
+# the agent's rights there, the quotas and the network rules), and deletes the Service
 # after the run, which deletes everything the cluster made. Do not edit by hand: change values.yaml, render, paste.
 # Images: only the GHCR copies (moks-cms .github/lab-emulator-images.txt), pinned by digest.
 apiVersion: v1
@@ -17,7 +18,7 @@ data:
     kind: Secret
     metadata:
       name: vc-config-lab-vc-run
-      namespace: moks-lab
+      namespace: moks-lab-1
       labels:
         app: vcluster
         chart: vcluster-0.38.0
@@ -401,7 +402,7 @@ data:
           secret:
             name: ""
             namespace: ""
-          server: https://lab-vc-run.moks-lab:443
+          server: https://lab-vc-run.moks-lab-1:443
           serviceAccount:
             clusterRole: ""
             name: ""
@@ -718,7 +719,7 @@ data:
     kind: Service
     metadata:
       name: lab-vc-run
-      namespace: moks-lab
+      namespace: moks-lab-1
       labels:
         app: vcluster
         chart: vcluster-0.38.0
@@ -746,7 +747,7 @@ data:
     kind: Deployment
     metadata:
       name: lab-vc-run
-      namespace: moks-lab
+      namespace: moks-lab-1
       labels:
         app: vcluster
         chart: vcluster-0.38.0

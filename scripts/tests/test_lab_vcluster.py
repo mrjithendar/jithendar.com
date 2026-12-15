@@ -1,5 +1,6 @@
-"""The lab's throwaway vCluster per run (moks-cms D-302, KAN-130): the template the SEO agent makes each cluster from,
-the namespace moks-lab with the agent's rights there, its quota and network rules, and how the agent reaches it."""
+"""The lab's throwaway vCluster per run (moks-cms D-302, D-325, KAN-130): the template the SEO agent makes each cluster
+from, the slot namespaces moks-lab-1..N (one per run slot) with the agent's rights there, their quotas and network
+rules, and how the agent reaches them."""
 
 from __future__ import annotations
 
@@ -24,8 +25,10 @@ def documents(name: str) -> list[dict]:
     return [d for d in yaml.safe_load_all((KUBERNETES / name).read_text(encoding="utf-8")) if d]
 
 
-def one(name: str, kind: str, resource: str) -> dict:
-    return next(d for d in documents(name) if d["kind"] == kind and d["metadata"]["name"] == resource)
+def one(name: str, kind: str, resource: str, namespace: str | None = None) -> dict:
+    return next(
+        d for d in documents(name) if d["kind"] == kind and d["metadata"]["name"] == resource and namespace in (None, d["metadata"].get("namespace"))
+    )
 
 
 CONFIG = one(AGENT, "ConfigMap", "seo-agent-config")["data"]
@@ -33,6 +36,8 @@ SANDBOX = yaml.safe_load(one(AGENT, "ConfigMap", "seo-agent-lab-jobs")["data"]["
 TEMPLATE = {d["kind"]: d for d in yaml.safe_load_all(one(TEMPLATE_FILE, "ConfigMap", "seo-agent-lab-vcluster")["data"]["vcluster.yaml"]) if d}
 VCLUSTER_CONFIG = yaml.safe_load(TEMPLATE["Secret"]["stringData"]["config.yaml"])
 POD = TEMPLATE["Deployment"]["spec"]["template"]["spec"]
+# One slot namespace per run slot (D-325: vCluster allows one cluster per namespace).
+SLOTS = CONFIG["SEO_LAB_VCLUSTER_NAMESPACES"].split(",")
 
 
 def quantity(q: str) -> float:
@@ -78,7 +83,9 @@ class Template(unittest.TestCase):
             self.assertEqual(quantity(SANDBOX["resources"]["limits"][k]), quantity(syncer["resources"]["limits"][k]), k)
 
     def test_the_kubeconfig_names_the_service_as_the_certificate_does(self) -> None:
-        self.assertEqual("https://lab-vc-run.moks-lab:443", VCLUSTER_CONFIG["exportKubeConfig"]["server"])
+        # Rendered for the first slot; the agent replaces lab-vc-run.<that namespace> with <name>.<slot>.
+        self.assertEqual(f"https://lab-vc-run.{SLOTS[0]}:443", VCLUSTER_CONFIG["exportKubeConfig"]["server"])
+        self.assertEqual({SLOTS[0]}, {d["metadata"]["namespace"] for d in TEMPLATE.values()})
 
     def test_the_rendered_values_are_the_committed_ones(self) -> None:
         values = yaml.safe_load((ROOT / "scripts" / "lab-vcluster" / "values.yaml").read_text(encoding="utf-8"))
@@ -88,8 +95,23 @@ class Template(unittest.TestCase):
 
 
 class Namespace(unittest.TestCase):
+    def test_there_is_one_slot_namespace_per_run_slot(self) -> None:
+        self.assertEqual([f"moks-lab-{n}" for n in range(1, int(CONFIG["SEO_LAB_EMULATOR_MAX_RUNS"]) + 1)], SLOTS)
+        self.assertNotIn("SEO_LAB_VCLUSTER_NAMESPACE", CONFIG)
+        self.assertEqual(SLOTS, [d["metadata"]["name"] for d in documents(LAB) if d["kind"] == "Namespace"])
+        # Every slot has the same objects as the first.
+        first = sorted((d["kind"], d["metadata"]["name"]) for d in documents(LAB) if d["metadata"].get("namespace") == SLOTS[0])
+        for ns in SLOTS:
+            self.assertEqual(first, sorted((d["kind"], d["metadata"]["name"]) for d in documents(LAB) if d["metadata"].get("namespace") == ns), ns)
+            strip = lambda d: {k: v for k, v in d.items() if k != "metadata"}  # noqa: E731
+            for kind, name in first:
+                self.assertEqual(
+                    yaml.safe_dump(strip(one(LAB, kind, name, SLOTS[0]))).replace(SLOTS[0], "SLOT"),
+                    yaml.safe_dump(strip(one(LAB, kind, name, ns))).replace(ns, "SLOT"),
+                    f"{ns} {kind} {name}",
+                )
+
     def test_the_agent_points_at_the_mounted_template_and_the_namespace(self) -> None:
-        self.assertEqual("moks-lab", CONFIG["SEO_LAB_VCLUSTER_NAMESPACE"])
         agent = one(AGENT, "Deployment", "seo-agent")["spec"]["template"]["spec"]
         mount = next(m for m in agent["containers"][0]["volumeMounts"] if m["name"] == "lab-vcluster")
         volume = next(v for v in agent["volumes"] if v["name"] == "lab-vcluster")
@@ -97,8 +119,7 @@ class Namespace(unittest.TestCase):
         self.assertEqual(f"{mount['mountPath']}/vcluster.yaml", CONFIG["SEO_LAB_VCLUSTER_TEMPLATE"])
 
     def test_the_agent_may_only_make_read_and_delete_a_runs_cluster_there(self) -> None:
-        role = one(LAB, "Role", "seo-agent-vcluster")
-        self.assertEqual("moks-lab", role["metadata"]["namespace"])
+        role = one(LAB, "Role", "seo-agent-vcluster", SLOTS[0])
         granted = {(g, r): set(rule["verbs"]) for rule in role["rules"] for g in rule["apiGroups"] for r in rule["resources"]}
         self.assertEqual(
             {
@@ -109,22 +130,24 @@ class Namespace(unittest.TestCase):
             },
             granted,
         )
-        binding = one(LAB, "RoleBinding", "seo-agent-vcluster")
+        binding = one(LAB, "RoleBinding", "seo-agent-vcluster", SLOTS[0])
         self.assertEqual([{"kind": "ServiceAccount", "name": "seo-agent-manager", "namespace": "jithendar"}], binding["subjects"])
 
-    def test_nothing_in_moks_lab_reaches_another_namespace_or_the_cluster(self) -> None:
+    def test_nothing_in_a_slot_reaches_another_namespace_or_the_cluster(self) -> None:
         for d in documents(LAB):
             if d["kind"] in ("Role", "RoleBinding", "ServiceAccount", "ResourceQuota", "LimitRange", "NetworkPolicy"):
-                self.assertEqual("moks-lab", d["metadata"]["namespace"], d["metadata"]["name"])
+                self.assertIn(d["metadata"]["namespace"], SLOTS, d["metadata"]["name"])
+            if d["kind"] == "RoleBinding" and d["metadata"]["name"] == "lab-vcluster":
+                self.assertEqual([d["metadata"]["namespace"]], [s["namespace"] for s in d["subjects"]])
             self.assertNotIn(d["kind"], ("ClusterRole", "ClusterRoleBinding"))
 
-    def test_the_quota_is_the_run_slots_times_the_large_size(self) -> None:
-        slots = int(CONFIG["SEO_LAB_EMULATOR_MAX_RUNS"])
+    def test_each_slots_quota_is_one_large_run(self) -> None:
         large = {"cpu": CONFIG.get("SEO_LAB_LARGE_CPU", LARGE["cpu"]), "memory": CONFIG.get("SEO_LAB_LARGE_MEMORY", LARGE["memory"])}
-        hard = one(LAB, "ResourceQuota", "lab-vclusters")["spec"]["hard"]
-        self.assertEqual({"limits.cpu", "limits.memory"}, set(hard))
-        self.assertEqual(slots * quantity(large["cpu"]), quantity(hard["limits.cpu"]))
-        self.assertEqual(slots * quantity(large["memory"]), quantity(hard["limits.memory"]))
+        for ns in SLOTS:
+            hard = one(LAB, "ResourceQuota", "lab-vclusters", ns)["spec"]["hard"]
+            self.assertEqual({"limits.cpu", "limits.memory"}, set(hard))
+            self.assertEqual(quantity(large["cpu"]), quantity(hard["limits.cpu"]))
+            self.assertEqual(quantity(large["memory"]), quantity(hard["limits.memory"]))
 
     def test_containers_default_to_the_default_size_and_never_exceed_the_large_size(self) -> None:
         limit = one(LAB, "LimitRange", "lab-vclusters")["spec"]["limits"][0]
@@ -135,7 +158,8 @@ class Namespace(unittest.TestCase):
             self.assertEqual(quantity(LARGE[k]), quantity(limit["max"][k]))
 
     def test_the_namespace_is_outside_the_mesh(self) -> None:
-        self.assertEqual("disabled", one(LAB, "Namespace", "moks-lab")["metadata"]["labels"]["istio-injection"])
+        for ns in SLOTS:
+            self.assertEqual("disabled", one(LAB, "Namespace", ns)["metadata"]["labels"]["istio-injection"])
 
 
 class Network(unittest.TestCase):
@@ -147,7 +171,9 @@ class Network(unittest.TestCase):
             api["ingress"][0]["from"],
         )
         sandbox = one(AGENT, "NetworkPolicy", "seo-lab-sandbox")["spec"]["egress"]
-        rule = next(r for r in sandbox if any(t.get("namespaceSelector", {}).get("matchLabels", {}).get("kubernetes.io/metadata.name") == "moks-lab" for t in r["to"]))
+        rule = next(r for r in sandbox if any("matchExpressions" in t.get("namespaceSelector", {}) for t in r["to"]))
+        self.assertEqual([{"key": "kubernetes.io/metadata.name", "operator": "In", "values": SLOTS}], rule["to"][0]["namespaceSelector"]["matchExpressions"])
+        self.assertEqual({"app": "vcluster"}, rule["to"][0]["podSelector"]["matchLabels"])
         self.assertEqual([{"port": 8443, "protocol": "TCP"}], rule["ports"])
 
     def test_the_namespace_has_no_internet(self) -> None:

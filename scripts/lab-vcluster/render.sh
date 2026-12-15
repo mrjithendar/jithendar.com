@@ -6,7 +6,7 @@
 # The config Secret's data is turned into stringData, so the agent can put each run's name into it.
 set -euo pipefail
 here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-helm template lab-vc-run vcluster --repo https://charts.loft.sh --version 0.38.0 --namespace moks-lab -f "$here/values.yaml" |
+helm template lab-vc-run vcluster --repo https://charts.loft.sh --version 0.38.0 --namespace moks-lab-1 -f "$here/values.yaml" |
   python3 -c '
 import base64, sys, yaml
 def block(dumper, value):

@@ -154,13 +154,14 @@ data:
   # Owner 2026-12-15: a block's output still matches its expected output at similarity 0.9 or more (moks-cms D-290
   # KAN-125 lab check, D-299 KAN-134 weekly re-verify drift). Below it the block fails (lab check) or drifts (re-verify).
   SEO_LAB_EXPECT_SIMILARITY: "0.9"
-  # A throwaway Kubernetes cluster per lab run that asks for one (moks-cms D-302, KAN-130; owner 2026-12-14: vCluster
-  # v0.38, "k8s" distro, in its own namespace moks-lab). The template is ConfigMap seo-agent-lab-vcluster
-  # (seo-agent-42-lab-vcluster.yaml); the namespace, the agent's rights there, the quota and the network rules are
-  # flow-runs-20-moks-lab.yaml (applied by k8s-deployments "Contabo k3s CI access"). Such a run takes the large size
-  # and a run slot (SEO_LAB_EMULATOR_MAX_RUNS); its cluster starts within SEO_LAB_START_TIMEOUT_SECONDS.
+  # A throwaway Kubernetes cluster per lab run that asks for one (moks-cms D-302, D-325, KAN-130; owner 2026-12-14:
+  # vCluster v0.38, "k8s" distro, in lab namespaces of their own). vCluster allows one cluster per namespace, so there
+  # is one slot namespace per run slot (SEO_LAB_EMULATOR_MAX_RUNS); a run takes a free one or waits for one within
+  # SEO_LAB_START_TIMEOUT_SECONDS. The template is ConfigMap seo-agent-lab-vcluster (seo-agent-42-lab-vcluster.yaml);
+  # the namespaces, the agent's rights there, the quotas and the network rules are flow-runs-20-moks-lab.yaml (applied
+  # by k8s-deployments "Contabo k3s CI access"). Such a run takes the large size and a run slot.
   SEO_LAB_VCLUSTER_TEMPLATE: /etc/seo-agent/lab-vcluster/vcluster.yaml
-  SEO_LAB_VCLUSTER_NAMESPACE: moks-lab
+  SEO_LAB_VCLUSTER_NAMESPACES: moks-lab-1,moks-lab-2,moks-lab-3,moks-lab-4
   # The rootless BuildKit sidecar for `docker build` lines in sandbox runs (moks-cms D-239, D-262, KAN-100). On by the
   # owner 2026-12-14: seccomp/AppArmor Unconfined on that one container only, non-root, only SETUID/SETGID; the lab
   # container is unchanged. Image: the GHCR default (D-251). 1Gi memory and 2Gi of BuildKit state per build run, no CPU
@@ -570,8 +571,9 @@ spec:
     - to: [{ podSelector: { matchLabels: { app.kubernetes.io/component: lab-pool } } }]
       # Every shared-pool emulator's port (moks-cms D-243/D-245/D-251/D-259); the D-240 ones were missing.
       ports: [{ port: 389, protocol: TCP }, { port: 3000, protocol: TCP }, { port: 4222, protocol: TCP }, { port: 4317, protocol: TCP }, { port: 4318, protocol: TCP }, { port: 4566, protocol: TCP }, { port: 5556, protocol: TCP }, { port: 5672, protocol: TCP }, { port: 8080, protocol: TCP }, { port: 8082, protocol: TCP }, { port: 8085, protocol: TCP }, { port: 8086, protocol: TCP }, { port: 8123, protocol: TCP }, { port: 9000, protocol: TCP }, { port: 9090, protocol: TCP }, { port: 9092, protocol: TCP }, { port: 9200, protocol: TCP }, { port: 15672, protocol: TCP }]
-    # The run's own Kubernetes cluster (moks-cms D-302): a vCluster control plane's API port in namespace moks-lab.
-    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: moks-lab } }, podSelector: { matchLabels: { app: vcluster } } }]
+    # The run's own Kubernetes cluster (moks-cms D-302, D-325): a vCluster control plane's API port in its slot namespace
+    # (SEO_LAB_VCLUSTER_NAMESPACES).
+    - to: [{ namespaceSelector: { matchExpressions: [{ key: kubernetes.io/metadata.name, operator: In, values: [moks-lab-1, moks-lab-2, moks-lab-3, moks-lab-4] }] }, podSelector: { matchLabels: { app: vcluster } } }]
       ports: [{ port: 8443, protocol: TCP }]
 ---
 # Lab research pods (moks-cms D-232): egress ONLY to kube-dns, seo-agent:8080 (the run's research tools over MCP and the
