@@ -16,6 +16,7 @@ belongs to; each group is applied on its own, and `scripts/manifests.sh <group>`
 |---|---|
 | `00-namespace.yaml` | Namespace `jithendar` |
 | `30-jithendar-com.yaml` | Deployment (no replica count: KEDA's, `35-autoscaling.yaml`), Service, Service `jithendar-com-internal` (SEO agent callbacks, port 9465, never routed publicly), PodDisruptionBudget, NetworkPolicy `jithendar-com`, NetworkPolicy `jithendar-com-cache-bus` (egress to the Valkey pods, pod port 6380 only) |
+| `31-page-cache.yaml` | Deployment, Service and NetworkPolicy `page-cache`: the shared page cache, a small Valkey of the site's own (384 MB, nothing on disk, least used pages dropped; moks-cms D-329), and NetworkPolicy `jithendar-com-page-cache` (web and worker egress to it, port 6379) |
 | `35-autoscaling.yaml` | KEDA ScaledObject `jithendar-com`: at least 2 pods, more on requests per second (Prometheus) or the web container's CPU; KEDA makes HPA `keda-hpa-jithendar-com` ("Autoscaling" below) |
 | `60-istio-routing.yaml` | Delegate VirtualService `jithendar-com-site`: the default route of the jithendar.com routing table in the miniKube repo (`deploy/minikube/istio/edge`, which also does www → apex, HTTP → HTTPS and compression). Strips client trace headers |
 | `70-observability.yaml` | Headless Service `jithendar-com-metrics` (Prometheus, port 9464) and Role/RoleBinding `alloy-logs`; see moks-cms `services/www/docs/OBSERVABILITY.md` |

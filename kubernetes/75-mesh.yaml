@@ -59,6 +59,8 @@ spec:
       values:
       - jithendar-com
       - jithendar-com-worker
+      # The shared page cache (31-page-cache.yaml, moks-cms D-329).
+      - page-cache
       - practice-dispatcher
       - practice-executor-api
       - seo-agent
