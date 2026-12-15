@@ -8,7 +8,7 @@ author: jithendar-dharmapuri
 category: kubernetes
 tags: [Let's Encrypt, cert-manager, k3s, Wildcard Certificate, DNS-01, Cloudflare, Kubernetes, TLS, Istio, Helm]
 contentType: tutorial
-status: published
+status: draft
 featuredImage:
   src: /images/lets-encrypt/lets-encrypt-k3s-architecture.png
   alt: "TLS on the mk4 k3s cluster. A Hetzner load balancer forwards ports 80 and 443 to the Istio ingress gateway, which terminates TLS with the Secret jithendar-com-gateway-tls. cert-manager uses the ClusterIssuer letsencrypt-dns and a Cloudflare API token to write a TXT record, Let's Encrypt looks it up and signs, and cert-manager writes the certificate into the Secret. A second Certificate in namespace jithendar holds the same names."
