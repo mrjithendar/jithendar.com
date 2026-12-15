@@ -151,6 +151,9 @@ data:
   # 2026-12-14. Owner delegated 2026-12-14.
   SEO_LAB_EMULATORS: all
   SEO_LAB_EMULATOR_MAX_RUNS: "4"
+  # Owner 2026-12-15: a block's output still matches its expected output at similarity 0.9 or more (moks-cms D-290
+  # KAN-125 lab check, D-299 KAN-134 weekly re-verify drift). Below it the block fails (lab check) or drifts (re-verify).
+  SEO_LAB_EXPECT_SIMILARITY: "0.9"
   # A throwaway Kubernetes cluster per lab run that asks for one (moks-cms D-302, KAN-130; owner 2026-12-14: vCluster
   # v0.38, "k8s" distro, in its own namespace moks-lab). The template is ConfigMap seo-agent-lab-vcluster
   # (seo-agent-42-lab-vcluster.yaml); the namespace, the agent's rights there, the quota and the network rules are
