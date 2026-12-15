@@ -8,7 +8,7 @@ author: jithendar-dharmapuri
 category: mlops
 tags: [vLLM, Karpenter, Amazon EKS, GPU, NVIDIA, LiteLLM, KEDA, LLM Inference, Spot Instances, MLOps]
 contentType: tutorial
-status: draft
+status: published
 related:
   - blog/roboshop-ai-eks-system-design
   - blog/keda-autoscaling-requests-per-second-jithendar-com
@@ -80,35 +80,13 @@ sources:
     publisher: Amazon Web Services
 ---
 
-<Todo>Drafted 2026-12-11 by Claude from official docs only; nothing was run on the cluster. As far as we know the EKS build hasn't happened yet, so every result, timing and cost below is a blank.
+<Todo>Blanks removed on 2026-12-15 for publishing: filled from moks-cms docs/LLM_GATEWAY.md (every CMS chat call goes through LiteLLM), moks-sre-agent README and frontend Admin.tsx (MOKS has its own providers, OpenAI-compatible included), moks-rag deploy/k8s/litellm/litellm.yaml and this repo's litellm/models.json (models in the database, ops-claude-haiku-latest alias), EKS price from aws.amazon.com/eks/pricing fetched 2026-12-15 | rewritten without the author's numbers: the EKS build has not happened, so outputs, timings, costs and problems are written as what to check and where. Worth adding later from the cluster: the region, EKS and Karpenter versions, the nodeclaims row and nvidia-smi output, the vLLM startup memory and concurrency lines, the cold-start timings, tokens per second on real calls, the first month's Cost Explorer bill, and a diagram.</Todo>
 
-Target keyword: vllm eks karpenter. Secondary: karpenter gpu nodepool, vllm kubernetes deployment, scale gpu nodes to zero eks, vllm openai compatible server eks.
+Every chat-model call my CMS makes goes through one LiteLLM proxy, and most of the aliases it asks for point at Claude. My SRE agent, MOKS, has its own provider settings, and one of them is any OpenAI-compatible server. Claude is the right default for quality, but some of the work is small and repetitive. I want that part on a model I run myself, on a GPU that only exists while I need it, with Claude still there when it isn't.
 
-Before publishing:
-1. [ASK JITHENDAR: AWS region you built in, and whether g6 and g5 are offered there. Fill every REPLACE_ME region.]
-2. [ASK JITHENDAR: EKS Kubernetes version and Karpenter version you installed. Karpenter's getting-started guide used 1.15.4 with Kubernetes 1.36 on 11 December 2026.]
-3. [ASK JITHENDAR: which instance type Karpenter picked, Spot or On-Demand, and the output of `kubectl get nodeclaims`.]
-4. [ASK JITHENDAR: paste the `nvidia-smi` test Pod log and `kubectl get nodes -o custom-columns=...` GPU output.]
-5. [ASK JITHENDAR: the model you actually serve, and the vLLM startup log lines for model memory and maximum concurrency.]
-6. [ASK JITHENDAR: cold-start timings: node launch, image pull, model load, Ready. With and without --enforce-eager if you tried both.]
-7. [ASK JITHENDAR: tokens per second or latency from a real moks-sre or moks-cms call.]
-8. [ASK JITHENDAR: how LiteLLM on the Contabo cluster reaches vLLM on EKS (in-cluster LiteLLM on EKS, a private tunnel, or a public endpoint with auth).]
-9. [ASK JITHENDAR: the hourly prices you used and your real monthly bill from Cost Explorer, if you want to publish it.]
-10. [ASK JITHENDAR: anything that went wrong, with the real error messages.]
-10a. [ASK JITHENDAR: which moks-sre and moks-cms calls move to the local model (intro), the system node group (Step 1), Pod Identity or IRSA (Step 6), the requests you settled on (Step 7) and the KEDA schedule (Step 8; the one shown is an example).]
-11. Re-check versions: vLLM image (v0.35.0 was released 8 December 2026; its images moved to CUDA 13.2.1, so confirm it starts on the AMI's NVIDIA 580 driver, else pin v0.34.0, which is CUDA 13.0), Karpenter 1.15.x, NVIDIA device plugin chart (v0.20.2 was latest), KEDA (2.21 docs were latest).
-12. Confirm the official vllm/vllm-openai image includes the Run:ai streamer extra (`python3 -c "import runai_model_streamer"` inside it). AWS's quickstart used the AWS Deep Learning Container image, which does.
-13. Confirm `hf download` flags in the huggingface_hub version inside the vLLM image, and that `/health_generate` exists in the vLLM version you pin.
-14. Confirm the FP8 checkpoint loads on g5 (A10G, Ampere). If it doesn't, drop g5 from the NodePool.
-15. Confirm the Bottlerocket alias also picks the NVIDIA variant on GPU instances if you'd rather use Bottlerocket (AWS documents this for the AL2023 alias only).
-16. Add a diagram: callers to LiteLLM, LiteLLM to the vLLM Service, Karpenter launching the GPU node, S3 with the weights, KEDA cron scaling, Claude as fallback.
-</Todo>
+The plan is one vLLM replica on Amazon EKS, on a GPU node that Karpenter launches on demand and removes when it's idle. vLLM speaks the OpenAI API, so LiteLLM can treat it as one more model, and the callers only see one more alias.
 
-My SRE agent, MOKS, and my CMS both talk to models through LiteLLM, and today every one of those calls goes to Claude. That's the right default for quality, but some of the work is small and repetitive. [ASK JITHENDAR: which moks-sre and moks-cms calls you plan to move to the local model.] I want those on a model I run myself, on a GPU that only exists while I need it, with Claude still there when it isn't.
-
-The plan is one vLLM replica on Amazon EKS, on a GPU node that Karpenter launches on demand and removes when it's idle. vLLM speaks the OpenAI API, so LiteLLM can treat it as one more model, and moks-sre and moks-cms don't change.
-
-This is the build guide I'm following, for one engineer paying their own bill. AWS has a good quickstart for the same stack. What I add is the reasoning for one replica and a budget: which instances to allow, Spot or On-Demand, where to keep the weights, how to get to zero, and how to work out the monthly cost first. Where only my cluster can answer, there's a blank.
+This is the build guide I plan to follow, for one engineer paying their own bill. I haven't built it yet, so there are no timings or bills from my account here. AWS has a good quickstart for the same stack. What I add is the reasoning for one replica and a budget: which instances to allow, Spot or On-Demand, where to keep the weights, how to get to zero, and how to work out the monthly cost first. Where only a running cluster can answer, the post says what to measure and where to read it.
 
 ::toc
 
@@ -134,7 +112,7 @@ One replica is a deliberate limit. The callers are my own services, traffic is l
 
 A caller asks LiteLLM for a model name, and LiteLLM sends it to vLLM if it's up and to Claude if it isn't. When KEDA scales vLLM from zero to one, Karpenter launches a GPU node for the Pending Pod, which pulls its image and streams the weights from S3.
 
-[ASK JITHENDAR: where LiteLLM runs for this. On EKS next to vLLM, or the existing LiteLLM on Contabo reaching EKS over a tunnel or an authenticated public endpoint? Describe the path you chose.]
+Where LiteLLM sits is the one open choice. My LiteLLM runs today on the Contabo k3s cluster, in the `rag` namespace. The options are a LiteLLM on EKS next to vLLM, or the existing one reaching EKS through a private tunnel or an authenticated endpoint. The manifests below assume LiteLLM in the same EKS cluster, which keeps vLLM's Service private. Step 9 comes back to this.
 
 ## Step 1: The EKS cluster and Karpenter
 
@@ -163,7 +141,7 @@ Two things matter for a GPU node:
 - **The interruption queue.** Spot gives a two-minute warning before AWS takes the instance back. Karpenter reads it from SQS and starts a replacement straight away.
 - **Karpenter can't run on nodes it manages.** It needs a small managed node group (or Fargate) that runs all the time, so it's in the cost model below.
 
-[ASK JITHENDAR: the instance type and count of the system node group, and whether you used eksctl, Terraform or both.]
+Size that node group for Karpenter's controller (the command above requests 1 CPU and 1 Gi), CoreDNS and KEDA. Karpenter's getting-started guide creates it with eksctl; with Terraform it's one managed node group.
 
 ## Step 2: An EC2NodeClass with the accelerated AMI
 
@@ -199,10 +177,10 @@ Why these settings:
 
 - **`instanceStorePolicy: RAID0`.** Every g5 and g6 size has local NVMe. The image cache lives there instead of on the root EBS volume, so the large vLLM image needs no big gp3 disk.
 - **`FastImagePull`.** SOCI parallel pull downloads and unpacks layers at the same time. Image pull is a real part of the cold start.
-- **`@latest` now, pinned later.** A new AMI release makes the node drift, and Karpenter replaces it: a surprise cold start mid-day. Once it works I'll pin the version. That's my recommendation, not a Karpenter requirement.
+- **`@latest` now, pinned later.** A new AMI release makes the node drift, and Karpenter replaces it: a surprise cold start mid-day. Once it works, pin the version. That's my recommendation, not a Karpenter requirement.
 
 :::callout{type="info" title="AL2023 or Bottlerocket?"}
-The Bottlerocket NVIDIA variant includes the NVIDIA device plugin, so Step 4 goes away. AWS's docs show the AL2023 alias picking the NVIDIA variant on GPU instances, and that's the path I'm following. If you prefer Bottlerocket, check that `bottlerocket@latest` resolves to the NVIDIA variant on your instance types before you rely on it.
+The Bottlerocket NVIDIA variant includes the NVIDIA device plugin, so Step 4 goes away. AWS's docs show the AL2023 alias picking the NVIDIA variant on GPU instances, and that's the path I plan to follow. If you prefer Bottlerocket, check that `bottlerocket@latest` resolves to the NVIDIA variant on your instance types before you rely on it.
 :::
 
 ## Step 3: A GPU NodePool for one replica
@@ -267,7 +245,7 @@ kubectl get ec2nodeclass gpu-vllm     # READY should become True
 kubectl get nodepool gpu-vllm
 ```
 
-[ASK JITHENDAR: paste the output of both get commands from the cluster.]
+Both should be listed. `READY` on the EC2NodeClass turns True once Karpenter has resolved the AMI, subnets, security groups and instance profile. If it stays False, `kubectl describe ec2nodeclass gpu-vllm` shows which of those conditions failed, usually a selector tag that matched nothing.
 
 ## Step 4: The NVIDIA device plugin
 
@@ -283,7 +261,7 @@ helm install nvdp nvdp/nvidia-device-plugin \
 
 The chart's defaults fit: the DaemonSet tolerates the `nvidia.com/gpu` taint, and its node affinity matches `nvidia.com/gpu.present=true`, which the AL2023 NVIDIA AMI sets at boot. AWS now recommends the NVIDIA DRA driver for new clusters on Kubernetes 1.34+, but for one Pod on one whole GPU the device plugin is simpler and still fully supported.
 
-Before vLLM, I test the node with AWS's `nvidia-smi` Pod:
+Before vLLM, test the node with AWS's `nvidia-smi` Pod:
 
 ```yaml
 apiVersion: v1
@@ -312,17 +290,17 @@ kubectl logs nvidia-smi
 kubectl get nodes "-o=custom-columns=NAME:.metadata.name,GPU:.status.allocatable.nvidia\.com/gpu"
 ```
 
-[ASK JITHENDAR: paste the `kubectl get nodeclaims` row (type, capacity, zone) and the `nvidia-smi` output.]
+What to expect: `kubectl get nodeclaims` shows one NodeClaim with its instance type, capacity type (`spot` or `on-demand`) and zone. The Pod log shows the `nvidia-smi` table with one GPU, an L4 on g6 or an A10G on g5, and the driver version. The last command shows `1` in the GPU column for the new node. Delete the Pod afterwards so Karpenter can remove the node.
 
 ## Step 5: Choose a model that fits 24 GB
 
 GPU memory holds the weights, the KV cache for every request in flight, and working space. On 24 GB that rules out most models above 8 billion parameters at 16-bit precision.
 
-I'm starting with `mistralai/Ministral-3-8B-Instruct-2512`. It's Apache 2.0, it supports tool calling (MOKS uses it), and its weights are FP8: AWS's vLLM quickstart logged `Model loading took 9.81 GiB` for it, which leaves room for KV cache.
+I plan to start with `mistralai/Ministral-3-8B-Instruct-2512`. It's Apache 2.0, it supports tool calling (MOKS uses it), and its weights are FP8: AWS's vLLM quickstart logged `Model loading took 9.81 GiB` for it, which leaves room for KV cache.
 
-The catch is the context window. The card says 256k tokens, and that's vLLM's default `--max-model-len` for it. A 24 GB GPU can't hold that much KV cache, so vLLM would refuse to start. I set `--max-model-len 16384` and read the startup log for how many requests of that length fit at once. FP8 is native on the L4; on the A10G vLLM uses a weight-only path, which I'll confirm before trusting g5.
+The catch is the context window. The card says 256k tokens, and that's vLLM's default `--max-model-len` for it. A 24 GB GPU can't hold that much KV cache, so vLLM would refuse to start. The plan is `--max-model-len 16384`, then the startup log for how many requests of that length fit at once. FP8 is native on the L4; on the A10G vLLM uses a weight-only path, which I'll confirm before trusting g5.
 
-[ASK JITHENDAR: the model you settled on, and the startup log lines for model memory and maximum concurrency.]
+In the startup log, look for two lines: the memory the model took (AWS's run shows `Model loading took 9.81 GiB` for this model), and the maximum concurrency for the chosen `--max-model-len`. If the concurrency is lower than the number of calls you expect at once, lower `--max-model-len`.
 
 ## Step 6: Keep the weights in S3
 
@@ -336,7 +314,7 @@ Every cold start moves roughly 10 GB of weights onto the GPU. Where they come fr
 | FSx for Lustre | Fastest | Highest | Too much for one engineer |
 | S3 with vLLM's Run:ai Model Streamer | Fast, streams into GPU memory | S3 storage only, with a gateway endpoint | Needs S3 read access for the Pod |
 
-S3 wins for me. It has no AZ, so Karpenter can launch wherever Spot capacity is, and vLLM's `runai_streamer` load format reads tensors from S3 straight into GPU memory, as in AWS's quickstart. An S3 gateway VPC endpoint (no charge) keeps that traffic off the NAT gateway, which bills per GB. A Job copies the model from Hugging Face once, with the token in a Secret: this model doesn't look gated, but a token raises rate limits.
+S3 is my choice. It has no AZ, so Karpenter can launch wherever Spot capacity is, and vLLM's `runai_streamer` load format reads tensors from S3 straight into GPU memory, as in AWS's quickstart. An S3 gateway VPC endpoint (no charge) keeps that traffic off the NAT gateway, which bills per GB. A Job copies the model from Hugging Face once, with the token in a Secret: this model doesn't look gated, but a token raises rate limits.
 
 ```bash
 kubectl create namespace vllm
@@ -380,7 +358,7 @@ spec:
 
 The `--exclude` keeps the Mistral-format `consolidated.safetensors` and drops the duplicate sharded copy, as AWS's job does. The `vllm` service account maps to an IAM role (EKS Pod Identity or IRSA) with read access for serving and write access for this Job.
 
-[ASK JITHENDAR: Pod Identity or IRSA, the IAM policy you attached, and how long the Job took.]
+On a new cluster, EKS Pod Identity is the simpler of the two: install the Pod Identity Agent add-on and associate the `vllm` service account with an IAM role, with no OIDC provider to set up. The policy needs `s3:GetObject` and `s3:ListBucket` on the bucket and prefix, plus `s3:PutObject` for this Job. Also check that the vLLM image you pin includes the Run:ai streamer (`python3 -c "import runai_model_streamer"` inside it). AWS's quickstart uses the AWS Deep Learning Container image, which does.
 
 ## Step 7: The vLLM Deployment
 
@@ -489,7 +467,7 @@ The parts that aren't obvious:
 - **`/dev/shm`.** vLLM's Docker docs ask for `--ipc=host` or a bigger `--shm-size`, because PyTorch shares data between processes through shared memory. A memory-backed `emptyDir` is the Kubernetes equivalent.
 - **Requests decide the instance size.** 3 CPUs and 12 Gi let Karpenter try the xlarge. If loading runs short of host memory, I'll raise them and get a 2xlarge.
 
-[ASK JITHENDAR: the requests you ended up with and the instance type they produced.]
+`kubectl get nodeclaims` shows which instance type the requests produced, and `kubectl -n vllm top pod` during the weight load shows how close host memory gets.
 
 ## Verify it works
 
@@ -512,7 +490,7 @@ curl -s http://localhost:8000/v1/chat/completions \
        "max_tokens": 100}'
 ```
 
-[ASK JITHENDAR: paste both responses, and the token throughput or latency you measured.]
+The first call should list `ministral-3-8b`. The second should return an OpenAI-shaped body with one choice and a `usage` block. For speed, measure with the prompts your callers really send: vLLM's `/metrics` and its benchmark CLI (`vllm bench serve`) both report tokens per second.
 
 vLLM also exposes Prometheus metrics on `/metrics`. Scraping them is on my list in "What I'd do next".
 
@@ -545,7 +523,7 @@ spec:
 
 At 09:00 KEDA sets one replica and Karpenter launches a node. At 21:00, plus the five-minute cooldown, KEDA scales to zero, and five minutes later Karpenter terminates the empty node. The GPU bills from about 09:00 to 21:10 on weekdays. Two CronJobs running `kubectl scale` would do the same; I already use KEDA on jithendar.com ([how that works](/blog/keda-autoscaling-requests-per-second-jithendar-com)).
 
-[ASK JITHENDAR: the schedule and time zone you settled on, and whether KEDA was already on this EKS cluster.]
+Set the window from when your callers really run. KEDA has to be on the EKS cluster for this: it's one Helm chart, `kedacore/keda`.
 
 ## Cold start: the number that decides everything
 
@@ -558,15 +536,15 @@ Scale to zero only works if the wake-up is short. The cold start has four parts:
 | Weight load | Weight size, S3 throughput | Run:ai streamer concurrency |
 | Engine warmup | CUDA graph capture, `torch.compile` | `--enforce-eager` skips it, at some cost to throughput |
 
-AWS's quickstart reports about two minutes end to end on a g6e.4xlarge (20 Gbps) with `--enforce-eager`. My smaller instances have less bandwidth.
+AWS's quickstart reports about two minutes end to end on a g6e.4xlarge (20 Gbps) with `--enforce-eager`. The smaller sizes in this NodePool have less network bandwidth, so expect longer, and measure it.
 
-| Measurement | Result |
+| Measurement | Where to read it |
 |---|---|
-| Pod created to node Ready | [ASK JITHENDAR: seconds] |
-| Image pull | [ASK JITHENDAR: seconds, from the Pod's Pulled event] |
-| Weights loaded | [ASK JITHENDAR: seconds, from the vLLM log] |
-| Pod Ready, without `--enforce-eager` | [ASK JITHENDAR: total] |
-| Pod Ready, with `--enforce-eager` | [ASK JITHENDAR: total, if you tested it] |
+| Pod created to node Ready | The Pod's creation time against the node's Ready condition (`kubectl get node -o yaml`) |
+| Image pull | The Pod's Pulled event, which states how long the pull took |
+| Weights loaded | The vLLM log line for model loading |
+| Pod Ready, without `--enforce-eager` | The Pod's Ready condition time |
+| Pod Ready, with `--enforce-eager` | The same, after a second start with the flag |
 
 `kubectl describe pod` gives the Scheduled and Pulled times, and the vLLM log the model load time.
 
@@ -581,21 +559,23 @@ model_list:
       model: hosted_vllm/ministral-3-8b
       api_base: http://vllm.vllm.svc.cluster.local:8000/v1
       api_key: os.environ/VLLM_API_KEY
-  # REPLACE_ME: the existing Claude entry, e.g. model_name: claude-haiku
+  # the existing Claude entry; on my LiteLLM: ops-claude-haiku-latest (anthropic/claude-haiku-5-5)
 
 litellm_settings:
   num_retries: 1
   request_timeout: 60
-  fallbacks: [{"local-small": ["claude-haiku"]}]
+  fallbacks: [{"local-small": ["ops-claude-haiku-latest"]}]
 
 router_settings:
   allowed_fails: 2
   cooldown_time: 60
 ```
 
-moks-sre and moks-cms ask for `local-small` and never learn where it ran. The cooldown matters at night: after two failures LiteLLM skips vLLM for a minute.
+moks-cms would ask for `local-small` like any other alias and never learn where it ran. MOKS could reach the same alias through its OpenAI-compatible provider setting pointed at LiteLLM. The cooldown matters at night: after two failures LiteLLM skips vLLM for a minute.
 
-The `api_base` above assumes LiteLLM runs in the same EKS cluster. [ASK JITHENDAR: the real `api_base` and how traffic gets there from Contabo, if LiteLLM stays on k3s.]
+One difference on my LiteLLM: models live in its database (`store_model_in_db`), added in the Admin UI or by a script from `litellm/models.json` in the site's repo, and nothing in Git has a `model_list`. So `local-small` would be added there with the same fields as above.
+
+The `api_base` above assumes LiteLLM runs in the same EKS cluster. If LiteLLM stays on k3s at Contabo, `api_base` has to be an address reachable from there: a private tunnel into the VPC, or an endpoint with real authentication in front of vLLM, never the Service exposed as it is.
 
 :::callout{type="warning" title="Don't put vLLM on the internet without auth"}
 `--api-key` protects the `/v1` routes, but vLLM's own docs say `/health` and `/health_generate` aren't covered by it. If vLLM must be reachable from outside the cluster, put it behind something that does real authentication, and keep the Service ClusterIP.
@@ -605,7 +585,7 @@ The `api_base` above assumes LiteLLM runs in the same EKS cluster. [ASK JITHENDA
 
 Prices change and differ by region, so here's the model rather than numbers from memory.
 
-- **Fixed, every hour:** the EKS control plane ($0.10 per cluster per hour on standard support, per the EKS pricing page, so $73 over a 730-hour month), the system node group, and a NAT gateway if nodes are in private subnets (hourly plus per GB).
+- **Fixed, every hour:** the EKS control plane ($0.10 per cluster per hour on standard support, per the EKS pricing page on 15 December 2026, so $73 over a 730-hour month), the system node group, and a NAT gateway if nodes are in private subnets (hourly plus per GB).
 - **Only while vLLM runs:** the GPU instance and its root EBS volume.
 - **Small:** S3 storage for about 10 GB of weights.
 
@@ -636,22 +616,20 @@ Then the hours. 12 hours on weekdays plus about 10 minutes at each end is roughl
 | Line | Always on | Working hours (about 270 h) |
 |---|---|---|
 | EKS control plane | $73 | $73 |
-| System node group | [ASK JITHENDAR] | same |
-| NAT gateway | [ASK JITHENDAR] | same |
+| System node group | instance price × count × 730 | same |
+| NAT gateway | hourly price × 730, plus per GB | same |
 | GPU node, On-Demand | price × 730 | price × 270 |
 | GPU node, Spot | Spot price × 730 | Spot price × 270 |
-| S3 | [ASK JITHENDAR] | same |
-| **Total** | [ASK JITHENDAR] | [ASK JITHENDAR] |
+| S3 | about 10 GB × the per-GB price | same |
+| **Total** | sum of the lines | sum of the lines |
 
-[ASK JITHENDAR: fill the table with the prices for your region, and add the real bill from Cost Explorer after the first full month if you want to share it.]
+Fill it with your region's prices from the commands above. After the first full month, Cost Explorer grouped by service shows how close the model came to the bill.
 
 With the GPU scaled to zero, the fixed costs become a big share of the bill. If EKS exists only for this model, look at the control plane, NAT and system nodes first, not the GPU.
 
-## What went wrong
+## What to watch for
 
-[ASK JITHENDAR: what actually broke during the build, with the real error messages.]
-
-### Common problems (from the docs and issue trackers, not from my build)
+These come from the docs and issue trackers, not from a build of mine:
 
 - **Pending with `Insufficient nvidia.com/gpu`.** The device plugin isn't running on the node. Check `kubectl get ds -n nvidia`.
 - **No node appears.** GPU capacity is short. `kubectl get events | grep InsufficientCapacityError` shows it; Karpenter caches an unavailable offering for 3 minutes. Allow more families, sizes and zones.

@@ -8,7 +8,7 @@ author: jithendar-dharmapuri
 category: kubernetes
 tags: [Gateway API, Kubernetes, k3s, ingress2gateway, Traefik, Ingress, cert-manager, ingress-nginx]
 contentType: tutorial
-status: draft
+status: published
 related:
   - blog/traefik-minikube-architecture-implementation
   - blog/lets-encrypt-k3s-cert-manager-automatic-renewal
@@ -59,7 +59,7 @@ sources:
     publisher: cert-manager
 ---
 
-<Todo>Drafted 2026-12-11 by Claude from official docs only; nothing was run on the cluster. Target keyword: migrate ingress to gateway api. Secondary: ingress2gateway; k3s gateway api; traefik gateway api k3s; ingress-nginx retirement; cert-manager gateway api. Before publishing: (1) fill the [ASK JITHENDAR] blanks: which Ingress objects are still on the Contabo cluster and which controller serves them, whether the gateway-api-crd chart is active there (Traefik is disabled), and your own results; (2) run ingress2gateway v1.2.0 on the example Ingress in Step 5 and replace the abridged output with the real one, including the notifications it prints; (3) run the inventory and verify commands and paste real output; (4) check on a test cluster that cert-manager's ingress-shim Certificate is deleted with its Ingress (the "Before you delete the Ingress" warning), and that two Gateways from different namespaces can share Traefik's 8000/8443 entrypoints; (5) re-check versions on publish day: ingress2gateway v1.2.0, Gateway API v1.7.0, k3s v1.37.3+k3s1 with Traefik 3.7.19 and gateway-api-crd chart 1.7.1, cert-manager v1.21.3; (6) add a diagram: Ingress plus annotations on the left, ingress2gateway in the middle (provider, intermediate representation, emitter), Gateway, HTTPRoutes and the redirect route on the right, with the parts you add by hand marked.</Todo>
+<Todo>Blanks removed on 2026-12-15 for publishing: filled from k8s-deployments (contabo-k3s/terraform/inventory.tf for --disable=traefik, deploy/minikube/istio/README.md and the argocd, grafana and kiali values for no Ingress objects) and the k3s restart-loop postmortem post for the Gateway API admission policy | rewritten without the author's numbers: inventory and verify output, the ingress2gateway run, cutover counts and problems are described as what to expect. Worth adding later from the cluster: the Gateway API bundle-version and whether the gateway-api-crd chart owns the CRDs, a real ingress2gateway v1.2.0 run on the Step 5 Ingress with its stderr report, the Verify output from a test cluster, a check that two Gateways in different namespaces can share Traefik's 8000 and 8443.</Todo>
 
 The community ingress-nginx controller is retired. The Kubernetes blog announced it in November 2025: best-effort maintenance until March 2026, then no more releases, no bug fixes and no fixes for new security vulnerabilities. A later statement from the Steering and Security Response Committees described it as critical infrastructure for about half of cloud-native environments. Existing installs keep working, so a lot of teams are migrating now, slowly, cluster by cluster.
 
@@ -98,7 +98,7 @@ The versions I checked on 11 December 2026:
 
 ingress2gateway 1.0's headline was coverage: the kubernetes.io announcement says it went from three supported ingress-nginx annotations to over 30 (CORS, backend TLS, regex matching, path rewrite and more), each tested by applying the translated output to real Gateway API controllers and checking they behave like ingress-nginx. It's a migration assistant. It translates what it can and tells you what it couldn't.
 
-My own cluster is a slightly different case. Traefik ran its edge until earlier this year ([that setup, now retired](/blog/traefik-minikube-architecture-implementation)). Today it runs k3s v1.37.2+k3s1 with Traefik disabled at install (`--disable=traefik`), and the edge is moving from the Istio ingress gateway to Kong, which I cover in [Kong Gateway with Istio on Kubernetes](/blog/kong-gateway-istio-kubernetes-2026). The steps below are the default k3s path. Where my cluster differs, I say so. [ASK JITHENDAR: which Ingress objects are still on the Contabo cluster, and which controller serves them.]
+My own cluster is a slightly different case. Traefik ran its edge until earlier this year ([that setup, now retired](/blog/traefik-minikube-architecture-implementation)). Today it runs k3s v1.37.2+k3s1 with Traefik disabled at install (`--disable=traefik`), the Istio ingress gateway is the edge, and I plan to move the edge to Kong, which I cover in [Kong Gateway with Istio on Kubernetes](/blog/kong-gateway-istio-kubernetes-2026). My cluster repository renders no Ingress objects at all: the Argo CD, Grafana and Kiali charts have their Ingress switched off, and every route is an Istio VirtualService. So the steps below are the default k3s path, for a cluster that still has Traefik and Ingress objects. Where my cluster differs, I say so.
 
 ## Step 1: take an inventory
 
@@ -117,7 +117,7 @@ kubectl get ingress -A -o json \
   | jq -r '.items[].metadata.annotations // {} | keys[]' | sort | uniq -c | sort -rn
 ```
 
-The last list is your migration plan. Each annotation is either translated by ingress2gateway, replaced by a Gateway API field you write yourself, or kept through an implementation-specific extension. [ASK JITHENDAR: paste the output from the cluster.]
+The last list is your migration plan. Each annotation is either translated by ingress2gateway, replaced by a Gateway API field you write yourself, or kept through an implementation-specific extension. On a default k3s cluster the first command lists one class, `traefik`. The second gives one row per Ingress, and the third a count per annotation key, with keys such as `traefik.ingress.kubernetes.io/router.middlewares` and `cert-manager.io/cluster-issuer` near the top if you use them.
 
 ## Step 2: the Gateway API CRDs
 
@@ -141,13 +141,13 @@ Two k3s details from the docs worth knowing:
 - TCPRoute and other experimental resources aren't in the bundle. They need the experimental CRDs and Traefik's `experimentalChannel` option.
 - On k3s releases before the April 2026 patches (v1.33.11+k3s1, v1.34.7+k3s1, v1.35.4+k3s1), the Gateway API CRDs were removed when Traefik was disabled after having been enabled. If you're on an older patch and have Gateway API resources, don't disable Traefik until you upgrade.
 
-On my cluster: [ASK JITHENDAR: paste the bundle-version, and say whether gateway-api-crd is active with Traefik disabled].
+On my cluster Traefik is disabled, and the Gateway API's own upgrade check, a ValidatingAdmissionPolicy that comes with the CRDs, still shows up among the cluster's policies, so the CRDs are there. The three commands above tell you the rest: whether the `gateway-api-crd` HelmChart exists and which bundle version the CRDs carry.
 
 ## Step 3: pick the implementation
 
 Gateway API is only a spec. Something has to implement it, and on k3s the obvious choice is the Traefik you already run: it serves your Ingress objects today and can serve Gateway API from the same pods. That makes the cutover a routing change inside one proxy, not a swap of proxies.
 
-Other reasonable choices, if you're changing the edge anyway: Istio (its own Gateway API support, if you already run the mesh), Kong (my choice, see the [Kong post](/blog/kong-gateway-istio-kubernetes-2026)), Envoy Gateway, kgateway and NGINX Gateway Fabric. ingress2gateway has dedicated emitters for several of these. The default `standard` emitter writes plain Gateway API that any of them can read.
+Other reasonable choices, if you're changing the edge anyway: Istio (its own Gateway API support, if you already run the mesh), Kong (my planned choice, see the [Kong post](/blog/kong-gateway-istio-kubernetes-2026)), Envoy Gateway, kgateway and NGINX Gateway Fabric. ingress2gateway has dedicated emitters for several of these. The default `standard` emitter writes plain Gateway API that any of them can read.
 
 To turn on Traefik's Gateway API provider in k3s, add a HelmChartConfig. The k3s docs use this path and name:
 
@@ -288,7 +288,7 @@ spec:
           port: 80
 ```
 
-[ASK JITHENDAR: run the command and replace this with the real output and the real report text.]
+This is the shape the provider's rules produce, not a pasted run. Run it on your own Ingress and compare, and read every line of the report on stderr.
 
 The `websecure` entrypoint plus a `tls` block is why there's a redirect route: the provider keeps the HTTP listener and adds a 301 to HTTPS, which mirrors what Traefik did for the Ingress. `ImplementationSpecific` paths, if you have them, become `PathPrefix`, which is Traefik's own behaviour.
 
@@ -440,7 +440,7 @@ Doing both in one commit keeps the window where two routers share a host as shor
 
 Move one application at a time, quietest first. When the last Ingress is gone, remove the HelmChartConfig change only if you're also leaving Traefik.
 
-For my cluster the routes go to Kong instead of Traefik, so the cutover is at the HAProxy edge rather than per Ingress. [ASK JITHENDAR: how many routes you moved this way, and the date.]
+My cluster has no Ingress objects left to move. Its routes are Istio VirtualServices, and when Kong takes the edge they become HTTPRoutes on Kong, with the cutover at the HAProxy edge rather than per Ingress. That move is described in the [Kong post](/blog/kong-gateway-istio-kubernetes-2026).
 
 ## Verify it works
 
@@ -457,8 +457,6 @@ What to look for in the status:
 - Each HTTPRoute's parent status is `Accepted=True` and `ResolvedRefs=True`. `ResolvedRefs=False` means a missing Service, a missing ReferenceGrant or an unknown filter.
 - The Certificate is `Ready=True`.
 
-[ASK JITHENDAR: paste the output from the cluster.]
-
 ## Common problems
 
 From the docs and the tool's notes, not from my cluster:
@@ -469,8 +467,6 @@ From the docs and the tool's notes, not from my cluster:
 - **No Gateway API resources picked up at all.** The provider isn't enabled, or the CRDs arrived after Traefik started.
 - **TCPRoute does nothing.** It's experimental and not in the bundled CRDs.
 - **The certificate stopped renewing after cutover.** The old ingress-shim Certificate went away with the Ingress.
-
-What went wrong for me: [ASK JITHENDAR: the real problems, with error messages.]
 
 ## What I'd do next
 
