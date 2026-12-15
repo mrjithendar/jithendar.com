@@ -1,4 +1,4 @@
-"""The lab's throwaway vCluster per run (moks-cms D-302, D-324, KAN-130): the template the SEO agent makes each cluster
+"""The lab's throwaway vCluster per run (moks-cms D-302, D-325, KAN-130): the template the SEO agent makes each cluster
 from, the slot namespaces moks-lab-1..N (one per run slot) with the agent's rights there, their quotas and network
 rules, and how the agent reaches them."""
 
@@ -36,7 +36,7 @@ SANDBOX = yaml.safe_load(one(AGENT, "ConfigMap", "seo-agent-lab-jobs")["data"]["
 TEMPLATE = {d["kind"]: d for d in yaml.safe_load_all(one(TEMPLATE_FILE, "ConfigMap", "seo-agent-lab-vcluster")["data"]["vcluster.yaml"]) if d}
 VCLUSTER_CONFIG = yaml.safe_load(TEMPLATE["Secret"]["stringData"]["config.yaml"])
 POD = TEMPLATE["Deployment"]["spec"]["template"]["spec"]
-# One slot namespace per run slot (D-324: vCluster allows one cluster per namespace).
+# One slot namespace per run slot (D-325: vCluster allows one cluster per namespace).
 SLOTS = CONFIG["SEO_LAB_VCLUSTER_NAMESPACES"].split(",")
 
 

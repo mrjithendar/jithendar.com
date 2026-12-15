@@ -97,14 +97,14 @@ kubectl -n keda logs deploy/keda-operator -c keda-operator --tail=50
 monitoring's AuthorizationPolicy in the miniKube repo). Pods `Pending` after a scale-up: no worker has the room the
 topology spread allows.
 
-## The lab's throwaway Kubernetes clusters (moks-cms D-302, D-324, KAN-130)
+## The lab's throwaway Kubernetes clusters (moks-cms D-302, D-325, KAN-130)
 
 A lab run that asks for a cluster (`cluster="vcluster"` on a sandbox block, or `lab:cluster=vcluster` in the command)
 gets one vCluster of its own (v0.38.0, "k8s" distro: a real API server and controller manager in one unprivileged
 pod), made by `seo-agent` before the run's Job and deleted after the run. The lab pod gets its kubeconfig (KUBECONFIG
 is set) and is cluster-admin there only. Owner 2026-12-14: in lab namespaces of their own, so the rights a vCluster
 needs (Secrets, pods, exec in its namespace) reach nothing of the site's. vCluster allows one cluster per namespace, so
-there is one slot namespace per run slot, `moks-lab-1`..`moks-lab-4` (D-324): a run takes a free slot (no `lab-vc-*`
+there is one slot namespace per run slot, `moks-lab-1`..`moks-lab-4` (D-325): a run takes a free slot (no `lab-vc-*`
 Service or Deployment and no running pod in it) or waits for one within `SEO_LAB_START_TIMEOUT_SECONDS`, else it is
 "not verified". The old single namespace `moks-lab` (D-302) is unused; delete it by hand.
 

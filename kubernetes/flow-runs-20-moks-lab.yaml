@@ -1,4 +1,4 @@
-# The lab's throwaway Kubernetes clusters (moks-cms D-302, D-324, KAN-130): one vCluster per lab run that asks for one
+# The lab's throwaway Kubernetes clusters (moks-cms D-302, D-325, KAN-130): one vCluster per lab run that asks for one
 # (cluster="vcluster"), made by the SEO agent (Deployment seo-agent, namespace jithendar) and deleted after the run.
 # Owner 2026-12-14: vCluster v0.38 with the "k8s" distro, in namespaces of their own, so the wide rights a vCluster needs
 # in its namespace (Secrets, pods, exec) reach nothing of the site's. vCluster refuses a second virtual cluster in one

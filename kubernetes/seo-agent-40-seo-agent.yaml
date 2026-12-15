@@ -154,7 +154,7 @@ data:
   # Owner 2026-12-15: a block's output still matches its expected output at similarity 0.9 or more (moks-cms D-290
   # KAN-125 lab check, D-299 KAN-134 weekly re-verify drift). Below it the block fails (lab check) or drifts (re-verify).
   SEO_LAB_EXPECT_SIMILARITY: "0.9"
-  # A throwaway Kubernetes cluster per lab run that asks for one (moks-cms D-302, D-324, KAN-130; owner 2026-12-14:
+  # A throwaway Kubernetes cluster per lab run that asks for one (moks-cms D-302, D-325, KAN-130; owner 2026-12-14:
   # vCluster v0.38, "k8s" distro, in lab namespaces of their own). vCluster allows one cluster per namespace, so there
   # is one slot namespace per run slot (SEO_LAB_EMULATOR_MAX_RUNS); a run takes a free one or waits for one within
   # SEO_LAB_START_TIMEOUT_SECONDS. The template is ConfigMap seo-agent-lab-vcluster (seo-agent-42-lab-vcluster.yaml);
@@ -571,7 +571,7 @@ spec:
     - to: [{ podSelector: { matchLabels: { app.kubernetes.io/component: lab-pool } } }]
       # Every shared-pool emulator's port (moks-cms D-243/D-245/D-251/D-259); the D-240 ones were missing.
       ports: [{ port: 389, protocol: TCP }, { port: 3000, protocol: TCP }, { port: 4222, protocol: TCP }, { port: 4317, protocol: TCP }, { port: 4318, protocol: TCP }, { port: 4566, protocol: TCP }, { port: 5556, protocol: TCP }, { port: 5672, protocol: TCP }, { port: 8080, protocol: TCP }, { port: 8082, protocol: TCP }, { port: 8085, protocol: TCP }, { port: 8086, protocol: TCP }, { port: 8123, protocol: TCP }, { port: 9000, protocol: TCP }, { port: 9090, protocol: TCP }, { port: 9092, protocol: TCP }, { port: 9200, protocol: TCP }, { port: 15672, protocol: TCP }]
-    # The run's own Kubernetes cluster (moks-cms D-302, D-324): a vCluster control plane's API port in its slot namespace
+    # The run's own Kubernetes cluster (moks-cms D-302, D-325): a vCluster control plane's API port in its slot namespace
     # (SEO_LAB_VCLUSTER_NAMESPACES).
     - to: [{ namespaceSelector: { matchExpressions: [{ key: kubernetes.io/metadata.name, operator: In, values: [moks-lab-1, moks-lab-2, moks-lab-3, moks-lab-4] }] }, podSelector: { matchLabels: { app: vcluster } } }]
       ports: [{ port: 8443, protocol: TCP }]

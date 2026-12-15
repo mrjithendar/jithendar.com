@@ -2,7 +2,7 @@
 # distro) rendered once by scripts/lab-vcluster/render.sh from scripts/lab-vcluster/values.yaml, with release name
 # lab-vc-run in namespace moks-lab-1. The SEO agent reads it (SEO_LAB_VCLUSTER_TEMPLATE), replaces lab-vc-run with a
 # run's own name and lab-vc-run.moks-lab-1 with <name>.<slot>, makes the Service, the config Secret and the Deployment
-# in a free slot namespace (moks-cms D-324; kubernetes/flow-runs-20-moks-lab.yaml: the namespaces, the ServiceAccounts,
+# in a free slot namespace (moks-cms D-325; kubernetes/flow-runs-20-moks-lab.yaml: the namespaces, the ServiceAccounts,
 # the agent's rights there, the quotas and the network rules), and deletes the Service
 # after the run, which deletes everything the cluster made. Do not edit by hand: change values.yaml, render, paste.
 # Images: only the GHCR copies (moks-cms .github/lab-emulator-images.txt), pinned by digest.

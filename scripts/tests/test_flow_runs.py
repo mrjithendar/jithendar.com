@@ -153,7 +153,7 @@ class RunPod(unittest.TestCase):
     def test_no_policy_selects_every_pod_of_the_shared_namespace(self) -> None:
         for path in KUBERNETES.glob("*.yaml"):
             for d in documents(path.name):
-                # The vCluster slots moks-lab-N (moks-cms D-302, D-324) hold nothing else: their policies cover every pod there.
+                # The vCluster slots moks-lab-N (moks-cms D-302, D-325) hold nothing else: their policies cover every pod there.
                 if d.get("kind") == "NetworkPolicy" and not str(d["metadata"].get("namespace") or "").startswith("moks-lab-"):
                     self.assertTrue(d["spec"]["podSelector"], f"{path.name}: {d['metadata']['name']} selects every pod")
 
@@ -176,7 +176,7 @@ class ByHand(unittest.TestCase):
                 ("ServiceAccount", "seo-lab-k3s-ro", "jithendar"),
                 ("ClusterRole", "seo-lab-k3s-ro", None),
                 ("ClusterRoleBinding", "seo-lab-k3s-ro", None),
-                # flow-runs-20-moks-lab.yaml: the lab's vCluster slots (moks-cms D-302, D-324), scripts/tests/test_lab_vcluster.py
+                # flow-runs-20-moks-lab.yaml: the lab's vCluster slots (moks-cms D-302, D-325), scripts/tests/test_lab_vcluster.py
                 *[
                     item
                     for ns in ("moks-lab-1", "moks-lab-2", "moks-lab-3", "moks-lab-4")
