@@ -119,7 +119,7 @@ spec:
               name: redis-site-cachebus-credentials
               key: uri
               optional: true
-        # Alertmanager webhook (moks-cms D-373, POST /api/alerts/alertmanager): Alertmanager in namespace monitoring
+        # Alertmanager webhook (moks-cms D-374, POST /api/alerts/alertmanager): Alertmanager in namespace monitoring
         # (miniKube repo, prometheus chart) sends firing alerts with this token, and the site emails them to its alert
         # recipients. Same token as Secret monitoring/alertmanager-webhook. optional: without it the route answers 404
         # and nothing else changes. Created by hand (miniKube prometheus README, "Alertmanager"), never by CI.
@@ -811,7 +811,7 @@ spec:
     ports:
     - port: 9464
       protocol: TCP
-  # Alertmanager's webhook to the web pods (POST /api/alerts/alertmanager, token-protected as well; moks-cms D-373).
+  # Alertmanager's webhook to the web pods (POST /api/alerts/alertmanager, token-protected as well; moks-cms D-374).
   - from:
     - namespaceSelector:
         matchLabels:
