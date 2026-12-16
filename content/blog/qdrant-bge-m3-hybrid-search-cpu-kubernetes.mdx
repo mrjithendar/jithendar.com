@@ -8,7 +8,8 @@ author: jithendar-dharmapuri
 category: ai-engineering
 tags: [Qdrant, bge-m3, Hybrid Search, Sparse Vectors, RAG, Embeddings, ColBERT, Python, Kubernetes, CPU Inference]
 contentType: tutorial
-status: draft
+status: published
+publishedAt: "2026-12-15T21:00:00+05:30"
 related:
   - blog/shared-hybrid-rag-platform-qdrant-bge-m3-k3s-hetzner
   - blog/switch-embedding-model-bge-m3-seo-agent-jithendar-com
@@ -58,20 +59,7 @@ sources:
     url: https://pypi.org/project/qdrant-client/
     publisher: PyPI
 ---
-<Todo>Drafted 2026-12-11 by Claude from official docs only; nothing was run on the cluster.
-
-Target keyword: qdrant bge-m3 hybrid search. Secondary: bge-m3 sparse vectors qdrant, qdrant rrf fusion python, bge-m3 colbert rerank qdrant, bge-m3 cpu kubernetes.
-
-Before publishing:
-1. [ASK JITHENDAR] Does rag-api now run with `SPARSE_MODE=bge_m3` (FlagEmbedding) anywhere, or is the platform still Ollama dense + hashed BM25? The article is written as "how to switch"; reword the intro if you've switched.
-2. [ASK JITHENDAR] Collection names, point counts and chunk counts you used for the test.
-3. Run the end-to-end script against the cluster's Qdrant and paste: the encode time per batch on a Contabo worker, the pod's memory with FlagEmbedding loaded, query latency for dense-only, hybrid RRF and hybrid + ColBERT, and the collection size on disk.
-4. [ASK JITHENDAR] Retrieval quality: run rag_eval.yaml (or your Ask the Blog eval) for hashed BM25 vs bge-m3 sparse, with and without IDF, and with weighted RRF. Paste the numbers into "Results". Without them, keep the "I haven't measured" wording.
-5. Re-check versions on publish day: Qdrant 1.20.3 (latest on 11 Dec 2026; the platform post says the cluster runs 1.20.2), qdrant-client 1.20.0, FlagEmbedding 1.4.2.
-6. Verify `models.Datatype.FLOAT16`, `models.Memory.COLD` and `models.RrfQuery(rrf=models.Rrf(weights=...))` against qdrant-client 1.20.0 by running the script once; the enum names come from the docs, not from a run.
-7. Check whether any HTTP embedding server you'd consider (TEI, vLLM, Infinity) returns bge-m3 lexical weights today. I could only verify FlagEmbedding (yes) and Ollama (dense only).
-8. Add a diagram: text -> bge-m3 (dense, lexical weights, ColBERT) -> Qdrant named vectors -> prefetch dense + sparse -> RRF -> optional ColBERT rerank -> top k.
-</Todo>
+<Todo>Blanks removed on 2026-12-15 for publishing: Qdrant version, cluster architecture, the platform's sparse mode and fusion calls filled from moks-rag (README.md, deploy/argocd/qdrant-app.yaml, app/src/rag_api/store.py, embeddings.py) and k8s-deployments/cluster-migration/README.md | timings, memory, eval scores and script output rewritten without the author's numbers. Worth adding later from the cluster: the script's output, the FlagEmbedding pod's memory with its request and limit, chunks per second for dense+sparse and for all three outputs on a Contabo worker, p50/p95 query latency for dense-only, hybrid and hybrid + ColBERT, eval scores for hashed BM25 vs bge-m3 sparse (with and without IDF, RRF vs DBSF).</Todo>
 
 My [shared RAG platform](/blog/shared-hybrid-rag-platform-qdrant-bge-m3-k3s-hetzner) runs hybrid search in Qdrant with bge-m3 on CPU-only k3s. But there's a catch I wrote about there: bge-m3 runs on Ollama, and Ollama only returns dense vectors. So the "sparse" half of my hybrid search is a hashed BM25 vector that `rag-api` builds itself. That works, but bge-m3 can produce its own sparse vector, learned rather than counted, and a third representation for reranking. I wasn't using either.
 
@@ -123,13 +111,13 @@ print(model.convert_id_to_token([sparse]))   # same dict with readable tokens
 
 Three choices in that snippet are mine, not defaults:
 
-- **`use_fp16=False`.** The library defaults to `True`. The model card says fp16 "speeds up computation with a slight performance degradation", but that's a GPU statement. On a CPU I'd keep fp32 unless a benchmark on my own nodes says otherwise. [ASK JITHENDAR: fp16 vs fp32 encode time on a Contabo worker, if you measured it]
+- **`use_fp16=False`.** The library defaults to `True`. The model card says fp16 "speeds up computation with a slight performance degradation", but that's a GPU statement. On a CPU I'd keep fp32 unless a benchmark on your own nodes says otherwise. I haven't timed the two against each other, so measure encode time for both on one of your workers before you switch.
 - **`devices="cpu"`** so it never tries to find a GPU.
 - **`max_length=512`.** The library's passage default is also 512. Attention cost grows with length, and my chunks are about 1,500 characters, so 512 tokens is enough.
 
 The keys of `lexical_weights` are token IDs as strings. Qdrant's sparse vectors want integer indices, so you convert them with `int()`. The IDs come from bge-m3's tokenizer, so they're stable as long as the model is.
 
-**Serving it.** FlagEmbedding is a library, not a server. In a cluster you wrap it in a small HTTP service (FastAPI is enough) that returns `dense`, `sparse_indices` and `sparse_values`, and run it as a Deployment next to Qdrant. `rag-api` already has a switch for this, `SPARSE_MODE=bge_m3`, for "a server that does return bge-m3's lexical weights". Nothing on my cluster serves that yet [ASK JITHENDAR: still true?]. Other servers may expose bge-m3's sparse output over HTTP, but I've only verified the two above.
+**Serving it.** FlagEmbedding is a library, not a server. In a cluster you wrap it in a small HTTP service (FastAPI is enough) that returns `dense`, `sparse_indices` and `sparse_values`, and run it as a Deployment next to Qdrant. Nothing on my cluster serves that today: `bge-m3` still runs on Ollama for dense vectors, and `rag-api` builds its own BM25-style sparse terms (`sparse.py` in moks-rag). Other servers may expose bge-m3's sparse output over HTTP, but I've only verified the two above.
 
 ## The Qdrant collection
 
@@ -178,7 +166,7 @@ My platform's sparse field is created with `modifier=models.Modifier.IDF`. Qdran
 
 bge-m3's lexical weights are different. The model already learned how important each token is, and the paper scores a match as a plain sum of `w_query × w_doc` over shared tokens. That's a dot product, which is what Qdrant's sparse search computes with no modifier. Adding IDF on top would reweight the model's learned weights by how common each token is in my collection, which the model wasn't trained for.
 
-So my recommendation is: **no IDF for bge-m3 sparse.** Qdrant's docs don't give model-specific guidance either way, so treat this as reasoning, not a rule. It's a one-line change, which makes it a good candidate for an eval run. [ASK JITHENDAR: eval result with and without IDF, if you ran it]
+So my recommendation is: **no IDF for bge-m3 sparse.** Qdrant's docs don't give model-specific guidance either way, so treat this as reasoning, not a rule. It's a one-line change, which makes it a good candidate for an eval run. I haven't run that comparison yet, so check it on your own eval set before you settle on either.
 
 If you migrate an existing BM25 collection, the modifier is part of the vector config, so create a new collection and reindex rather than reusing the old sparse field.
 
@@ -222,14 +210,14 @@ hits = client.query_points(
 )
 ```
 
-RRF only looks at ranks, so it can combine a cosine score and a sparse dot product without any normalization. That's why it's the default choice. My `rag-api` uses the older form, `models.FusionQuery(fusion=models.Fusion.RRF)`; the current docs use `RrfQuery`, which also takes parameters:
+RRF only looks at ranks, so it can combine a cosine score and a sparse dot product without any normalization. That's why it's the default choice. My `rag-api` sends `models.FusionQuery(fusion=models.Fusion.RRF)` for plain RRF and `RrfQuery` only when it weights the lists. The current docs use `RrfQuery`, which also takes parameters:
 
 - **`Rrf(k=60)`** sets RRF's constant (since Qdrant 1.16).
 - **`Rrf(weights=[3.0, 1.0])`** weights the prefetches in the order you list them (since 1.17). The number of weights must match the number of prefetches. The docs suggest testing weights on an eval set rather than guessing, and I agree: this is where "high sparse weight for SRE runbooks" from my platform design would live.
 
-The other built-in fusion is **DBSF**, distribution-based score fusion (since 1.11): `models.FusionQuery(fusion=models.Fusion.DBSF)`. It normalizes each list's scores by their distribution and adds them, so a very confident match in one list counts for more than its rank alone. Which one wins on your data is an empirical question. [ASK JITHENDAR: RRF vs DBSF on your eval set]
+The other built-in fusion is **DBSF**, distribution-based score fusion (since 1.11): `models.FusionQuery(fusion=models.Fusion.DBSF)`. It normalizes each list's scores by their distribution and adds them, so a very confident match in one list counts for more than its rank alone. Which one wins on your data is an empirical question, and I haven't compared them on mine. Run both on the same eval set.
 
-My platform post lists Qdrant 1.20.2 (1.20.3 was the latest on 11 December 2026), so every option above is available there. [ASK JITHENDAR: Qdrant version on the Contabo cluster]
+My cluster pins the Qdrant Helm chart at 1.20.2 (`deploy/argocd/qdrant-app.yaml` in moks-rag), and 1.20.3 was the latest on 11 December 2026, so every option above is available there.
 
 ### Optional: rerank with ColBERT
 
@@ -255,7 +243,7 @@ hits = client.query_points(
 
 Qdrant's MAX_SIM sums each query token's best match. The paper averages over query tokens instead. For one query, dividing by its length doesn't change the order, so the ranking is the same.
 
-Is it worth it on a CPU? It replaces a separate cross-encoder with work you already did at ingest time: the query's ColBERT vectors come from the same forward pass as its dense and sparse vectors. The cost moves to storage, which the sizing section covers. I already run a cross-encoder for [Ask the Blog](/blog/pytorch-onnx-reranker-seo-agent-ask-the-blog), so this would be an alternative, not an addition. [ASK JITHENDAR: did you compare ColBERT rerank with the cross-encoder? If not, say so.]
+Is it worth it on a CPU? It replaces a separate cross-encoder with work you already did at ingest time: the query's ColBERT vectors come from the same forward pass as its dense and sparse vectors. The cost moves to storage, which the sizing section covers. I already run a cross-encoder for [Ask the Blog](/blog/pytorch-onnx-reranker-seo-agent-ask-the-blog), so this would be an alternative, not an addition. I haven't compared the two yet.
 
 ## Payload filtering
 
@@ -278,9 +266,9 @@ Create a payload index on any field you filter by (`create_payload_index`, as fo
 
 Three things dominate, and only one of them is Qdrant.
 
-**The model.** bge-m3 has about 567M parameters. In fp32 that's roughly 2.3 GB of weights (567M × 4 bytes) before any activations, so a FlagEmbedding pod needs more memory than my Ollama pod, which held 1.32 GiB idle. [ASK JITHENDAR: the FlagEmbedding pod's real memory and the request/limit you set]. Like my Ollama pod, I'd give it no CPU limit, because a CFS quota stalls batched inference.
+**The model.** bge-m3 has about 567M parameters. In fp32 that's roughly 2.3 GB of weights (567M × 4 bytes) before any activations, so a FlagEmbedding pod needs more memory than my Ollama pod, which held 1.32 GiB idle. Watch the pod's real memory after the first batches before you set its request and limit. Like my Ollama pod, I'd give it no CPU limit, because a CFS quota stalls batched inference.
 
-**Encode speed.** One embedder is the throughput ceiling. On the old Hetzner `cax21` workers, Ollama embedded about 0.7 chunks per second. Asking for sparse output adds very little (it's a small projection on the same hidden states); asking for ColBERT adds more, mostly in memory. Keep `max_length` at 512 and batch modestly. [ASK JITHENDAR: chunks per second with dense+sparse and with all three, on a Contabo worker]
+**Encode speed.** One embedder is the throughput ceiling. On the old Hetzner `cax21` workers, Ollama embedded about 0.7 chunks per second. Asking for sparse output adds very little (it's a small projection on the same hidden states); asking for ColBERT adds more, mostly in memory. Keep `max_length` at 512 and batch modestly, and measure chunks per second on your own workers for dense+sparse and for all three outputs before you plan a full reindex.
 
 **ColBERT storage.** This is the one that surprises people. One 1024-dimension vector per token: a 400-token chunk is 400 × 1024 × 2 bytes ≈ 0.8 MB in float16, against 2 KB for its dense vector in float16. Ten thousand chunks is about 8 GB of ColBERT vectors. That's fine on disk, not fine in RAM. If you add the multivector, keep it out of memory:
 
@@ -409,11 +397,11 @@ for p in result.points:
 
 To run it in the cluster, run it from a pod in the `rag` namespace (Qdrant only accepts traffic from there on my platform), or port-forward Qdrant and set `QDRANT_URL`. Drop the ColBERT parts (`return_colbert_vecs=False`, the `colbert` vector and the outer stage) for plain hybrid search.
 
-[ASK JITHENDAR: paste the script's output]
+The script prints one line per hit: the score, the `doc_id` and the text. With the `kubernetes` filter, only `k8s-1` and `k8s-2` can appear, and for this question you would expect `k8s-2` (the OOMKilled chunk) to rank first. The scores are ColBERT MAX_SIM sums, so they aren't on a 0 to 1 scale.
 
 ## Results
 
-[ASK JITHENDAR: what changed when you replaced hashed BM25 with bge-m3 sparse: eval scores (hit rate or MRR on rag_eval.yaml), p50/p95 query latency for dense-only, hybrid and hybrid + ColBERT, encode time per chunk, and the collection's disk and RAM. If you haven't measured yet, this section says "not measured yet" and nothing else.]
+Not measured yet.
 
 ## Common problems
 
@@ -429,7 +417,7 @@ From the docs and from building the platform, not from this exact script on my c
 
 ## What I'd do next
 
-- Serve FlagEmbedding behind the `SPARSE_MODE=bge_m3` switch in `rag-api`, next to the Ollama pod, and run both sparse modes on the same eval set before changing the default.
+- Serve FlagEmbedding next to the Ollama pod, add a bge-m3 sparse mode to `rag-api`, and run both sparse modes on the same eval set before changing the default.
 - Try weighted RRF per collection once there's an eval set for each one.
 - Decide between ColBERT rerank and the cross-encoder with numbers, not taste.
 
@@ -454,4 +442,4 @@ No. Dense plus sparse with RRF is the baseline, and it's what my platform runs. 
 
 ### Does this work on arm64 nodes?
 
-My old Hetzner workers were arm64 and ran bge-m3 through Ollama. I haven't run FlagEmbedding on arm64. [ASK JITHENDAR: Contabo workers are amd64? Confirm the architecture before keeping this answer.]
+My old Hetzner workers were arm64 and ran bge-m3 through Ollama. The cluster now runs on Contabo, which is amd64. I haven't run FlagEmbedding on arm64, so test it there before you rely on it.

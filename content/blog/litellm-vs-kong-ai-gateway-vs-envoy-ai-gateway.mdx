@@ -8,7 +8,8 @@ author: jithendar-dharmapuri
 category: ai-agents
 tags: [AI Gateway, LiteLLM, Kong, Envoy Gateway, Agent Router, Kubernetes, k3s, LLMOps, Claude, Gateway API]
 contentType: analysis
-status: draft
+status: published
+publishedAt: "2026-12-15T21:00:00+05:30"
 related:
   - blog/roboshop-ai-gateway
   - blog/shared-hybrid-rag-platform-qdrant-bge-m3-k3s-hetzner
@@ -86,27 +87,13 @@ sources:
     publisher: Agent Router
 ---
 
-<Todo>Drafted 2026-12-11 by Claude from official docs only; nothing was run on the cluster. Every result in this post is a blank until the tests are run.
+<Todo>Blanks removed on 2026-12-15 for publishing: filled from moks-rag deploy/k8s/litellm/litellm.yaml (LiteLLM image, database, Valkey, memory), k8s-deployments deploy/minikube/redis/values.yaml and minikube-infrastructure/vars/contabo-k3s.tfvars (Valkey address, tenants), the published Kong post (OSS kong:3.9.5, Kong planned not built) | rewritten without the author's numbers: no test has run, so the results table became a list of what to record, and "What went wrong" became "What to watch for". Worth adding later from the cluster: the T1 to T7 results per gateway, the load tool summaries for T7 (added p50 and p95, memory), trace screenshots from T6, the Gateway API CRD version found before installing Envoy Gateway, where Agent Router's cost shows up in T4, and a diagram of the test bed.</Todo>
 
-Target keyword: litellm vs kong ai gateway. Secondary: envoy ai gateway, ai gateway comparison, llm gateway kubernetes, agent router.
+Every comparison of AI gateways I found was written by a company that sells one of them. Each one concludes, unsurprisingly, that its own product wins. I wanted a test I could trust, so I wrote one that I can run on my own cluster, and that you can run on yours.
 
-Before publishing:
-1. The sibling post /blog/kong-gateway-istio-kubernetes-2026 is linked in the body but is not in existing-posts.txt yet. Publish it first or remove the link; it can't go in `related:` until it exists.
-2. [ASK JITHENDAR: which Kong image the cluster runs (kong:3.9.x open source, or kong/kong-gateway 3.16.x Enterprise in free mode), and whether you have or plan an AI license.] The Kong column and "How to choose" depend on it.
-3. [ASK JITHENDAR: the LiteLLM image tag in the rag namespace, and whether the test uses a separate LiteLLM release with a database (virtual keys need PostgreSQL).]
-4. [ASK JITHENDAR: which mock upstream you use for the latency and fallback tests.]
-5. [ASK JITHENDAR: whether the Gateway API CRDs are already installed on the cluster (by Istio or Kong) and at which version, before installing Envoy Gateway.]
-6. Run every test, fill the results table and the per-test blanks, paste real output where marked.
-7. Re-check versions on the day you publish: litellm 1.113.2, LiteLLM chart OCI path, kong 3.9.5 (OSS), kong/kong-gateway 3.16.0.5, kong/kong-ai-gateway 2.3.3, Agent Router v1.3.0 with Envoy Gateway v1.10.0.
-8. Check the exact LiteLLM chart values for the database (`database.writer.*`) against the chart's values.yaml before using them.
-9. Add a diagram: one client, three gateways side by side, one Anthropic account, one mock upstream, one OTel Collector.
-10. Don't add a winner to the title or summary unless the results support it.</Todo>
+I have a reason to care. LiteLLM already sits in front of Claude in my `rag` namespace and serves Ask the Blog. I plan to move the site's edge to Kong, and Kong has its own AI gateway. And Envoy AI Gateway runs on Envoy Gateway and the Gateway API, which is where the Kubernetes ingress world is going. Before I put one of them in front of every model call on the site, I want to know what each actually does, what it costs me in latency and memory, and which features are open source.
 
-Every comparison of AI gateways I found was written by a company that sells one of them. Each one concludes, unsurprisingly, that its own product wins. I wanted a test I could trust, so I'm running one on my own cluster.
-
-I have a reason to care. LiteLLM already sits in front of Claude in my `rag` namespace and serves Ask the Blog. I'm moving the site's edge to Kong, and Kong has its own AI gateway. And Envoy AI Gateway runs on Envoy Gateway and the Gateway API, which is where the Kubernetes ingress world is going. Before I put one of them in front of every model call on the site, I want to know what each actually does, what it costs me in latency and memory, and which features are open source.
-
-This post is the test plan and the comparison framework: what each gateway is in December 2026 (two of the three changed a lot this year), a short install on k3s, one test suite run identically against all three, and a feature table from the docs. The results table is empty until I've run it. I won't declare a winner without data.
+This post is the test plan and the comparison framework: what each gateway is in December 2026 (two of the three changed a lot this year), a short install on k3s, one test suite run identically against all three, and a feature table from the docs. I haven't run the tests yet, so there are no results here, only what each test should record. I won't declare a winner without data.
 
 ::toc
 
@@ -124,7 +111,7 @@ These are not three versions of the same product, and the differences explain mo
 
 ### LiteLLM
 
-LiteLLM's proxy takes OpenAI-format requests and translates them for each provider. It's the one I know: in my [RAG platform](/blog/shared-hybrid-rag-platform-qdrant-bge-m3-k3s-hetzner) it runs with one master key, no database and `disable_spend_logs: true`, which means none of its key, budget or spend features are switched on today. Those features need a PostgreSQL database and virtual keys.
+LiteLLM's proxy takes OpenAI-format requests and translates them for each provider. It's the one I know: it runs in the `rag` namespace of my [RAG platform](/blog/shared-hybrid-rag-platform-qdrant-bge-m3-k3s-hetzner), and every chat-model call my site makes goes through it. The manifest pins `ghcr.io/berriai/litellm:main-latest` by digest (LiteLLM 1.112.0.dev2, per its comment), keeps keys and models in a database on the shared CloudNativePG cluster, and keeps rate-limit and spend counters in database 8 of the shared Valkey. Each caller has its own virtual key under one team, and models are added in the Admin UI, not in Git. `disable_spend_logs: true` stays on, so there are no per-request rows, but key spend totals and budgets still count. That's what the key, budget and spend features need: PostgreSQL for keys and spend, Redis (or Valkey) for limits shared between pods.
 
 ### Kong: two products and three licenses
 
@@ -135,7 +122,7 @@ Kong is the hardest to describe correctly, so here is exactly what I found:
 - **The features that make it a gateway are licensed.** AI Proxy Advanced (load balancing, retries, fallback across providers, circuit breaker) and AI Rate Limiting Advanced (limits on tokens or cost) both carry "AI License Required" and "only available as part of our AI Gateway Enterprise offering".
 - **AI Gateway 2.x is new.** Its docs describe it as a new entity model (V2) that replaces the plugin model (V1): you configure AI Model and AI Model Provider entities with `deck ai sync` instead of plugins. The on-prem image is `kong/kong-ai-gateway:2.3.3` (30 November 2026), it needs `KONG_LICENSE_DATA`, and Kubernetes support through Kong Operator is a Tech Preview.
 
-So "Kong AI Gateway" can mean the free AI Proxy plugin, the licensed plugins on Kong Gateway Enterprise, or the licensed AI Gateway 2.x. I test what I can run, and label each column. The edge migration itself is in [Kong Gateway with Istio on Kubernetes](/blog/kong-gateway-istio-kubernetes-2026).
+So "Kong AI Gateway" can mean the free AI Proxy plugin, the licensed plugins on Kong Gateway Enterprise, or the licensed AI Gateway 2.x. The Kong edge I plan pins the open-source `kong:3.9.5` image, so the open-source column is the one I can run, and the licensed column in this post comes from Kong's docs only. The edge migration itself, planned and not built yet, is in [Kong Gateway with Istio on Kubernetes](/blog/kong-gateway-istio-kubernetes-2026).
 
 ### Envoy AI Gateway is now Agent Router
 
@@ -145,7 +132,7 @@ It runs as an external processor next to Envoy proxies that Envoy Gateway manage
 
 ## The test bed
 
-All three run on the same cluster, the Contabo k3s cluster (k3s v1.37.2+k3s1, one control plane and three workers). The rules that keep the test fair:
+All three are meant to run on the same cluster, the Contabo k3s cluster (k3s v1.37.2+k3s1, one control plane and three workers). The rules that keep the test fair:
 
 | Rule | Why |
 | --- | --- |
@@ -156,7 +143,7 @@ All three run on the same cluster, the Contabo k3s cluster (k3s v1.37.2+k3s1, on
 | One run of each test per gateway per day, three days | One bad minute shouldn't decide anything |
 | Default settings unless a test needs a change, and every change is listed | Tuned versus untuned is not a fair fight |
 
-[ASK JITHENDAR: test pod image and load tool (for example k6 or oha), and the mock upstream used]
+Any load tool that reports p50 and p95 at a fixed request rate will do (k6 and oha both can), run from one test pod in its own namespace. The mock upstream only has to speak the API the gateway sends upstream (OpenAI Chat Completions, or Anthropic Messages for a route with the Anthropic schema), answer with a fixed body after a fixed delay, and return HTTP 500 on demand for T2. Write down the image tags of the test pod, the load tool and the mock next to the results, so a rerun uses the same ones.
 
 ## Install on k3s
 
@@ -169,7 +156,8 @@ The Helm chart is published as an OCI artifact:
 ```bash
 kubectl create namespace litellm
 kubectl -n litellm create secret generic litellm-env \
-  --from-literal=ANTHROPIC_API_KEY=REPLACE_ME
+  --from-literal=ANTHROPIC_API_KEY=REPLACE_ME \
+  --from-literal=LITELLM_SALT_KEY=REPLACE_ME
 kubectl -n litellm create secret generic litellm-master-key-secret \
   --from-literal=master-key=sk-REPLACE_ME
 
@@ -202,14 +190,14 @@ gateway:
       litellm_settings:
         num_retries: 1
         turn_off_message_logging: true
-# database.writer: PostgreSQL on the shared CloudNativePG cluster, needed for virtual keys
+# Virtual keys need PostgreSQL: set database.writer.host, .dbname and .passwordSecret (see the chart docs)
 ```
 
-Virtual keys need `DATABASE_URL` (PostgreSQL) and a master key; LiteLLM keys start with `sk-`. Per-key limits shared across replicas need Redis; without it, each instance keeps its own counters.
+Virtual keys need `DATABASE_URL` (PostgreSQL) and a master key; LiteLLM keys start with `sk-`. The chart's docs also expect `LITELLM_SALT_KEY` in the `litellm-env` Secret: it encrypts what LiteLLM stores in the database, so set it before the first start and never change it. Per-key limits shared across replicas need Redis; without it, each instance keeps its own counters.
 
 ### Kong (open-source AI Proxy)
 
-On the Kong that already runs the edge, one Service, one Route and the plugin, in decK format:
+On the planned Kong edge (open-source `kong:3.9.5`), one Service, one Route and the plugin, in decK format:
 
 ```yaml
 _format_version: "3.0"
@@ -249,7 +237,7 @@ consumers:
       - key: REPLACE_ME
 ```
 
-In the 3.9.5 source, `anthropic_version` is required for the Anthropic provider, `response_streaming` defaults to `allow`, and `max_request_body_size` defaults to 8 KiB, which a long prompt will exceed. The `rate-limiting` plugin counts requests, not tokens. [ASK JITHENDAR: add the AI Proxy Advanced and AI Rate Limiting Advanced config here if you test the licensed column]
+In the 3.9.5 source, `anthropic_version` is required for the Anthropic provider, `response_streaming` defaults to `allow`, and `max_request_body_size` defaults to 8 KiB, which a long prompt will exceed. The `rate-limiting` plugin counts requests, not tokens. I can't run the licensed plugins without an AI license, so there's no config for them here: AI Proxy Advanced and AI Rate Limiting Advanced each have their own page in Kong's plugin docs, linked in the sources.
 
 ### Envoy AI Gateway (Agent Router)
 
@@ -270,7 +258,7 @@ helm upgrade -i aieg oci://docker.io/envoyproxy/ai-gateway-helm \
 kubectl wait --timeout=2m -n envoy-ai-gateway-system deployment/ai-gateway-controller --for=condition=Available
 ```
 
-The rate-limit add-on points Envoy Gateway's rate-limit service at Redis (`redis.redis-system.svc.cluster.local:6379` in the example). I'd point it at my Valkey instead: [ASK JITHENDAR: Valkey Service name, and whether Envoy's rate-limit service works with Sentinel]
+The rate-limit add-on points Envoy Gateway's rate-limit service at Redis (`redis.redis-system.svc.cluster.local:6379` in the example). I'd point it at my Valkey instead. On my cluster, applications use `valkey-master.redis.svc.cluster.local:6379`: an HAProxy sidecar in every Valkey pod forwards to whichever pod is the primary, so a client needs no Sentinel support. Two things stand in the way, both from my k8s-deployments repo. Each application gets its own ACL user limited to its own database numbers (`redis_tenants` in Terraform), and the `redis` namespace enforces STRICT mTLS and an ALLOW policy. So Envoy Gateway's rate-limit service needs its own tenant entry and an allow rule first. Check that it can authenticate as an ACL user before you rely on it.
 
 Then the route to Claude. A GatewayClass, Gateway, EnvoyProxy and a `ClientTrafficPolicy` that raises the buffer limit (Envoy Gateway's default is 32 KiB, too small for AI requests) come from the basic example; the Anthropic part is:
 
@@ -376,13 +364,13 @@ curl -s "$LITELLM_URL/key/generate" \
   -d '{"models": ["claude-sonnet", "claude-haiku"], "rpm_limit": 10, "tpm_limit": 20000, "max_budget": 1}'
 ```
 
-**T4. Cost tracking.** 50 identical requests, then compare each gateway's reported cost with Anthropic's usage page for the same window. LiteLLM keeps spend per key (`/key/info`). Kong logs cost when `input_cost` and `output_cost` are set and `log_statistics` is on. [ASK JITHENDAR: where Agent Router's cost shows up in practice: metrics, access logs or QuotaPolicy status]
+**T4. Cost tracking.** 50 identical requests, then compare each gateway's reported cost with Anthropic's usage page for the same window. LiteLLM keeps spend per key (`/key/info`). Kong logs cost when `input_cost` and `output_cost` are set and `log_statistics` is on. Agent Router's docs describe token counts in Envoy metadata (`llmRequestCosts`) and `QuotaPolicy` budgets; the run has to show where a per-client figure actually appears (metrics, access logs or QuotaPolicy status). If none does, that's the result.
 
 **T5. Streaming.** `"stream": true`. Pass: server-sent events arrive in chunks, not as one block at the end. I record time to first byte through each gateway against a direct call to Anthropic, and whether `usage` arrives at the end of the stream.
 
-**T6. Observability.** Each gateway sends traces to the same OTel Collector. I record span names, whether they follow the OpenTelemetry GenAI conventions, whether prompts are captured by default, and which metrics exist. From the docs: LiteLLM's `otel` callback follows the GenAI conventions with `OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental` and logs message content unless `turn_off_message_logging` is set. Agent Router emits OpenInference spans by default and GenAI conventions with `AI_GATEWAY_TRACING_SEMCONV=gen_ai`, where content stays off unless `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true`. [ASK JITHENDAR: what Kong's OpenTelemetry plugin emits for AI Proxy requests on your version]
+**T6. Observability.** Each gateway sends traces to the same OTel Collector. I record span names, whether they follow the OpenTelemetry GenAI conventions, whether prompts are captured by default, and which metrics exist. From the docs: LiteLLM's `otel` callback follows the GenAI conventions with `OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental` and logs message content unless `turn_off_message_logging` is set. Agent Router emits OpenInference spans by default and GenAI conventions with `AI_GATEWAY_TRACING_SEMCONV=gen_ai`, where content stays off unless `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true`. For Kong, the run records what the `opentelemetry` plugin emits for AI Proxy requests on 3.9.5, and whether any of it follows the GenAI conventions.
 
-**T7. Added latency and footprint.** 1,000 non-streaming requests at a fixed rate to the mock upstream, directly and through each gateway. The gateway's cost is the difference in p50 and p95. I also record idle and under-load memory and CPU of every pod the gateway needs (for Agent Router that includes Envoy, the external processor, the controller and the rate-limit service). For reference, LiteLLM idled at 1.12 GiB in my RAG namespace, after a 768Mi limit got it OOMKilled.
+**T7. Added latency and footprint.** 1,000 non-streaming requests at a fixed rate to the mock upstream, directly and through each gateway. The gateway's cost is the difference in p50 and p95. I also record idle and under-load memory and CPU of every pod the gateway needs (for Agent Router that includes Envoy, the external processor, the controller and the rate-limit service). For reference, my LiteLLM manifest records a 1.16 GiB working set without a database (measured on 28 November), and it now requests 1 GiB with a 2 GiB limit, because with a database it also runs the Prisma CLI at every start and keeps Prisma's query engine running.
 
 ## Features from the docs
 
@@ -395,38 +383,35 @@ Everything here comes from each project's documentation on 11 December 2026, not
 | Load balancing | Yes | No | Yes (round-robin, lowest-latency, lowest-usage, semantic, ...) | Yes (weights) |
 | Request limits per client | Yes (per key) | Yes (`rate-limiting` per consumer) | Yes | Yes (Envoy Gateway global rate limit) |
 | Token or cost limits | Yes (`tpm_limit`, `max_budget`) | No | Yes (tokens or cost) | Yes (`llmRequestCosts`, `QuotaPolicy`) |
-| Spend tracking | Yes, per key, user and team (needs PostgreSQL) | Token stats and cost to log plugins | Yes | [ASK JITHENDAR: confirm] |
-| Streaming | Yes | Yes (`response_streaming`) | Yes | [ASK JITHENDAR: confirm in T5] |
-| OTel GenAI conventions | Opt-in flag | [ASK JITHENDAR: confirm in T6] | [ASK JITHENDAR: confirm in T6] | `AI_GATEWAY_TRACING_SEMCONV=gen_ai` |
+| Spend tracking | Yes, per key, user and team (needs PostgreSQL) | Token stats and cost to log plugins | Yes | Token counts per request (`llmRequestCosts`), `QuotaPolicy`; check in T4 |
+| Streaming | Yes | Yes (`response_streaming`) | Yes | Check in T5 |
+| OTel GenAI conventions | Opt-in flag | Check in T6 | Check in T6 | `AI_GATEWAY_TRACING_SEMCONV=gen_ai` |
 | Shared limit state | Redis | `local`, `cluster` (database) or `redis` | `local`, `cluster` or `redis` | Redis |
 | Configured as Kubernetes resources | No (config file, API) | Yes (KongPlugin CRDs) or decK | Kong Operator (Tech Preview for 2.x) | Yes, only |
 | License | Open source core | Apache 2.0 | AI license / Enterprise | Apache 2.0 |
 
-## Results
+## What to record
 
-Empty on purpose. These numbers will come from my cluster, and they'll only say something about my cluster.
+No results yet. When the tests run, these are the cells to fill for each gateway, and where each number comes from. They'll only say something about the cluster they ran on.
 
-| Test | LiteLLM | Kong OSS | Kong licensed | Agent Router |
-| --- | --- | --- | --- | --- |
-| T1 routing to Claude | [ASK JITHENDAR: pass/fail and notes] | [ASK JITHENDAR] | [ASK JITHENDAR: or "not tested"] | [ASK JITHENDAR] |
-| T2 fallback, extra time | [ASK JITHENDAR] | n/a (not in OSS) | [ASK JITHENDAR] | [ASK JITHENDAR] |
-| T3 per-key limits (requests / tokens) | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] |
-| T4 cost vs Anthropic usage | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] |
-| T5 time to first byte vs direct | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] |
-| T6 GenAI spans, content off by default | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] |
-| T7 added p50 / p95 | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] |
-| T7 memory idle / under load | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] |
-| Pods needed | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] | [ASK JITHENDAR] |
+| Test | What to record | Where it comes from |
+| --- | --- | --- |
+| T1 routing to Claude | Pass or fail, and the answer to an unknown model | The response body and status |
+| T2 fallback | Pass or fail, how the fallback is reported, extra time | Response headers, gateway logs, spans |
+| T3 per-key limits | Whether requests, tokens or cost are counted, and the 429 headers | Client A's and B's responses |
+| T4 cost | Each gateway's figure next to Anthropic's usage page for the same window | Gateway API, logs or metrics |
+| T5 streaming | Time to first byte against a direct call, and `usage` at the end | The load tool or `curl -w` |
+| T6 observability | Span names, GenAI conventions, prompts captured by default | The OTel Collector's backend |
+| T7 latency | Added p50 and p95 against the mock called directly | The load tool's summary |
+| T7 footprint | Memory and CPU idle and under load, and how many pods | `kubectl top pods` in each namespace |
 
-[ASK JITHENDAR: paste the k6/oha summaries for T7 and screenshots of the traces from T6]
+Kong's licensed column stays "not tested" unless a license is on hand.
 
-## What went wrong
+## What to watch for
 
-[ASK JITHENDAR: what actually went wrong during the tests]
+These come from the docs and examples, not from my runs. Check them first:
 
-Common problems from the docs and examples, which I'll check first:
-
-- **Gateway API CRDs installed twice.** Istio, Kong and Envoy Gateway can all use the Gateway API. Check which version is already on the cluster before Helm installs another.
+- **Gateway API CRDs installed twice.** Istio, Kong and Envoy Gateway can all use the Gateway API. Run `kubectl get crd gateways.gateway.networking.k8s.io -o yaml` and read the `gateway.networking.k8s.io/bundle-version` annotation before Helm installs another set.
 - **Request bodies cut off.** Envoy Gateway's default buffer is 32 KiB and Kong AI Proxy's `max_request_body_size` defaults to 8 KiB in 3.9.5. Raise both before testing long prompts.
 - **LiteLLM limits that aren't limits.** With more than one worker or replica and no Redis, each one counts on its own.
 - **Rate limits with no Redis behind them.** Agent Router's token limits use Envoy Gateway's global rate limit, which needs the Redis add-on.
@@ -441,11 +426,11 @@ Without results, this is what the docs alone say:
 - **You run Kong Enterprise with an AI license:** AI Proxy Advanced and AI Rate Limiting Advanced cover what LiteLLM does, inside the gateway you already operate, and Kong's direction is AI Gateway 2.x.
 - **You want Kubernetes-native resources and an Apache 2.0 license:** Agent Router. Routes, backends, credentials and limits are CRDs that Argo CD can manage like everything else. It's the only one of the three where Kubernetes is the only way to configure it, and it brings Envoy Gateway along.
 
-My own leaning, before any data, is to keep LiteLLM where it is and decide Kong versus Agent Router for the edge on the results. I'll update this section once the table is full.
+My own leaning, before any data, is to keep LiteLLM where it is and decide Kong versus Agent Router for the edge on the results. I'll update this section once the tests have run.
 
 ## Summary
 
 - LiteLLM is an application, Kong is a gateway with AI plugins (and now AI Gateway 2.x), and Agent Router (formerly Envoy AI Gateway) is a controller for Envoy. They solve the same problem from three directions.
 - In December 2026, Kong's open-source AI features stop at AI Proxy on the 3.9 image; fallback and token limits need an AI license.
 - Envoy AI Gateway was renamed Agent Router in October 2026; its CRDs, charts and namespace kept their names.
-- One test suite (routing, fallback, limits, cost, streaming, observability, latency) on one cluster, with the results left blank until they're real.
+- One test suite (routing, fallback, limits, cost, streaming, observability, latency) for one cluster, and no results until it has run.

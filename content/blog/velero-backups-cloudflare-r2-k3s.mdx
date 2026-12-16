@@ -1,5 +1,5 @@
 ---
-title: "Velero Backups to Cloudflare R2 on k3s: Setup, Schedules and a Real Restore"
+title: "Velero Backups to Cloudflare R2 on k3s: Setup, Schedules and a Restore Test"
 slug: velero-backups-cloudflare-r2-k3s
 description: "Back up a k3s cluster to Cloudflare R2 with Velero: a scoped R2 token, the BackupStorageLocation, file system backup for local-path volumes and a restore test."
 seoTitle: "Velero and Cloudflare R2 on k3s: Setup and Restore"
@@ -8,7 +8,8 @@ author: jithendar-dharmapuri
 category: kubernetes
 tags: [Velero, Cloudflare R2, k3s, Kubernetes, Backup, Disaster Recovery, Kopia, Object Storage, DevOps, SRE]
 contentType: tutorial
-status: draft
+status: published
+publishedAt: "2026-12-15T21:00:00+05:30"
 related:
   - blog/15-essential-kubernetes-tools-devops-engineers-2026-part-2
   - blog/contabo-k3s-terraform-ansible-github-actions
@@ -67,23 +68,11 @@ sources:
     url: https://github.com/rancher/local-path-provisioner
     publisher: GitHub
 ---
-<Todo>Drafted 2026-12-11 by Claude from official docs only; nothing was run on the cluster.
-
-Target keyword: velero cloudflare r2. Secondary: velero s3 compatible storage; velero k3s; velero restore test; r2 no egress fees; velero local-path.
-
-Before publishing:
-1. IMPORTANT, check first: are the cluster's local-path PVs of type hostPath or local? Run the command in Step 2. Velero's file system backup skips hostPath PVs (it logs a warning and moves on), and local-path-provisioner creates hostPath by default. If yours are hostPath, existing backups may hold no volume data. Rewrite Step 2 with what you found.
-2. [ASK JITHENDAR] blanks in the text: the bucket name and whether it is EU-jurisdiction; whether Velero was installed with the CLI, the Helm chart or Argo CD; whether you set checksumAlgorithm; the real Schedule (name, cron, TTL, excluded namespaces); the CloudNativePG namespace and cluster name; which namespace you used for the restore test and its data size; backup size in R2 and monthly cost; backup and restore timings; the reclaim policy of local-path on Contabo; anything that went wrong.
-3. Paste real output from the cluster for: velero version, velero backup-location get, velero schedule get, velero backup describe --details, velero restore describe --details, kubectl -n velero get podvolumerestores, and the marker-file check.
-4. Re-check versions on the day you publish: Velero v1.19.0 and velero-plugin-for-aws v1.15.0 (Docker Hub tag seen; confirm the GitHub release page), Helm chart velero 12.2.5 with appVersion 1.18.2 (read from Chart.yaml on main; run helm search repo vmware-tanzu/velero --versions to confirm it is published), the CLI tarball URL pattern, and Velero 1.19 support for Kubernetes 1.37 in the compatibility matrix.
-5. Confirm the CloudNativePG PVC label used in the volume policy (kubectl get pvc -n the-namespace --show-labels).
-6. Confirm the kubelet directory on a worker is /var/lib/kubelet (ls /var/lib/kubelet/pods on worker-1); the text says no node-agent change is needed on k3s.
-7. The two sibling links (/blog/cloudnativepg-backups-cloudflare-r2-barman-cloud-plugin and /blog/kubernetes-disaster-recovery-test-k3s-restore-r2) are drafts too: publish all three together or remove the links.
-8. Add a diagram: cluster (Velero server, node-agent per worker, local-path volumes) to R2 bucket (backups/ and kopia/ prefixes), with the scoped token.</Todo>
+<Todo>Blanks removed on 2026-12-15 for publishing: filled from k8s-deployments (deploy/minikube/storage/local-path.yaml, deploy/minikube/postgres/cluster.yaml, minikube-infrastructure/postgres.tf) and moks-sre-agent (deploy/argocd/velero.yaml, deploy/velero/values-r2-minikube.yaml, docs/CLUSTER_BACKUPS.md) | rewritten without the author's numbers: bucket name and jurisdiction, checksum setting, real schedule, restore test namespace, timings, sizes, R2 cost, pasted outputs, what went wrong. Worth adding later from the cluster: the kubectl get pv output on Contabo (hostPath or local), velero backup-location get and velero schedule get, velero backup describe --details for one scheduled backup with its size in R2 and duration, velero restore describe and the podvolumerestores from the scratch restore with time to pod Ready, last month's R2 cost for the bucket.</Todo>
 
 Velero is the usual answer to "how do I back up a Kubernetes cluster", and its docs walk you through AWS, Azure and GCP. Cloudflare R2 isn't on that list, even though it speaks the S3 API and has one property that matters a lot for backups: **no egress fees**. Every restore, every restore test and every "let me just check what's in that backup" downloads data, and on R2 none of that costs bandwidth.
 
-This is the setup I use on my k3s cluster: Velero with the AWS plugin pointed at an R2 bucket, file system backup for the volumes, a schedule with a TTL, and a restore into a scratch namespace to prove the backups actually hold data. I first set Velero up against R2 for my MOKS cluster, and the same setup now covers the k3s cluster at Contabo that runs this site.
+This is the setup for a k3s cluster: Velero with the AWS plugin pointed at an R2 bucket, file system backup for the volumes, a schedule with a TTL, and a restore into a scratch namespace to prove the backups actually hold data. I first set Velero up against R2 for MOKS, my SRE agent, and the target here is the k3s cluster at Contabo that runs this site.
 
 It's for anyone running k3s, or any cluster without a cloud snapshot API, who wants off-cluster backups without paying to read them back. Commands follow the Velero 1.19 and R2 docs as of 11 December 2026.
 
@@ -104,7 +93,7 @@ The cost model is the other reason. R2 charges for storage and operations, not f
 
 | Piece | What it is | Version I checked on 11 December 2026 |
 | --- | --- | --- |
-| R2 bucket | Private bucket for Velero only | [ASK JITHENDAR: bucket name, and whether it's in the EU jurisdiction] |
+| R2 bucket | Private bucket for Velero only, in the default location or a jurisdiction such as EU | n/a |
 | R2 API token | Object Read & Write, scoped to that one bucket | n/a |
 | Velero server | Deployment in namespace `velero` | v1.19.0 |
 | AWS plugin | `velero/velero-plugin-for-aws`, the S3 object store plugin | v1.15.0 (the plugin line for Velero 1.19.x) |
@@ -140,7 +129,7 @@ aws_secret_access_key=REPLACE_ME
 Your account ID is in the dashboard too; the endpoint is `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`. If you created the bucket in a jurisdiction, the endpoint changes: an EU bucket is only reachable at `https://<ACCOUNT_ID>.eu.r2.cloudflarestorage.com`.
 
 :::callout{type="warning" title="Treat this bucket like your Secrets"}
-The resource tarballs contain every Secret Velero backs up, base64-encoded but not encrypted by Velero. R2 encrypts all objects at rest (AES-256), but anyone holding the token can read them. Velero's docs also say plainly that Kopia uses a static, common encryption key, so anyone with access to the bucket can decrypt the volume data. Scope the token to this bucket, keep it in a password manager, and give it to nothing else.
+The resource tarballs contain every Secret Velero backs up, base64-encoded but not encrypted by Velero. R2 encrypts all objects at rest (AES-256), but anyone holding the token can read them. Velero's docs also say plainly that Kopia uses a static, common encryption key, so anyone with access to the bucket can decrypt the volume data. Scope the token to this bucket, keep it in a password manager, and give it to nothing else. MOKS's backup design goes one step further for this reason: SSE-C on the location and its own Kopia repository password. Its docs still list both as to be proven against R2.
 :::
 
 ## Step 2: check what kind of volumes you have (the k3s trap)
@@ -157,7 +146,9 @@ Check your PVs:
 kubectl get pv -o custom-columns='NAME:.metadata.name,CLASS:.spec.storageClassName,HOSTPATH:.spec.hostPath.path,LOCAL:.spec.local.path,RECLAIM:.spec.persistentVolumeReclaimPolicy'
 ```
 
-[ASK JITHENDAR: paste the output of this command from the Contabo cluster, and say whether the local-path PVs show a HOSTPATH or a LOCAL path]
+Each `local-path` PV fills in exactly one of the HOSTPATH and LOCAL columns. If it's HOSTPATH, file system backup skips it.
+
+On my cluster the configuration already gives the answer. The platform stack in `k8s-deployments` installs local-path-provisioner v0.0.37 with its own values file, `deploy/minikube/storage/local-path.yaml`. It sets `reclaimPolicy: Retain` and `WaitForFirstConsumer`, and leaves `defaultVolumeType` at the chart's default, `hostPath`. So unless that file changes, a `local-path` PV there is a hostPath PV. MOKS's backup docs hit the same wall on mk4, the earlier cluster: all 15 volumes there were hostPath, so its Velero on mk4 runs without the node-agent and backs up objects only.
 
 If they're hostPath, switch the StorageClass to create `local` volumes. The provisioner reads an annotation on the StorageClass, `defaultVolumeType: local`; in its Helm chart that's one value:
 
@@ -168,15 +159,13 @@ storageClass:
   defaultVolumeType: local
 ```
 
-This only affects **new** PVs. To move a workload, copy its data out, recreate the PVC as a `local` PV and copy it back. For a database, use its own backup tool instead (Step 5).
-
-[ASK JITHENDAR: what you found and what you changed, if anything]
+This only affects **new** PVs. To move a workload, copy its data out, recreate the PVC as a `local` PV and copy it back. For a database, use its own backup tool instead (Step 5). Plan the switch as a data migration, not a setting change, and run the command above again afterwards.
 
 ## Step 3: install Velero
 
 There are two supported ways: the `velero install` CLI command and the Helm chart from `vmware-tanzu/helm-charts`. I show the CLI in full, because on 11 December 2026 it's the only one that installs the current release; the chart follows below.
 
-[ASK JITHENDAR: which of the two you used on the Contabo cluster, and whether Argo CD or Terraform manages it]
+For MOKS I use the chart, deployed by Argo CD: chart 12.2.2 with plugin v1.14.4 and Kopia as the uploader. MOKS itself creates the BackupStorageLocation, its Secrets and the schedules through reviewed plans, so Argo CD doesn't track those.
 
 ### The CLI path
 
@@ -284,15 +273,13 @@ Field by field:
 - **`s3ForcePathStyle: "true"`**: put the bucket in the path, not the hostname. Config values are strings, so quote it.
 - **`checksumAlgorithm`**: the plugin sends a `CRC32` checksum by default. In January 2025 R2 rejected those (`Header 'x-amz-checksum-algorithm' with value 'CRC32' not implemented`); Cloudflare marked it fixed on 3 February 2025, and R2's compatibility page now lists CRC32. So the default should work. If uploads fail with that error or `XAmzContentSHA256Mismatch`, set `checksumAlgorithm: ""` (no checksum), the plugin README's workaround for Ceph and Backblaze B2.
 
-[ASK JITHENDAR: did you need checksumAlgorithm: "" on R2, and if so, which error did you see?]
-
 Check that Velero can reach the bucket:
 
 ```bash
 velero backup-location get
 ```
 
-[ASK JITHENDAR: paste the output; the PHASE column should read Available]
+The PHASE column should read `Available`, with a recent time under LAST VALIDATED.
 
 If it says `Unavailable`, `kubectl -n velero logs deploy/velero | grep -i backup-location` shows the S3 error. A 403 is almost always the token (wrong bucket in its scope) or a jurisdiction endpoint mismatch.
 
@@ -305,7 +292,7 @@ Velero can save volume data in two ways:
 
 On k3s with `local-path` there's no choice: local-path-provisioner isn't a CSI driver, so there are no snapshots. FSB it is. From Velero's docs: FSB only backs up volumes **mounted by a running pod**; it's a file copy of a live volume, not a point-in-time snapshot; there's one Kopia repository per namespace, so after the first copy backups are incremental; and restores add a `restore-wait` init container that holds each pod until its data is back.
 
-The live-copy point rules out databases. Copying PostgreSQL's data directory while it runs doesn't give you a backup you can trust. My PostgreSQL 18 runs on CloudNativePG, which has its own backups to R2 (base backups plus WAL archive through the Barman Cloud plugin), covered in the [sibling article on CloudNativePG backups to R2](/blog/cloudnativepg-backups-cloudflare-r2-barman-cloud-plugin). So Velero skips those volumes, with a resource policy:
+The live-copy point rules out databases. Copying PostgreSQL's data directory while it runs doesn't give you a backup you can trust. My PostgreSQL 18 runs on CloudNativePG, which has its own way to R2 (base backups plus WAL archive through the Barman Cloud plugin), covered in the [sibling article on CloudNativePG backups to R2](/blog/cloudnativepg-backups-cloudflare-r2-barman-cloud-plugin). So Velero skips those volumes, with a resource policy:
 
 ```yaml
 # volume-policy.yaml
@@ -313,7 +300,7 @@ version: v1
 volumePolicies:
   - conditions:
       pvcLabels:
-        cnpg.io/cluster: REPLACE_ME_CNPG_CLUSTER
+        cnpg.io/cluster: postgres-cluster
     action:
       type: skip
 ```
@@ -324,11 +311,11 @@ kubectl -n velero create configmap velero-volume-policy --from-file=volume-polic
 
 The `skip` action keeps the PVC and PV objects in the backup but not their data. CloudNativePG labels the PVCs it creates with `cnpg.io/cluster`, which is what the condition matches.
 
-[ASK JITHENDAR: the CloudNativePG cluster name and namespace, and whether Valkey's volumes are in the backup or skipped too]
+On my cluster that's `postgres-cluster` in namespace `postgres-db`, the one shared PostgreSQL every application uses. Check the label on your own PVCs with `kubectl get pvc -n postgres-db --show-labels` before you rely on the policy. The same rule shape works for any other volume you'd rather not copy live.
 
 ## Step 6: schedules, TTL and excluded namespaces
 
-A Schedule is a cron expression plus a backup template. I keep it as YAML so it lives in Git:
+A Schedule is a cron expression plus a backup template. Keep it as YAML so it lives in Git:
 
 ```yaml
 apiVersion: velero.io/v1
@@ -355,7 +342,7 @@ spec:
     ttl: 720h0m0s
 ```
 
-[ASK JITHENDAR: your real schedule: name, cron and time zone, TTL, excluded namespaces, and whether there is a second, more frequent schedule for some namespaces]
+Treat this as a starting point: one run a day in the quiet hours, kept for 30 days. The interval is what bounds how much you can lose, so set it from that, and add a second, more frequent schedule only for namespaces that change often.
 
 The choices, and why:
 
@@ -374,15 +361,13 @@ velero backup logs daily-REPLACE_ME | grep -iE "warn|error|skipping"
 
 Scheduled backups are named `<schedule>-<YYYYMMDDhhmmss>`. In `describe --details`, every volume you expect should be listed as completed; the `grep` for `skipping` catches the hostPath problem.
 
-[ASK JITHENDAR: paste the trimmed output of velero backup describe --details for one scheduled backup, with its size in R2 and how long it took]
+A healthy one shows `Phase: Completed` with no errors or warnings, and lists every pod volume as completed under its Kopia volume backups. Note the backup's size in the R2 dashboard and how long it ran: those are your baseline for spotting a backup that suddenly shrinks.
 
 ## Step 7: a real restore into a scratch namespace
 
 A backup you haven't restored is a hope. The cheapest real test is to restore one namespace under a new name, on the same cluster, and compare the data.
 
 Pick a namespace with a small stateful app of its own, not one that talks to the shared PostgreSQL: a restored copy would happily write to the production database with production credentials.
-
-[ASK JITHENDAR: which namespace you used for the test and why]
 
 First write a marker into the volume, so there's something exact to compare:
 
@@ -418,7 +403,7 @@ kubectl -n "$NS-restore-test" exec deploy/REPLACE_ME -- cat /REPLACE_ME_MOUNT_PA
 
 The marker in the copy should match the one you wrote. Then check the app itself: port-forward to it and look at its data, not just at "Running".
 
-[ASK JITHENDAR: paste the trimmed output of velero restore describe and the podvolumerestores, how long the restore took from create to pod Ready, and the size of the restored volume]
+In `restore describe`, look for `Phase: Completed` and no warnings you can't explain. The PodVolumeRestores list should show one `Completed` row per volume. Time the restore from `create` to pod Ready and note the volume's size: without snapshots, that pair is your restore speed, and it's what a full rebuild will be limited by.
 
 Clean up afterwards:
 
@@ -427,13 +412,11 @@ kubectl delete namespace "$NS-restore-test"
 kubectl get pv | grep "$NS-restore-test"
 ```
 
-If your `local-path` class uses the `Retain` reclaim policy, the PV stays as `Released` and its folder stays on the worker's disk. Delete the PV and the folder under the provisioner's path on that node.
-
-[ASK JITHENDAR: the reclaim policy of local-path on the Contabo cluster]
+If your `local-path` class uses the `Retain` reclaim policy, the PV stays as `Released` and its folder stays on the worker's disk. Delete the PV and the folder under the provisioner's path on that node. Mine does: the platform stack sets `Retain`, and the folders live under `/var/local-path-provisioner` on each node, so cleanup after every test is by hand.
 
 ## Verify it works
 
-What I check after any change to the setup:
+What to check after any change to the setup:
 
 ```bash
 velero version                                   # client and server match
@@ -443,8 +426,6 @@ velero backup get                                # Completed, not PartiallyFaile
 velero repo get                                  # one Kopia repository per backed-up namespace
 kubectl -n velero get pods -o wide               # velero plus one node-agent per worker
 ```
-
-[ASK JITHENDAR: paste the output of these from the Contabo cluster]
 
 Watch for `PartiallyFailed`: some items or volumes failed, and a dashboard that only counts backups still looks healthy.
 
@@ -466,28 +447,27 @@ Watch for `PartiallyFailed`: some items or volumes failed, and a dashboard that 
 | Egress | Free |
 | Free tier | 10 GB-month, 1 million Class A, 10 million Class B per month |
 
-Listing is a Class A operation, and Velero syncs its backup list from the bucket every minute by default. One list request a minute is about 43,000 a month, well inside the free million. The rest of the bill is mostly storage.
+Listing is a Class A operation, and Velero syncs its backup list from the bucket every minute by default. One list request a minute is about 43,000 a month, well inside the free million. The rest of the bill is mostly storage, so the number to watch is the bucket's size in the R2 dashboard, a day after each TTL change.
 
-[ASK JITHENDAR: total bucket size, number of backups kept, and what R2 charged last month]
+## What to watch for
 
-## Common problems
+These come from Velero's and Cloudflare's docs and issue trackers, and from the pitfalls covered above, not from incidents on my cluster:
 
-These come from Velero's and Cloudflare's docs and issue trackers, not from my cluster:
-
+- **hostPath PVs are skipped without failing the backup.** `local-path` creates them by default. Check the PV type (Step 2) and grep the backup log for `skipping`.
+- **A 403 from R2.** Usually the token's bucket scope, or a jurisdiction bucket reached through the default endpoint.
+- **Checksum errors on upload.** `x-amz-checksum-algorithm` or `XAmzContentSHA256Mismatch`: set `checksumAlgorithm: ""` on the location (Step 4).
+- **An R2 lifecycle rule on the bucket.** Expiring objects under `kopia/` breaks newer backups. Leave deletion to Velero.
+- **A live database volume in the backup.** A file copy of a running PostgreSQL isn't a backup you can trust. Skip it with a resource policy (Step 5).
 - **A PVC with no running pod isn't backed up.** FSB only sees mounted volumes. Scaled-to-zero apps lose their volume data from the backup.
 - **`PartiallyFailed` after a node-agent restart.** A PodVolumeBackup that was running when its node-agent pod restarted fails rather than resumes. Find out why the node-agent restarted (often memory) and give it requests and limits.
 - **Restored pods stuck in `Init`.** The `restore-wait` init container waits for every volume. If a PVC can't bind (for example, no capacity on the node the scheduler picked), the pod waits forever. Look at `kubectl get pvc` in the target namespace and at the PodVolumeRestores.
-
-## What went wrong on my cluster
-
-[ASK JITHENDAR: anything that failed while setting this up for MOKS or for the Contabo cluster, with the real error text and the fix]
 
 ## What I'd do next
 
 These are recommendations, not things running today.
 
 - **Alert on backup age.** Velero exposes Prometheus metrics; an alert on the time since the last successful backup of each schedule catches a schedule that silently stopped.
-- **A monthly restore test on a timer.** The scratch-namespace restore above takes minutes. Running it on a calendar turns "I think backups work" into a dated fact.
+- **A monthly restore test on a timer.** The scratch-namespace restore above is small enough to run often. Running it on a calendar turns "I think backups work" into a dated fact.
 - **A bucket lock.** R2 bucket locks block deletion for a retention period, which protects backups from a leaked token. But Velero's TTL and Kopia maintenance need to delete, so test it before relying on it.
 - **The full rebuild drill.** A namespace restore proves the data. Rebuilding the whole cluster from Terraform, Ansible and these backups proves the process. That's the [restore drill article](/blog/kubernetes-disaster-recovery-test-k3s-restore-r2).
 
