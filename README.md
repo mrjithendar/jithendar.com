@@ -9,7 +9,7 @@ up to then came along with it.
 | Path | Contents |
 |---|---|
 | `site.json` | Identity: host, name, tagline, author, social links, AdSense ID, AI crawler policy |
-| `config/` | `redirects.json` (308s: `[{"source", "destination"}]`), `gone.json` (paths answered with 410), `hire-me-profile.json` (`/hire-me`) |
+| `config/` | `redirects.json` (308s: `[{"source", "destination"}]`), `gone.json` (paths answered with 410), `hire-me-profile.json` (`/hire-me`), `style-guide.md` (the writing style guide the AI writer and metadata suggestions follow, moks-cms D-388; regenerate with moks-cms `npm run seo:style-guide`) |
 | `content/` | `blog/`, `news/`, `projects/`, `pages/`, `authors/` (MDX). The Python practice problems are in [`moks-tech/practice-programming`](https://github.com/moks-tech/practice-programming) |
 | `public/images/` | Images the articles use, served as `/images/…` |
 | `docs/` | Sources of the articles' figures, and scripts that check the articles (never shipped) |

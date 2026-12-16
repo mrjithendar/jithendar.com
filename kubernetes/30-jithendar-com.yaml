@@ -330,6 +330,8 @@ spec:
             path: config/hire-me-profile.json
           - key: config.redirects.json
             path: config/redirects.json
+          - key: config.style-guide.md
+            path: config/style-guide.md
         name: site
       - emptyDir:
           sizeLimit: 16Mi
@@ -641,6 +643,8 @@ spec:
             path: config/hire-me-profile.json
           - key: config.redirects.json
             path: config/redirects.json
+          - key: config.style-guide.md
+            path: config/style-guide.md
         name: site
       - emptyDir:
           sizeLimit: 16Mi
