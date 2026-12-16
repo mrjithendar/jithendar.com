@@ -37,6 +37,10 @@ JOB = yaml.safe_load(one(AGENT, "ConfigMap", "seo-agent-flow-job")["data"]["job.
 POD = JOB["spec"]["template"]
 
 
+# The worker's own settings beside WEB_ROLE: its graceful stop (moks-cms D-375).
+WORKER_ONLY = ("NEXT_MANUAL_SIG_HANDLE", "WORKER_DRAIN_SECONDS")
+
+
 class WebAndWorker(unittest.TestCase):
     def test_the_web_pod_runs_the_site_only(self) -> None:
         self.assertEqual(["web"], [c["name"] for c in WEB["spec"]["containers"]])
@@ -45,11 +49,20 @@ class WebAndWorker(unittest.TestCase):
     def test_the_worker_is_the_web_container_with_another_role(self) -> None:
         web, worker = WEB["spec"]["containers"][0], WORKER["spec"]["containers"][0]
         self.assertEqual("worker", env(worker)["WEB_ROLE"]["value"])
-        self.assertEqual({k: v for k, v in env(web).items() if k != "WEB_ROLE"}, {k: v for k, v in env(worker).items() if k != "WEB_ROLE"})
+        own = ("WEB_ROLE", *WORKER_ONLY)
+        self.assertEqual({k: v for k, v in env(web).items() if k not in own}, {k: v for k, v in env(worker).items() if k not in own})
         for field in ("image", "envFrom", "volumeMounts", "resources", "securityContext"):
             self.assertEqual(web[field], worker[field], field)
         self.assertEqual(WEB["spec"]["volumes"], WORKER["spec"]["volumes"])
         self.assertEqual(WEB["spec"]["initContainers"], WORKER["spec"]["initContainers"])
+
+    def test_a_release_waits_for_the_workers_backup(self) -> None:
+        """moks-cms D-375: the worker stops gracefully, within its grace period; the web pods keep Next's quick stop."""
+        worker, web = env(WORKER["spec"]["containers"][0]), env(WEB["spec"]["containers"][0])
+        self.assertEqual("true", worker["NEXT_MANUAL_SIG_HANDLE"]["value"])
+        self.assertGreater(WORKER["spec"]["terminationGracePeriodSeconds"], int(worker["WORKER_DRAIN_SECONDS"]["value"]))
+        self.assertGreaterEqual(int(worker["WORKER_DRAIN_SECONDS"]["value"]), 20 * 60)  # a full backup takes about 15 minutes
+        self.assertFalse(set(WORKER_ONLY) & set(web))
 
     def test_only_the_worker_takes_callbacks_and_only_web_pods_take_visitors(self) -> None:
         self.assertEqual({"app": "jithendar-com-worker"}, one(SITE, "Service", "jithendar-com-internal")["spec"]["selector"])
