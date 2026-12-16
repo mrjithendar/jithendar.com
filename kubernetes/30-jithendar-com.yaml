@@ -406,6 +406,14 @@ spec:
         # What this Deployment does (D-114): "web" here, "worker" in jithendar-com-worker.
         - name: WEB_ROLE
           value: worker
+        # A release must not cut a running backup (moks-cms D-375, src/lib/drain.ts): with this set, Next leaves SIGTERM to
+        # the app, which stops claiming work, lets the job in hand finish (a full backup takes about 15 minutes) and then
+        # exits. Capped by WORKER_DRAIN_SECONDS; terminationGracePeriodSeconds below stays above it. Worker only: the web
+        # pods keep Next's own quick stop.
+        - name: NEXT_MANUAL_SIG_HANDLE
+          value: "true"
+        - name: WORKER_DRAIN_SECONDS
+          value: "1500"
         # The web pods' readiness probe waits for the start-up page warm-up, so that warm-up runs flat out (moks-cms
         # src/lib/warm.ts fastStartupWarmup). The worker renders no pages, so it ignores this; set in both to keep them alike.
         - name: PAGE_WARMUP_READY_GATE
@@ -586,7 +594,9 @@ spec:
         runAsUser: 1000
         seccompProfile:
           type: RuntimeDefault
-      terminationGracePeriodSeconds: 30
+      # Above WORKER_DRAIN_SECONDS (1500): the old pod finishes its backup while the new one already runs (D-375). The
+      # rollout does not wait for it.
+      terminationGracePeriodSeconds: 1800
       volumes:
       - emptyDir:
           sizeLimit: 64Mi
