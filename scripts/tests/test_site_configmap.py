@@ -1,4 +1,4 @@
-"""site.json and every config/*.json reach the pod: each is in the configMapGenerator of kubernetes/kustomization.yaml
+"""site.json, every config/*.json and config/style-guide.md (moks-cms D-388) reach the pod: each is in the configMapGenerator of kubernetes/kustomization.yaml
 and mapped back to its path by the "site" volume of kubernetes/30-jithendar-com.yaml.
 
   python3 -m unittest discover -s scripts/tests -p 'test_*.py'      (needs PyYAML)
@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def expected() -> dict[str, str]:
     """ConfigMap key → path under /app/site."""
     files = {"site.json": "site.json"}
-    for f in sorted((ROOT / "config").glob("*.json")):
+    for f in sorted([*(ROOT / "config").glob("*.json"), *(ROOT / "config").glob("*.md")]):
         files[f"config.{f.name}"] = f"config/{f.name}"
     return files
 
