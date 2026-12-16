@@ -4,7 +4,7 @@
 # - PeerAuthentication default: STRICT, no plain-text port (live since 2026-11-09). Every client is meshed: the Istio
 #   gateway (public routes), Prometheus (scrapes :9464 through its own sidecar) and
 #   the pods here. Practice sandboxes have no sidecar and no network.
-# - AuthorizationPolicy allow-known-callers: only the gateway, Prometheus/Grafana (monitoring) and this namespace's own
+# - AuthorizationPolicy allow-known-callers: only the gateway, Prometheus/Grafana/Alertmanager (monitoring) and this namespace's own
 #   pods may call anything here. Dry run first (annotation istio.io/dry-run): it only counts what it would refuse;
 #   miniKube scripts/istio/authz-dry-run-report.py reads the counts. Delete the annotation once they stay at 0.
 # - NetworkPolicy istio-sidecars: what the sidecars themselves need, added to the pods the other policies isolate.
