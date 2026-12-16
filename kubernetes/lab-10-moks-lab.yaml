@@ -1,0 +1,324 @@
+# The Lab's execution namespace on the dedicated linux-lab worker (moks-cms D-405, Jira KAN-188; this file is Phase 18,
+# KAN-191). Every Lab Job (CLI, browser, GUI, benchmark, verification, their retries and helpers) is to run here, on the
+# one K3s worker labelled moks.io/workload=lab, moks.io/gui=true, moks.io/platform=linux and tainted
+# moks.io/dedicated=lab:NoSchedule (k8s-deployments contabo-k3s/ansible/vars/linux-lab-worker.yml). Nothing runs here
+# yet: seo-agent still starts today's Lab Jobs in namespace jithendar until Phase 20 (KAN-193) moves them.
+#
+# Three identities, kept apart (lab-architecture.md section 7):
+#   moks-lab-reader    allowlisted reads of the cluster (the k3s-ro runner's rights, extended); never Secrets,
+#                      ConfigMaps, logs, exec or anything that writes
+#   moks-lab-operator  makes the approved workloads (Jobs, Deployments) and ClusterIP Services in moks-lab, and nothing
+#                      anywhere else; no Secrets, ConfigMaps, ServiceAccounts, RBAC, exec or tokens
+#   moks-lab-executor  the identity of the pods that run article code: no rights and no token
+# seo-agent (jithendar/seo-agent-manager) acts as the operator or the reader with a short-lived token it requests for
+# exactly those two ServiceAccounts (Role moks-lab-token-requester below), so the API server's audit log names the Lab
+# identity, not the agent.
+#
+# What stops Lab identities reaching a Secret or a ConfigMap, by any path: no Role grants them (direct reads; admission
+# cannot see reads, so this is RBAC's job, scripts/tests/test_lab_isolation.py checks every binding in this
+# repository); lab-30-admission.yaml refuses pods and pod templates here that mount one, read one into the environment
+# or through a projected volume, run as another ServiceAccount or mount a token (the reader's own token is the one
+# exception); it refuses exec, attach, port-forward, ephemeral containers, token requests and RBAC changes by Lab
+# identities in every namespace; no identity here may impersonate; and the quota below lets no Secret exist here and no
+# ConfigMap but the cluster's own kube-root-ca.crt.
+#
+# Applied by a person with cluster-admin, never by CI (it creates a namespace, cluster-wide RBAC and admission):
+#   scripts/manifests.sh lab | kubectl apply -f -
+# Before the first apply: the namespace moks-lab of D-302 (one vCluster namespace, replaced by moks-lab-1..4 in D-325)
+# may still exist with that decision's Roles and Secrets. Delete it first (README "Lab isolation"), so nothing old
+# survives inside the new namespace.
+#
+# Numbers: provisional, from the capacity plan (lab-architecture.md section 6) and linux-lab-worker.yml's kubelet
+# reservations (system-reserved 3.5 CPU / 8Gi, kube-reserved 250m / 512Mi, eviction at 500Mi): roughly 2.25 CPU and
+# 2.7Gi allocatable on the 6 CPU / 11.7Gi VPS, less the reviewed DaemonSets. To be measured with a personal RDP session
+# active (README "Lab isolation", capacity) and changed here.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: moks-lab
+  labels:
+    app.kubernetes.io/part-of: jithendar-com
+    # Not meshed: no sidecar to run on the owner's desktop, and no istio-init with NET_ADMIN. The callback to seo-agent
+    # in jithendar (STRICT mTLS) needs a port exception there first (Phase 20).
+    istio-injection: disabled
+    # The built-in Pod Security admission, under lab-30-admission.yaml's stricter rules.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+---
+# Lab pods take one of these two classes and no other (lab-30-admission.yaml). Neither preempts anything; the GUI class
+# exists so that ResourceQuota moks-lab-gui can count GUI pods.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: moks-lab-batch
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+value: 100
+preemptionPolicy: Never
+globalDefault: false
+description: "Lab Jobs on linux-lab without a display (moks-cms D-405, KAN-191). Never preempts."
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: moks-lab-gui
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+value: 100
+preemptionPolicy: Never
+globalDefault: false
+description: "Lab Jobs on linux-lab that use a display (label moks.io/gui=true); at most one runs (ResourceQuota moks-lab-gui)."
+---
+# The namespace's own default ServiceAccount: no token. Lab pods may not use it (lab-30-admission.yaml).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: default
+  namespace: moks-lab
+automountServiceAccountToken: false
+---
+# Pods that run article code (label moks.io/lab-role=executor). No Role or ClusterRole is bound to it, and its pods
+# must set automountServiceAccountToken: false.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: moks-lab-executor
+  namespace: moks-lab
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+automountServiceAccountToken: false
+---
+# Allowlisted reads of the cluster: the pods of read-only kubectl runs (label moks.io/lab-role=reader, the k3s-ro
+# runner) and seo-agent's own structured reads with a requested token. Results go through seo-agent's sanitiser before
+# they reach a draft (node addresses, environment values in pod specs).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: moks-lab-reader
+  namespace: moks-lab
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+automountServiceAccountToken: false
+---
+# seo-agent acting in moks-lab. Never mounted in a pod: seo-agent requests a short-lived token for it.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: moks-lab-operator
+  namespace: moks-lab
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+automountServiceAccountToken: false
+---
+# The reader's allowlist: what seo-lab-k3s-ro (flow-runs-10-access.yaml) may read, which stays as it is for today's
+# k3s-ro Jobs in jithendar, plus a few read-only kinds the Lab itself is described by (priority and runtime classes,
+# endpoint slices, events, metrics). get and list only. Never: Secrets, ConfigMaps, ServiceAccounts, pods/log, any
+# subresource, KEDA TriggerAuthentications, the CNPG Barman ObjectStore or k3s HelmChart values (they hold or point at
+# credentials). The one wildcard is Gatekeeper's constraint kinds, whose names are made per template.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: moks-lab-reader
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "nodes", "namespaces", "events", "persistentvolumeclaims", "persistentvolumes", "endpoints", "resourcequotas", "limitranges"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "daemonsets", "statefulsets", "replicasets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses", "networkpolicies"]
+    verbs: ["get", "list"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list"]
+  - apiGroups: ["cert-manager.io"]
+    resources: ["certificates", "certificaterequests", "issuers", "clusterissuers"]
+    verbs: ["get", "list"]
+  - apiGroups: ["acme.cert-manager.io"]
+    resources: ["orders", "challenges"]
+    verbs: ["get", "list"]
+  - apiGroups: ["networking.istio.io"]
+    resources: ["gateways", "virtualservices", "destinationrules", "serviceentries"]
+    verbs: ["get", "list"]
+  - apiGroups: ["security.istio.io"]
+    resources: ["peerauthentications", "authorizationpolicies"]
+    verbs: ["get", "list"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["gatewayclasses", "gateways", "httproutes"]
+    verbs: ["get", "list"]
+  - apiGroups: ["actions.github.com"]
+    resources: ["autoscalingrunnersets", "autoscalinglisteners", "ephemeralrunnersets", "ephemeralrunners"]
+    verbs: ["get", "list"]
+  - apiGroups: ["argoproj.io"]
+    resources: ["applications", "applicationsets", "appprojects"]
+    verbs: ["get", "list"]
+  - apiGroups: ["keda.sh"]
+    resources: ["scaledobjects", "scaledjobs"]
+    verbs: ["get", "list"]
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters", "backups", "scheduledbackups", "poolers", "databases"]
+    verbs: ["get", "list"]
+  - apiGroups: ["templates.gatekeeper.sh"]
+    resources: ["constrainttemplates"]
+    verbs: ["get", "list"]
+  - apiGroups: ["constraints.gatekeeper.sh"]
+    resources: ["*"]
+    verbs: ["get", "list"]
+  # Added for the Lab (KAN-191): facts about the Lab's own placement and limits.
+  - apiGroups: ["scheduling.k8s.io"]
+    resources: ["priorityclasses"]
+    verbs: ["get", "list"]
+  - apiGroups: ["node.k8s.io"]
+    resources: ["runtimeclasses"]
+    verbs: ["get", "list"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list"]
+  - apiGroups: ["events.k8s.io"]
+    resources: ["events"]
+    verbs: ["get", "list"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods", "nodes"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: moks-lab-reader
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: moks-lab-reader }
+subjects:
+  - { kind: ServiceAccount, name: moks-lab-reader, namespace: moks-lab }
+---
+# The operator: approved workloads and ClusterIP Services in moks-lab only. lab-30-admission.yaml decides what a Job or
+# Deployment may contain and that a Service is ClusterIP. No pods create (only through a Job or Deployment), no
+# Secrets, ConfigMaps, ServiceAccounts, tokens, exec, attach, port-forward, RBAC or other namespace. Whoever may create
+# a Job here can run it as moks-lab-reader (a ServiceAccount needs no "use" right), so the operator also has the
+# reader's reach through such a pod; nothing more, since the reader is read-only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: moks-lab-operator
+  namespace: moks-lab
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  # Verify what it made: why a pod is pending or failed, and its output when the callback did not come.
+  - apiGroups: [""]
+    resources: ["pods", "events"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: moks-lab-operator
+  namespace: moks-lab
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: moks-lab-operator }
+subjects:
+  - { kind: ServiceAccount, name: moks-lab-operator, namespace: moks-lab }
+---
+# seo-agent (jithendar/seo-agent-manager, Deployment seo-agent) may request short-lived tokens for the operator and the
+# reader, and for no other ServiceAccount. It needs no other right here.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: moks-lab-token-requester
+  namespace: moks-lab
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+rules:
+  - apiGroups: [""]
+    resources: ["serviceaccounts/token"]
+    resourceNames: ["moks-lab-operator", "moks-lab-reader"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: moks-lab-token-requester
+  namespace: moks-lab
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: moks-lab-token-requester }
+subjects:
+  - { kind: ServiceAccount, name: seo-agent-manager, namespace: jithendar }
+---
+# Everything the Lab runs at once, together: provisional, about what linux-lab can give (header). One large run
+# (2 CPU / 2Gi limits) fills it. No Secret may exist here and no ConfigMap but kube-root-ca.crt (the cluster makes it in
+# every namespace); no volume claims, NodePorts or load balancers.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: moks-lab
+  namespace: moks-lab
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  hard:
+    pods: "3"
+    count/jobs.batch: "6"
+    count/deployments.apps: "2"
+    services: "2"
+    services.nodeports: "0"
+    services.loadbalancers: "0"
+    persistentvolumeclaims: "0"
+    requests.storage: "0"
+    secrets: "0"
+    configmaps: "1"
+    requests.cpu: "2"
+    requests.memory: 2Gi
+    limits.cpu: "2"
+    limits.memory: 2Gi
+    limits.ephemeral-storage: 6Gi
+---
+# At most one GUI job at a time: GUI pods must take PriorityClass moks-lab-gui (lab-30-admission.yaml), and this quota
+# admits one such pod. A second GUI Job's pod is refused ("exceeded quota") and its Job retries until the first ends;
+# the Lab Manager should queue GUI runs itself rather than rely on that (Phase 20).
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: moks-lab-gui
+  namespace: moks-lab
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  hard:
+    pods: "1"
+  scopeSelector:
+    matchExpressions:
+      - { scopeName: PriorityClass, operator: In, values: [moks-lab-gui] }
+---
+# A container that names no resources gets the Lab's default run size (moks-cms D-273); none may have more than the
+# large size (D-288). Ephemeral storage: the sandbox's /tmp is a 2Gi emptyDir (seo-agent-40-seo-agent.yaml).
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: moks-lab
+  namespace: moks-lab
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  limits:
+    - type: Container
+      default: { cpu: "1", memory: 512Mi, ephemeral-storage: 2Gi }
+      defaultRequest: { cpu: 100m, memory: 128Mi, ephemeral-storage: 256Mi }
+      max: { cpu: "2", memory: 2Gi, ephemeral-storage: 4Gi }

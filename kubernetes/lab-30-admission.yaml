@@ -1,0 +1,366 @@
+# Admission for the Lab on the dedicated linux-lab worker (moks-cms D-405, KAN-191), checked by the API server whoever
+# asks: ValidatingAdmissionPolicy (CEL, built in; k3s v1.37). Five policies:
+#
+#   moks-lab-pods            Pods and pod templates in moks-lab: restricted pods only, on the lab node only
+#                            (nodeSelector and toleration), no Secret or ConfigMap by any path, the right identity, no
+#                            token for the executor, one of the two Lab priority classes             Deny
+#   moks-lab-identities      every write by a Lab identity (system:serviceaccount:moks-lab:*), in every namespace: only
+#                            the operator writes, only in moks-lab, only Jobs, Deployments and ClusterIP Services; no
+#                            RBAC, Secrets, ConfigMaps, ServiceAccounts or tokens; no exec, attach, port-forward or
+#                            ephemeral containers into any pod, production's included                 Deny
+#   moks-lab-rbac            Roles and RoleBindings in moks-lab: only the two reviewed ones           Deny
+#   moks-lab-rbac-subjects   any binding, anywhere, that names a Lab identity: only the reviewed ones Deny
+#   moks-lab-placement       any pod or workload outside moks-lab that tolerates the lab taint (by its key, or a
+#                            wildcard toleration): only the reviewed DaemonSets                       Warn, Audit
+#
+# Admission never sees reads (get, list, watch): RBAC alone keeps Lab identities from reading Secrets and ConfigMaps
+# (lab-10-moks-lab.yaml). It does not see impersonation either: no Lab identity has the impersonate verb.
+#
+# The first four only reach moks-lab and Lab identities, where nothing runs yet, so they deny from the start (Phase 18
+# must hold before Phase 20 sends any Lab Job here); a rule that does not evaluate on this cluster fails closed there and
+# nowhere else. moks-lab-rbac-subjects looks at every binding in the cluster, so it fails open (failurePolicy Ignore):
+# moks-lab-identities and RBAC's own escalation check still stop a Lab identity from binding itself. moks-lab-placement
+# looks at every pod in the cluster and starts with Warn and Audit, as 81-ci-deployer-admission.yaml did: the DaemonSets
+# already running there must be reviewed first (README "Lab isolation", DaemonSets and tolerations). After the review
+# and a week with only enforcement_action="allow" for it in
+#   kubectl get --raw /metrics | grep 'apiserver_validating_admission_policy_check_total.*moks-lab-placement'
+# change its binding's validationActions to ["Deny"] and apply this file again.
+#
+# These rules were written without an API server to try them on. scripts/lab-isolation-verify.sh runs the synthetic
+# fixtures in scripts/tests/fixtures/lab-isolation/ against the cluster (server dry-run) once this is applied.
+#
+# CI does not apply admission policies (scripts/ci-app-manifests.py). A cluster admin applies the lab group:
+#   scripts/manifests.sh lab | kubectl apply -f -
+# and pauses the Lab by deleting moks-lab's Jobs, or this file's policies by `kubectl delete -f` (README, rollback).
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: moks-lab-pods
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions: [{ key: kubernetes.io/metadata.name, operator: In, values: [moks-lab] }]
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods", "pods/ephemeralcontainers"]
+      - apiGroups: ["batch"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["jobs", "cronjobs"]
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments", "replicasets", "statefulsets", "daemonsets"]
+  variables:
+    - name: isPod
+      expression: "request.resource.resource == 'pods'"
+    - name: spec
+      expression: "variables.isPod ? object.spec : object.spec.template.spec"
+    - name: meta
+      expression: "variables.isPod ? object.metadata : object.spec.template.metadata"
+    - name: role
+      expression: >-
+        has(variables.meta.labels) && 'moks.io/lab-role' in variables.meta.labels ? variables.meta.labels['moks.io/lab-role'] : ''
+    - name: gui
+      expression: >-
+        has(variables.meta.labels) && 'moks.io/gui' in variables.meta.labels && variables.meta.labels['moks.io/gui'] == 'true'
+    - name: serviceAccount
+      expression: "has(variables.spec.serviceAccountName) ? variables.spec.serviceAccountName : ''"
+    - name: containers
+      expression: "variables.spec.containers + (has(variables.spec.initContainers) ? variables.spec.initContainers : [])"
+  validations:
+    - expression: "request.resource.resource in ['pods', 'jobs', 'deployments', 'replicasets']"
+      message: "moks-lab runs Pods, Jobs and Deployments only: no CronJobs, StatefulSets or DaemonSets"
+    - expression: >-
+        request.subResource != 'ephemeralcontainers' &&
+        (!variables.isPod || !has(object.spec.ephemeralContainers) || size(object.spec.ephemeralContainers) == 0)
+      message: "No ephemeral containers in moks-lab"
+    # Identity: executor pods run as moks-lab-executor with no token; reader pods as moks-lab-reader. Never default or
+    # any other ServiceAccount.
+    - expression: >-
+        ((variables.role == 'executor' && variables.serviceAccount == 'moks-lab-executor') ||
+        (variables.role == 'reader' && variables.serviceAccount == 'moks-lab-reader')) &&
+        (!has(variables.spec.serviceAccount) || variables.spec.serviceAccount == variables.serviceAccount)
+      message: "A Lab pod is labelled moks.io/lab-role=executor and runs as moks-lab-executor, or moks.io/lab-role=reader and runs as moks-lab-reader"
+    - expression: >-
+        variables.role == 'reader' ||
+        (has(variables.spec.automountServiceAccountToken) && variables.spec.automountServiceAccountToken == false)
+      message: "Lab executor pods set automountServiceAccountToken: false"
+    - expression: "variables.role != 'reader' || !variables.gui"
+      message: "A reader pod is never a GUI pod"
+    # No Secret or ConfigMap by a volume: only emptyDir and downwardAPI, and for a reader pod the token volume the API
+    # server adds (its token, kube-root-ca.crt and its namespace). Also refuses CSI, PVC, image, hostPath and the rest.
+    - expression: >-
+        !has(variables.spec.volumes) || variables.spec.volumes.all(v, has(v.emptyDir) || has(v.downwardAPI) ||
+        (variables.role == 'reader' && v.name.startsWith('kube-api-access-') && has(v.projected) && has(v.projected.sources) &&
+        v.projected.sources.all(s, has(s.serviceAccountToken) || has(s.downwardAPI) ||
+        (has(s.configMap) && s.configMap.name == 'kube-root-ca.crt'))))
+      message: "Lab pods mount only emptyDir and downwardAPI volumes: no Secret, ConfigMap, projected, CSI, claim or host volume"
+    - expression: "!has(variables.spec.volumes) || variables.spec.volumes.all(v, !has(v.hostPath))"
+      message: "No hostPath volumes in moks-lab, the container runtime's socket among them"
+    - expression: >-
+        variables.containers.all(c, !has(c.envFrom) && (!has(c.env) || c.env.all(e, !has(e.valueFrom) ||
+        (!has(e.valueFrom.secretKeyRef) && !has(e.valueFrom.configMapKeyRef)))))
+      message: "Lab containers read no Secret or ConfigMap into their environment (no envFrom, secretKeyRef or configMapKeyRef)"
+    - expression: "!has(variables.spec.imagePullSecrets) || size(variables.spec.imagePullSecrets) == 0"
+      message: "Lab pods use no image pull Secret (every Lab image is public)"
+    # Restricted pods.
+    - expression: >-
+        variables.containers.all(c, !has(c.securityContext) || !has(c.securityContext.privileged) || !c.securityContext.privileged)
+      message: "No privileged containers in moks-lab"
+    - expression: >-
+        variables.containers.all(c, has(c.securityContext) &&
+        has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation &&
+        has(c.securityContext.capabilities) && has(c.securityContext.capabilities.drop) &&
+        c.securityContext.capabilities.drop.exists(d, d == 'ALL') &&
+        (!has(c.securityContext.capabilities.add) || size(c.securityContext.capabilities.add) == 0) &&
+        (!has(c.securityContext.procMount) || c.securityContext.procMount == 'Default'))
+      message: "Lab containers set allowPrivilegeEscalation: false, drop ALL capabilities, add none and keep the default procMount"
+    - expression: >-
+        has(variables.spec.securityContext) && has(variables.spec.securityContext.runAsNonRoot) &&
+        variables.spec.securityContext.runAsNonRoot &&
+        (!has(variables.spec.securityContext.runAsUser) || variables.spec.securityContext.runAsUser != 0) &&
+        variables.containers.all(c, !has(c.securityContext) ||
+        ((!has(c.securityContext.runAsNonRoot) || c.securityContext.runAsNonRoot) &&
+        (!has(c.securityContext.runAsUser) || c.securityContext.runAsUser != 0)))
+      message: "Lab pods run as non-root (runAsNonRoot: true on the pod, no container runs as UID 0)"
+    - expression: >-
+        has(variables.spec.securityContext) && has(variables.spec.securityContext.seccompProfile) &&
+        variables.spec.securityContext.seccompProfile.type in ['RuntimeDefault', 'Localhost'] &&
+        variables.containers.all(c, !has(c.securityContext) || !has(c.securityContext.seccompProfile) ||
+        c.securityContext.seccompProfile.type in ['RuntimeDefault', 'Localhost'])
+      message: "Lab pods use the RuntimeDefault (or a Localhost) seccomp profile, never Unconfined"
+    - expression: >-
+        (!has(variables.spec.securityContext) || !has(variables.spec.securityContext.appArmorProfile) ||
+        variables.spec.securityContext.appArmorProfile.type != 'Unconfined') &&
+        variables.containers.all(c, !has(c.securityContext) || !has(c.securityContext.appArmorProfile) ||
+        c.securityContext.appArmorProfile.type != 'Unconfined') &&
+        (!has(variables.meta.annotations) || variables.meta.annotations.all(k,
+        !k.startsWith('container.apparmor.security.beta.kubernetes.io/') || variables.meta.annotations[k] != 'unconfined'))
+      message: "No Unconfined AppArmor profile in moks-lab"
+    - expression: >-
+        !has(variables.spec.securityContext) || !has(variables.spec.securityContext.sysctls) ||
+        size(variables.spec.securityContext.sysctls) == 0
+      message: "Lab pods set no sysctls"
+    - expression: >-
+        !(has(variables.spec.hostNetwork) && variables.spec.hostNetwork) &&
+        !(has(variables.spec.hostPID) && variables.spec.hostPID) &&
+        !(has(variables.spec.hostIPC) && variables.spec.hostIPC) &&
+        variables.containers.all(c, !has(c.ports) || c.ports.all(p, !has(p.hostPort) || p.hostPort == 0))
+      message: "Lab pods use no host network, PID or IPC namespace and no host port"
+    # Until a sandboxed RuntimeClass exists (gVisor, KAN-132, finding F3) and is added here, the default runtime only.
+    - expression: "!has(variables.spec.runtimeClassName) || variables.spec.runtimeClassName == ''"
+      message: "Lab pods use the default runtime class"
+    # Placement: the lab node only. The nodeSelector names the node, the toleration lets the pod onto its taint; no
+    # toleration of anything else (no wildcard), and no nodeName, which would skip the scheduler and the taint.
+    - expression: >-
+        has(variables.spec.nodeSelector) &&
+        'moks.io/workload' in variables.spec.nodeSelector && variables.spec.nodeSelector['moks.io/workload'] == 'lab' &&
+        'moks.io/platform' in variables.spec.nodeSelector && variables.spec.nodeSelector['moks.io/platform'] == 'linux' &&
+        (!variables.gui || ('moks.io/gui' in variables.spec.nodeSelector && variables.spec.nodeSelector['moks.io/gui'] == 'true'))
+      message: "Lab pods select moks.io/workload=lab and moks.io/platform=linux (GUI pods also moks.io/gui=true)"
+    - expression: >-
+        has(variables.spec.tolerations) && variables.spec.tolerations.exists(t, has(t.key) && t.key == 'moks.io/dedicated' &&
+        (!has(t.effect) || t.effect == '' || t.effect == 'NoSchedule') &&
+        ((has(t.operator) && t.operator == 'Exists') || (has(t.value) && t.value == 'lab')))
+      message: "Lab pods tolerate moks.io/dedicated=lab:NoSchedule"
+    - expression: >-
+        !has(variables.spec.tolerations) || variables.spec.tolerations.all(t, has(t.key) &&
+        t.key in ['moks.io/dedicated', 'node.kubernetes.io/not-ready', 'node.kubernetes.io/unreachable'])
+      message: "Lab pods tolerate only the lab taint (and the default not-ready and unreachable ones): no wildcard toleration"
+    - expression: "!has(variables.spec.nodeName) || (variables.isPod && request.operation == 'UPDATE')"
+      message: "Lab pods are placed by the scheduler: no nodeName"
+    - expression: >-
+        has(variables.spec.priorityClassName) &&
+        variables.spec.priorityClassName == (variables.gui ? 'moks-lab-gui' : 'moks-lab-batch')
+      message: "GUI pods (label moks.io/gui=true) take PriorityClass moks-lab-gui, all other Lab pods moks-lab-batch"
+    - expression: >-
+        !variables.isPod || variables.containers.all(c, has(c.resources) && has(c.resources.limits) &&
+        'cpu' in c.resources.limits && 'memory' in c.resources.limits)
+      message: "Every Lab container has CPU and memory limits"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: moks-lab-pods
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  policyName: moks-lab-pods
+  validationActions: ["Deny"]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: moks-lab-identities
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE", "DELETE", "CONNECT"]
+        resources: ["*", "*/*"]
+        scope: "*"
+  matchConditions:
+    - name: lab-identity
+      expression: "request.userInfo.username.startsWith('system:serviceaccount:moks-lab:')"
+  validations:
+    - expression: "!(request.resource.group == 'rbac.authorization.k8s.io')"
+      message: "Lab identities change no RBAC"
+    - expression: "!(request.resource.group == '' && request.resource.resource in ['secrets', 'configmaps', 'serviceaccounts'])"
+      message: "Lab identities touch no Secret, ConfigMap or ServiceAccount, and request no token"
+    - expression: "!(request.resource.resource == 'pods' && request.subResource in ['exec', 'attach', 'portforward', 'ephemeralcontainers'])"
+      message: "Lab identities exec, attach, port-forward or add ephemeral containers into no pod, in any namespace"
+    - expression: "request.userInfo.username == 'system:serviceaccount:moks-lab:moks-lab-operator'"
+      message: "Only moks-lab-operator writes; the reader and the executor change nothing"
+    - expression: "request.namespace == 'moks-lab'"
+      message: "Lab identities write in namespace moks-lab only"
+    - expression: >-
+        request.subResource == '' && ((request.resource.group == 'batch' && request.resource.resource == 'jobs') ||
+        (request.resource.group == 'apps' && request.resource.resource == 'deployments') ||
+        (request.resource.group == '' && request.resource.resource == 'services'))
+      message: "The operator makes Jobs, Deployments and Services only"
+    - expression: >-
+        request.resource.resource != 'services' || request.operation == 'DELETE' ||
+        ((!has(object.spec.type) || object.spec.type == 'ClusterIP') &&
+        (!has(object.spec.externalIPs) || size(object.spec.externalIPs) == 0))
+      message: "The operator's Services are ClusterIP, with no external IPs"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: moks-lab-identities
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  policyName: moks-lab-identities
+  validationActions: ["Deny"]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: moks-lab-rbac
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions: [{ key: kubernetes.io/metadata.name, operator: In, values: [moks-lab] }]
+    resourceRules:
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["roles", "rolebindings"]
+  validations:
+    - expression: "object.metadata.name in ['moks-lab-operator', 'moks-lab-token-requester']"
+      message: "moks-lab holds only the reviewed Roles and RoleBindings moks-lab-operator and moks-lab-token-requester (lab-10-moks-lab.yaml)"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: moks-lab-rbac
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  policyName: moks-lab-rbac
+  validationActions: ["Deny"]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: moks-lab-rbac-subjects
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  failurePolicy: Ignore
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["rolebindings", "clusterrolebindings"]
+  matchConditions:
+    - name: names-a-lab-identity
+      expression: >-
+        has(object.subjects) && object.subjects.exists(s,
+        (s.kind == 'ServiceAccount' && has(s.namespace) && s.namespace == 'moks-lab') ||
+        (s.kind == 'Group' && s.name == 'system:serviceaccounts:moks-lab') ||
+        (s.kind == 'User' && s.name.startsWith('system:serviceaccount:moks-lab:')))
+  validations:
+    - expression: >-
+        (request.resource.resource == 'clusterrolebindings' && object.metadata.name == 'moks-lab-reader' &&
+        object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'moks-lab-reader' &&
+        object.subjects.all(s, s.kind == 'ServiceAccount' && has(s.namespace) && s.namespace == 'moks-lab' && s.name == 'moks-lab-reader')) ||
+        (request.resource.resource == 'rolebindings' && request.namespace == 'moks-lab' && object.metadata.name == 'moks-lab-operator' &&
+        object.roleRef.kind == 'Role' && object.roleRef.name == 'moks-lab-operator' &&
+        object.subjects.all(s, s.kind == 'ServiceAccount' && has(s.namespace) && s.namespace == 'moks-lab' && s.name == 'moks-lab-operator'))
+      message: "Lab identities are bound only by ClusterRoleBinding moks-lab-reader and RoleBinding moks-lab/moks-lab-operator (lab-10-moks-lab.yaml)"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: moks-lab-rbac-subjects
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  policyName: moks-lab-rbac-subjects
+  validationActions: ["Deny"]
+---
+# Nothing outside moks-lab may tolerate the lab taint, except the DaemonSets reviewed for linux-lab (README "Lab
+# isolation", DaemonSets and tolerations). A wildcard toleration (operator Exists with no key) tolerates it too. Checked
+# on the workload (DaemonSets and the rest) and on its pods; a DaemonSet pod is recognised by its owner reference.
+# A pod created with nodeName set skips the taint as well: such pods are listed in the review, not matched here.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: moks-lab-placement
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions: [{ key: kubernetes.io/metadata.name, operator: NotIn, values: [moks-lab] }]
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["daemonsets", "deployments", "replicasets", "statefulsets"]
+      - apiGroups: ["batch"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["jobs"]
+  matchConditions:
+    - name: tolerates-the-lab-taint
+      expression: >-
+        request.resource.resource == 'pods' ?
+        (has(object.spec.tolerations) && object.spec.tolerations.exists(t,
+        (!has(t.effect) || t.effect == '' || t.effect == 'NoSchedule') &&
+        ((has(t.key) && t.key == 'moks.io/dedicated') || ((!has(t.key) || t.key == '') && has(t.operator) && t.operator == 'Exists')))) :
+        (has(object.spec.template.spec.tolerations) && object.spec.template.spec.tolerations.exists(t,
+        (!has(t.effect) || t.effect == '' || t.effect == 'NoSchedule') &&
+        ((has(t.key) && t.key == 'moks.io/dedicated') || ((!has(t.key) || t.key == '') && has(t.operator) && t.operator == 'Exists'))))
+  variables:
+    # Reviewed for linux-lab, as namespace/name (README "Lab isolation"). Provisional until the owner's review.
+    - name: reviewed
+      expression: "['binfmt/binfmt', 'istio-system/istio-cni-node']"
+  validations:
+    - expression: >-
+        (request.resource.resource == 'daemonsets' && (request.namespace + '/' + object.metadata.name) in variables.reviewed) ||
+        (request.resource.resource == 'pods' && has(object.metadata.ownerReferences) && object.metadata.ownerReferences.exists(o,
+        o.kind == 'DaemonSet' && (request.namespace + '/' + o.name) in variables.reviewed))
+      message: "Only the Lab (namespace moks-lab) and the reviewed DaemonSets may tolerate the lab taint moks.io/dedicated (or every taint)"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: moks-lab-placement
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  policyName: moks-lab-placement
+  validationActions: ["Warn", "Audit"]

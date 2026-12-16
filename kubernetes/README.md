@@ -9,6 +9,7 @@ belongs to; each group is applied on its own, and `scripts/manifests.sh <group>`
 | `site` | `00-…` to `86-…`, listed in `kustomization.yaml` | CI (`deploy-kubernetes.yml`) on merge: all of it except the token Secrets and the ClusterRole/ClusterRoleBinding in `85-`, which `scripts/setup-ci-applier.sh` and `setup-ci-deployer.sh` apply |
 | `seo-agent` | `seo-agent-*.yaml` (the SEO agent: its ConfigMap, the flow run pod's template, Deployment, Services, the NetworkPolicies of the agent and of run pods, and `seo-agent-60-dispatcher.yaml`: one CronJob that starts the flow schedules kept in the database every minute; the schedules are edited in Admin → CrewAI console → Schedules). Kong entities for `/mcp/*` are in `kong/seo-agent-mcp.deck.yaml` (decK, not kubectl) | kubectl apply -f -`), after `scripts/create-seo-agent-secrets.sh` and pgvector (moks-cms `services/www/docs/seo/MANUAL_SETUP.md` §13–15 and "v4"); then CI applies the application objects on merge (ConfigMap, Deployment, Services, NetworkPolicies) and rolls the agent when one of its ConfigMaps changed (annotation `jithendar.com/config-hash`). The CronJobs stay with a person |
 | `flow-runs` | `flow-runs-*.yaml`: ServiceAccounts `flow-runner` and `seo-agent-manager`, and the agent's Role ("Flow runs in their own pods" below) | a person, never CI |
+| `lab` | `lab-*.yaml`: the Lab's execution namespace `moks-lab` on the dedicated `linux-lab` worker, its reader, operator and executor identities, quotas, network rules and admission policies ("Lab isolation" below) | a person with cluster-admin, never CI |
 
 ## Site (`kustomization.yaml`)
 
@@ -133,6 +134,156 @@ emulator images"): `vcluster-oss-0.38.0`, `vcluster-kubernetes-v1.36.6`, `coredn
 for n in 1 2 3 4; do kubectl -n moks-lab-$n get deploy,svc,pods; done   # clusters of runs in progress (lab-vc-<run id>)
 kubectl get resourcequota -A | grep lab-vclusters
 ```
+
+## Lab isolation on the dedicated linux-lab worker (moks-cms D-405, KAN-191)
+
+Phase 18 of the Lab consolidation (Jira epic KAN-188). The Lab is to run as Kubernetes Jobs on one K3s worker, the
+GNOME desktop VPS joined as `linux-lab` with the labels `moks.io/workload=lab`, `moks.io/gui=true`,
+`moks.io/platform=linux` and the taint `moks.io/dedicated=lab:NoSchedule` (k8s-deployments
+`contabo-k3s/ansible/vars/linux-lab-worker.yml`). These manifests are the controls that must hold before Phase 20
+(KAN-193) sends any Lab Job there. Nothing changes for today's Lab Jobs, which seo-agent still starts in `jithendar`
+with the templates in `seo-agent-40-seo-agent.yaml`, or for the vCluster slots `moks-lab-1`..`moks-lab-4`.
+
+| File | What |
+|---|---|
+| `lab-10-moks-lab.yaml` | Namespace `moks-lab` (Pod Security `restricted`, not meshed); PriorityClasses `moks-lab-batch` and `moks-lab-gui` (never preempt); ServiceAccounts `moks-lab-executor`, `moks-lab-reader`, `moks-lab-operator` and `default`, none mounting a token; ClusterRole/Binding `moks-lab-reader`; Role/RoleBinding `moks-lab-operator`; Role/RoleBinding `moks-lab-token-requester` (seo-agent); ResourceQuotas `moks-lab` and `moks-lab-gui`; LimitRange `moks-lab` |
+| `lab-20-network.yaml` | NetworkPolicies: deny everything in and out, then DNS, seo-agent's callback and the tool cache for executors, the callback and the API server for readers |
+| `lab-30-admission.yaml` | ValidatingAdmissionPolicies `moks-lab-pods`, `moks-lab-identities`, `moks-lab-rbac`, `moks-lab-rbac-subjects` (Deny) and `moks-lab-placement` (Warn and Audit until the DaemonSet review) |
+
+**Identities.**
+
+| Identity | May | May not |
+|---|---|---|
+| `moks-lab-reader` | get and list an allowlist of kinds cluster-wide: the k3s-ro runner's (`seo-lab-k3s-ro`, unchanged) plus priority and runtime classes, endpoint slices, events and metrics | Secrets, ConfigMaps, ServiceAccounts, `pods/log`, any subresource, anything that writes; KEDA TriggerAuthentications, the CNPG Barman ObjectStore and k3s HelmChart values |
+| `moks-lab-operator` | create, read and delete Jobs, Deployments and ClusterIP Services in `moks-lab`; read pods, their logs and events there | bare pods, Secrets, ConfigMaps, ServiceAccounts, tokens, exec, attach, port-forward, RBAC, any other namespace |
+| `moks-lab-executor` | nothing (no binding, no token) | everything |
+| `jithendar/seo-agent-manager` | request a short-lived token for `moks-lab-operator` or `moks-lab-reader` only | any other right in `moks-lab` |
+
+**No Secret or ConfigMap for a Lab identity, by any path.**
+
+| Path | What stops it |
+|---|---|
+| get, list or watch a Secret or ConfigMap | RBAC: no Role grants it (admission never sees reads); `scripts/tests/test_lab_isolation.py` checks every binding in this repository that names a Lab identity |
+| create, change or delete one | RBAC, and `moks-lab-identities` |
+| a pod in `moks-lab` that mounts one (`secret`, `configMap`, `projected`, CSI) or reads one into its environment (`envFrom`, `secretKeyRef`, `configMapKeyRef`) | `moks-lab-pods`: only `emptyDir` and `downwardAPI` volumes; the reader's own token volume is the one exception |
+| a pod that runs as another ServiceAccount, or mounts a token | `moks-lab-pods`: executor pods run as `moks-lab-executor` with `automountServiceAccountToken: false`, reader pods as `moks-lab-reader` |
+| exec, attach, port-forward or an ephemeral container into a pod that holds one (production's included) | RBAC, and `moks-lab-identities` in every namespace (CONNECT) |
+| a token request for a ServiceAccount that can read one | RBAC, and `moks-lab-identities` |
+| impersonation | RBAC: no Lab identity has the `impersonate` verb (admission cannot see it) |
+| a Secret placed in `moks-lab` for a pod to find | ResourceQuota `moks-lab`: `secrets: "0"`, and `configmaps: "1"` (the cluster's `kube-root-ca.crt`) |
+| an RBAC change that grants one | `moks-lab-identities` (no RBAC writes by Lab identities), `moks-lab-rbac` (only the two reviewed Roles and RoleBindings in `moks-lab`), `moks-lab-rbac-subjects` (only the two reviewed bindings may name a Lab identity) |
+
+Not covered by admission, so checked by hand after the apply: a binding to a group that contains every
+ServiceAccount (`system:serviceaccounts`, `system:authenticated`) that grants reads of Secrets or ConfigMaps.
+`kubectl auth can-i --list --as=system:serviceaccount:moks-lab:moks-lab-executor -n jithendar` must show none.
+
+**Admission (`moks-lab-pods`), besides the above.** In `moks-lab`: Pods, Jobs and Deployments only; no privileged
+containers, privilege escalation, added capabilities, host network, PID, IPC or ports, `hostPath` (the container
+runtime's socket included), Unconfined seccomp or AppArmor, sysctls, image pull Secrets, ephemeral containers or
+runtime class; non-root; a `moks.io/lab-role` of `executor` or `reader`; `nodeSelector` with `moks.io/workload: lab`
+and `moks.io/platform: linux` (GUI pods also `moks.io/gui: "true"`); a toleration of `moks.io/dedicated=lab:NoSchedule`
+and of nothing else but the default `not-ready` and `unreachable`; no `nodeName`; PriorityClass `moks-lab-gui` for GUI
+pods (label `moks.io/gui: "true"`), `moks-lab-batch` for the rest; CPU and memory limits. Placement elsewhere:
+`moks-lab-placement` flags any pod or workload outside `moks-lab` that tolerates the lab taint, by its key or by a
+wildcard toleration, unless it is a reviewed DaemonSet.
+
+**Network.** Every pod in `moks-lab` is denied all traffic in and out. Executors may reach DNS, `seo-agent:8080` (the
+callback) and `lab-tool-cache:8080` in `jithendar`; readers DNS, the callback and the API server (the same address as
+`seo-lab-k3s-ro-kube-api`, kept in step by the test). No internet, database, node address or other run.
+
+**Quotas and the one GUI job.** ResourceQuota `moks-lab` caps all Lab pods together at 2 CPU / 2Gi (requests and
+limits), 6Gi of ephemeral storage, 3 pods, 6 Jobs, 2 Deployments, 2 Services, and no claims, NodePorts or load
+balancers; LimitRange `moks-lab` gives a container without its own the default run size (1 CPU / 512Mi, requests
+100m / 128Mi) and admits none above the large size (2 CPU / 2Gi). ResourceQuota `moks-lab-gui` admits one pod of
+PriorityClass `moks-lab-gui`, so a second GUI Job gets no pod ("exceeded quota") until the first ends. The numbers are
+provisional (capacity below).
+
+### DaemonSets and tolerations on linux-lab (review)
+
+Anything that tolerates every taint, or the lab taint, lands on `linux-lab` beside the owner's desktop. What the
+repositories show (to be confirmed on the cluster with the commands below before `moks-lab-placement` denies):
+
+| Workload | Toleration | On linux-lab? | Status |
+|---|---|---|---|
+| `binfmt/binfmt` (DaemonSet, k8s-deployments `deploy/minikube/binfmt`) | `operator: Exists` (every taint) | Yes. Its privileged init container registers qemu with the host kernel once (binfmt_misc is host-wide, the desktop included); the Lab's qemu failover layer needs it on the node where Lab Jobs run (moks-cms D-264) | Provisionally reviewed, in `moks-lab-placement`. Owner: keep it there, or exclude the node and drop qemu failover on linux-lab |
+| `istio-system/istio-cni-node` (DaemonSet, istio `cni` chart) | the chart's defaults tolerate every NoSchedule and NoExecute taint | Yes. Chains Istio's CNI plugin into the node's CNI config through `hostPath`; `moks-lab` is not meshed, so Lab pods do not need it | Provisionally reviewed, in `moks-lab-placement`. Owner: keep it, or exclude the node in `deploy/minikube/istio/cni.yaml` (affinity on `moks.io/workload NotIn [lab]`) |
+| k3s `svclb-*` (ServiceLB DaemonSets) | control-plane and `CriticalAddonsOnly` only | No | Nothing to do |
+| local-path-provisioner helper pods | `node.kubernetes.io/disk-pressure` only | Only for a volume on that node; `moks-lab` has no claims | Nothing to do |
+| system-upgrade-controller plan Jobs | as each Plan sets | Only if a Plan selects the node; `linux-lab` is upgraded by "Linux Lab Worker Management" (`lab_action: upgrade`) | Plans should select `moks.io/workload notin (lab)` |
+| A pod created with `spec.nodeName` (no scheduler, so no taint check), e.g. `kubectl debug node/...` | any | Only if aimed at the node | Not matched by admission (it cannot read the node's labels); an admin action, listed here |
+
+```bash
+# Everything that tolerates every taint or the lab taint, cluster-wide (DaemonSets, Deployments, StatefulSets, Jobs):
+kubectl get ds,deploy,sts,job -A -o json | python3 -c 'import json,sys
+for i in json.load(sys.stdin)["items"]:
+    t = i["spec"]["template"]["spec"].get("tolerations") or []
+    if any(x.get("key") == "moks.io/dedicated" or (not x.get("key") and x.get("operator") == "Exists") for x in t):
+        print(i["kind"], i["metadata"]["namespace"] + "/" + i["metadata"]["name"])'
+# What runs on the lab node now, and what moks-lab-placement has flagged since it was applied:
+kubectl get pods -A --field-selector spec.nodeName="$(kubectl get nodes -l moks.io/workload=lab -o jsonpath='{.items[0].metadata.name}')"
+kubectl get --raw /metrics | grep 'apiserver_validating_admission_policy_check_total.*moks-lab-placement'
+```
+
+After the review: put the accepted `namespace/name` pairs in `moks-lab-placement`'s `reviewed` variable and in this
+table, change its binding to `["Deny"]`, apply again.
+
+### Capacity with a personal RDP session active (to measure)
+
+Provisional numbers: `linux-lab` has 6 CPUs and 11.7 GiB. The worker's kubelet reserves `system-reserved` 3.5 CPU / 8Gi
+for the desktop, `kube-reserved` 250m / 512Mi and evicts below 500Mi free, which leaves about 2.25 CPU and 2.7 GiB
+allocatable, less the reviewed DaemonSets (`istio-cni-node` and `binfmt`'s sleeper, about 0.1 CPU and 0.1 GiB). The
+quota (2 CPU / 2Gi) fits inside that. To measure once the node is joined, with the owner's RDP session open and in
+use, and change `lab_kubelet_args` (k8s-deployments) and ResourceQuota `moks-lab` here from the results:
+
+| Measurement | How | Result |
+|---|---|---|
+| Desktop and system use, idle and in use, RDP active | `systemd-cgtop -n 3 -d 10` and `free -m` on the host over 15 minutes; peak of `user.slice` + `system.slice` | not measured |
+| Node allocatable after the join | `kubectl describe node <lab node>` (Allocatable, Allocated resources) | not measured |
+| One default sandbox Job, one large Job, one GUI Job, each while RDP is active | the run's CPU and memory peak (`kubectl top pod -n moks-lab`), the desktop's responsiveness (input delay noted by the owner), any eviction (`kubectl get events -n moks-lab`) | not measured |
+| GUI job concurrency | `scripts/lab-isolation-verify.sh --live`: the second GUI Job waits | not measured |
+| Disk | `df -h /var/lib/rancher` before and after a day of runs (eviction is at 10% free) | not measured |
+
+### Apply, verify, roll back
+
+Nothing here is applied by CI or has been applied yet. With cluster-admin, after the owner's approval:
+
+```bash
+kubectl get namespace moks-lab && kubectl -n moks-lab get all,roles,rolebindings,secrets,configmaps   # D-302 leftovers?
+kubectl delete namespace moks-lab        # only if the old D-302 namespace is still there (owner's yes): nothing of it may survive
+scripts/manifests.sh lab | kubectl diff -f -
+scripts/manifests.sh lab | kubectl apply -f -
+KUBE_CONTEXT=<context> scripts/lab-isolation-verify.sh            # grants and server dry-runs of every case, read-only
+KUBE_CONTEXT=<context> scripts/lab-isolation-verify.sh --live     # once linux-lab is joined: a real Job, Service and GUI pair
+```
+
+Roll back, in this order of severity: pause the Lab by deleting its Jobs (`kubectl -n moks-lab delete jobs --all`);
+revoke the operator (`kubectl -n moks-lab delete rolebinding moks-lab-operator moks-lab-token-requester`); if a policy
+gets in the way, set its binding back to `["Warn", "Audit"]` rather than delete it; `scripts/manifests.sh lab |
+kubectl delete -f -` removes everything, the namespace included. The worker stays tainted and isolated throughout
+(k8s-deployments "Linux Lab Worker Management": cordon, drain, leave).
+
+### What Phase 20 (KAN-193) must change in seo-agent
+
+`scripts/tests/test_lab_isolation.py` (class `Phase20`) shows the templates admitted with exactly these changes:
+
+- Start Lab Jobs in `moks-lab`, acting as `moks-lab-operator` with a token from the TokenRequest API
+  (`serviceaccounts/moks-lab-operator/token`, short expiry), not as `seo-agent-manager`'s own token.
+- Every Lab pod template: label `moks.io/lab-role: executor` (or `reader` for k3s-ro), ServiceAccount
+  `moks-lab-executor` (`moks-lab-reader`), `priorityClassName: moks-lab-batch`, the three `moks.io/` node labels as
+  `nodeSelector`, the toleration `moks.io/dedicated=lab:NoSchedule`; GUI runs also `moks.io/gui: "true"` and
+  `moks-lab-gui`, queued by the Lab Manager one at a time.
+- The research template reads its LiteLLM key from Secret `seo-lab-research` through `secretKeyRef`, which `moks-lab`
+  refuses: deliver the key another way (for example in the run's request from seo-agent) or keep research runs off the
+  Lab node.
+- The BuildKit sidecar (seccomp and AppArmor `Unconfined`) is refused in `moks-lab`: image builds need a rootless
+  builder that runs under RuntimeDefault, or stay unsupported on `linux-lab`.
+- `LAB_CALLBACK_TOKEN` and `LAB_KUBECONFIG` are plain environment values in the Job spec (finding F7), which the reader
+  can read in pod specs: move them out of the spec, or have seo-agent's sanitiser drop pod environments.
+- The callback: seo-agent's NetworkPolicy must admit `moks-lab` executors and readers on 8080, and its STRICT mTLS a
+  plain-text callback from the unmeshed namespace (a port-level PeerAuthentication exception), or the callback goes
+  through another path.
+- Pool emulators, the browser proxy and vCluster slots are not reachable from `moks-lab` yet; each recipe that needs
+  one adds a reviewed egress rule in `lab-20-network.yaml` (Phase 21).
 
 ## Flow runs in their own pods (D-114)
 
@@ -267,4 +418,4 @@ scripts/manifests.sh site | kubectl apply -f -
 every group at once and try to apply `kustomization.yaml` itself.
 
 A pull request merged into `master` that changes `kubernetes/` also runs `.github/workflows/deploy-kubernetes.yml`, which applies the
-application objects of all three groups as `github-ci-applier` (moks-cms `services/www/docs/DEPLOYMENT.md`).
+application objects of the site and seo-agent groups as `github-ci-applier` (never `flow-runs` or `lab`) (moks-cms `services/www/docs/DEPLOYMENT.md`).
