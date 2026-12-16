@@ -7,6 +7,9 @@
 #   flow-runs          flow-runs-*.yaml: the ServiceAccounts of the agent and its flow run pods, and the agent's right to
 #                      make them; the lab's vCluster slot namespaces moks-lab-1..4 (flow-runs-20, moks-cms D-302, D-325). By hand, or
 #                      k8s-deployments "Contabo k3s CI access"; never this repository's CI.
+#   lab                lab-*.yaml: the Lab's execution namespace moks-lab on the dedicated linux-lab worker, its reader,
+#                      operator and executor identities, quotas, network rules and admission policies (moks-cms D-405,
+#                      KAN-191). By hand, with cluster-admin; never CI.
 #
 #   scripts/manifests.sh site | kubectl apply -f -
 #   scripts/manifests.sh seo-agent | kubectl diff -f -
@@ -25,7 +28,7 @@ case "$group" in
     # site.json and config/ live at the repository root, outside kubernetes/ (configMapGenerator in kustomization.yaml).
     kubectl kustomize --load-restrictor=LoadRestrictionsNone "$dir"
     ;;
-  seo-agent | flow-runs)
+  seo-agent | flow-runs | lab)
     shopt -s nullglob
     files=("$dir/$group"-*.yaml)
     [[ ${#files[@]} -gt 0 ]] || { echo "No kubernetes/$group-*.yaml files" >&2; exit 1; }
@@ -36,7 +39,7 @@ case "$group" in
     done
     ;;
   *)
-    echo "usage: $0 site|seo-agent|flow-runs" >&2
+    echo "usage: $0 site|seo-agent|flow-runs|lab" >&2
     exit 2
     ;;
 esac
