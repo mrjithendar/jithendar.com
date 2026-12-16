@@ -119,6 +119,16 @@ spec:
               name: redis-site-cachebus-credentials
               key: uri
               optional: true
+        # Alertmanager webhook (moks-cms D-373, POST /api/alerts/alertmanager): Alertmanager in namespace monitoring
+        # (miniKube repo, prometheus chart) sends firing alerts with this token, and the site emails them to its alert
+        # recipients. Same token as Secret monitoring/alertmanager-webhook. optional: without it the route answers 404
+        # and nothing else changes. Created by hand (miniKube prometheus README, "Alertmanager"), never by CI.
+        - name: ALERTMANAGER_WEBHOOK_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: jithendar-com-alertmanager
+              key: token
+              optional: true
         # Shared page cache (31-page-cache.yaml, moks-cms D-329): the site's own Valkey that every web pod reads rendered
         # pages from and writes them to, so a restarted or new pod does not render every page again. This pod's own
         # memory is the first layer, so it can be small. Without PAGE_CACHE_REDIS_URL, or with the cache down, the pod
@@ -430,6 +440,14 @@ spec:
             secretKeyRef:
               name: redis-site-cachebus-credentials
               key: uri
+              optional: true
+        # Alertmanager webhook token: same entry as the web pods (scripts/tests/test_flow_runs.py keeps the two env lists
+        # equal). Only web pods receive the webhook (Service jithendar-com), so the worker never uses it.
+        - name: ALERTMANAGER_WEBHOOK_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: jithendar-com-alertmanager
+              key: token
               optional: true
         # Shared page cache (31-page-cache.yaml, moks-cms D-329): the worker renders no pages, but a change it makes
         # (scheduled post, flow) moves the cache's generation so no pod serves a copy rendered before it. The size is
@@ -792,6 +810,17 @@ spec:
           app: roboshop-prometheus
     ports:
     - port: 9464
+      protocol: TCP
+  # Alertmanager's webhook to the web pods (POST /api/alerts/alertmanager, token-protected as well; moks-cms D-373).
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+      podSelector:
+        matchLabels:
+          app: alertmanager
+    ports:
+    - port: 3000
       protocol: TCP
   # SEO v3: callbacks from the SEO agent and its flow run pods only (token-protected as well). Only the worker listens.
   - from:
