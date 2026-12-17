@@ -166,9 +166,7 @@ class RunPod(unittest.TestCase):
     def test_no_policy_selects_every_pod_of_the_shared_namespace(self) -> None:
         for path in KUBERNETES.glob("*.yaml"):
             for d in documents(path.name):
-                # The vCluster slots moks-lab-N (moks-cms D-302, D-325) and the Lab's namespace moks-lab (D-405,
-                # lab-20-network.yaml) hold nothing else: their policies cover every pod there.
-                if d.get("kind") == "NetworkPolicy" and not str(d["metadata"].get("namespace") or "").startswith("moks-lab"):
+                if d.get("kind") == "NetworkPolicy":
                     self.assertTrue(d["spec"]["podSelector"], f"{path.name}: {d['metadata']['name']} selects every pod")
 
     def test_the_worker_takes_callbacks_from_run_pods_of_this_namespace(self) -> None:
@@ -190,25 +188,6 @@ class ByHand(unittest.TestCase):
                 ("ServiceAccount", "seo-lab-k3s-ro", "jithendar"),
                 ("ClusterRole", "seo-lab-k3s-ro", None),
                 ("ClusterRoleBinding", "seo-lab-k3s-ro", None),
-                # flow-runs-20-moks-lab.yaml: the lab's vCluster slots (moks-cms D-302, D-325), scripts/tests/test_lab_vcluster.py
-                *[
-                    item
-                    for ns in ("moks-lab-1", "moks-lab-2", "moks-lab-3", "moks-lab-4")
-                    for item in (
-                        ("Namespace", ns, None),
-                        ("ServiceAccount", "lab-vcluster", ns),
-                        ("ServiceAccount", "lab-vcluster-workload", ns),
-                        ("Role", "lab-vcluster", ns),
-                        ("RoleBinding", "lab-vcluster", ns),
-                        ("Role", "seo-agent-vcluster", ns),
-                        ("RoleBinding", "seo-agent-vcluster", ns),
-                        ("ResourceQuota", "lab-vclusters", ns),
-                        ("LimitRange", "lab-vclusters", ns),
-                        ("NetworkPolicy", "lab-vclusters", ns),
-                        ("NetworkPolicy", "lab-vcluster-api", ns),
-                        ("NetworkPolicy", "lab-vcluster-kube-api", ns),
-                    )
-                ],
             ],
             got,
         )

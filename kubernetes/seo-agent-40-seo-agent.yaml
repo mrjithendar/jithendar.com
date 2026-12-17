@@ -101,8 +101,13 @@ data:
   # Spans go only to the in-cluster collector above. "off" turns it off at the agent's next restart.
   LINEAGE_EXPORT_ENABLED: "on"
   LOG_LEVEL: INFO
-  # Ephemeral lab verification (namespace jithendar): new_article_flow runs read-only kubectl commands via k3s-ro/sandbox pods.
-  SEO_LAB_VERIFICATION_ENABLED: "true"
+  # Owner 2026-12-18 (KAN-188, moks-cms D-444): the Ubuntu desktop on worker-4 is the only Lab; no Lab pods run in the
+  # cluster. Lab dispatch is paused (no Lab Job is ever created: a run that asks for one is refused as "paused"), the
+  # article flow's Lab code check is off (the draft says "Lab verification is off"), and the Editorial crew starts no
+  # research runs. The Job templates below stay so the CMS Lab page still reports the Lab as paused. To bring the Lab
+  # pods back, revert this change.
+  SEO_LAB_DISPATCH_PAUSED: "1"
+  SEO_LAB_VERIFICATION_ENABLED: "false"
   SEO_LAB_MANAGER_URL: http://seo-agent.jithendar.svc.cluster.local:8080
   SEO_LAB_CALLBACK_BASE_URL: http://seo-agent.jithendar.svc.cluster.local:8080
   SEO_LAB_SANDBOX_JOB_TEMPLATE: /etc/seo-agent/lab-templates/sandbox-job.yaml
@@ -119,17 +124,15 @@ data:
   SEO_LAB_RESEARCH_MODEL: cms-claude-sonnet-latest
   SEO_LAB_RESEARCH_MAX_TURNS: "20"
   SEO_LAB_RESEARCH_TIMEOUT_SECONDS: "600"
-  # Owner 2026-12-14 (KAN-91): the Editorial crew may start research runs; tools stay DataForSEO, moks-rag and Docling
-  # (no admin MCP).
-  SEO_LAB_RESEARCH_CREW: "true"
+  # Owner 2026-12-18 (D-444): off; the Editorial crew starts no research runs while the Lab pods are retired.
+  SEO_LAB_RESEARCH_CREW: "false"
   # Research mode's fetch_page reads PDFs and Office files (and pages whose text comes back empty) through Docling
   # (moks-cms KAN-109): moks-rag's docling-serve, whose AuthorizationPolicy admits this pod's ServiceAccount for
   # POST /v1/convert/source. Empty = off. Owner 2026-12-14 (KAN-109): 180 s per conversion (a 1.5 MB PDF took 40 s).
   SEO_RESEARCH_DOCLING_URL: http://docling-serve.rag.svc.cluster.local:5001
   SEO_RESEARCH_DOCLING_TIMEOUT_SECONDS: "180"
-  # Sandbox lab runs install `install = "cache"` tools from the tool cache (seo-agent-45-lab-tool-cache.yaml, moks-cms
-  # D-225). Empty = off.
-  SEO_LAB_TOOL_CACHE_URL: http://lab-tool-cache.jithendar.svc.cluster.local:8080
+  # The tool cache (moks-cms D-225), the shared emulator pool (D-238) and the per-run vClusters (D-302, D-325) are
+  # retired (D-444): SEO_LAB_TOOL_CACHE_URL, SEO_LAB_POOL_EMULATORS and SEO_LAB_VCLUSTER_* are unset, which is "off".
   # Owner 2026-12-14 (KAN-91): two tries, 10 s apart.
   SEO_LAB_INSTALL_ATTEMPTS: "2"
   SEO_LAB_INSTALL_WAIT_SECONDS: "10"
@@ -141,15 +144,6 @@ data:
   # Owner 2026-12-14 (KAN-91): when a lab pod can't start, try another node, then the previous image digest, then the
   # other CPU type under qemu (moks-cms D-264).
   SEO_LAB_FAILOVER: "node,digest,qemu"
-  # Shared emulator pool names sandbox runs may use (moks-cms D-238, D-243, D-245). Every one but localstack (its image
-  # needs LOCALSTACK_AUTH_TOKEN, owner-only; `aws` uses the moto sidecar). Each Deployment in seo-agent-55-lab-pool.yaml
-  # scales from zero with KEDA when a run needs it; the agent waits up to SEO_LAB_POOL_WAKE_SECONDS for its Ready pod
-  # (KEDA polls every 30 s; OpenSearch and Keycloak take 60-90 s). Owner delegated 2026-12-14.
-  # browser (moks-cms D-259, KAN-111): headless Chromium with internet access, its own pod (lab-pool-browser).
-  SEO_LAB_POOL_EMULATORS: redpanda,opensearch,keycloak,gcp-pubsub,gcp-firestore,rabbitmq,nats,clickhouse,dex,openldap,prometheus,otel-collector,browser
-  SEO_LAB_POOL_WAKE_SECONDS: "240"
-  # Owner 2026-12-14 (KAN-111, moks-cms D-268): at most 2 runs use the browser at once; a third waits for a slot.
-  SEO_LAB_BROWSER_MAX_PARALLEL: "2"
   # Emulator sidecars (moks-cms D-231, D-245): `all` = every emulator in lab_emulators.toml; each starts only in a run
   # whose command needs it, sized per emulator in that list (requests = limits). At most 4 runs with emulators at once:
   # all nine in one run is 1.75 CPU / 1.8Gi, and the three workers had about 11.7 CPU / 18.6Gi unrequested on
@@ -159,14 +153,6 @@ data:
   # Owner 2026-12-15: a block's output still matches its expected output at similarity 0.9 or more (moks-cms D-290
   # KAN-125 lab check, D-299 KAN-134 weekly re-verify drift). Below it the block fails (lab check) or drifts (re-verify).
   SEO_LAB_EXPECT_SIMILARITY: "0.9"
-  # A throwaway Kubernetes cluster per lab run that asks for one (moks-cms D-302, D-325, KAN-130; owner 2026-12-14:
-  # vCluster v0.38, "k8s" distro, in lab namespaces of their own). vCluster allows one cluster per namespace, so there
-  # is one slot namespace per run slot (SEO_LAB_EMULATOR_MAX_RUNS); a run takes a free one or waits for one within
-  # SEO_LAB_START_TIMEOUT_SECONDS. The template is ConfigMap seo-agent-lab-vcluster (seo-agent-42-lab-vcluster.yaml);
-  # the namespaces, the agent's rights there, the quotas and the network rules are flow-runs-20-moks-lab.yaml (applied
-  # by k8s-deployments "Contabo k3s CI access"). Such a run takes the large size and a run slot.
-  SEO_LAB_VCLUSTER_TEMPLATE: /etc/seo-agent/lab-vcluster/vcluster.yaml
-  SEO_LAB_VCLUSTER_NAMESPACES: moks-lab-1,moks-lab-2,moks-lab-3,moks-lab-4
   # The rootless BuildKit sidecar for `docker build` lines in sandbox runs (moks-cms D-239, D-262, KAN-100). On by the
   # owner 2026-12-14: seccomp/AppArmor Unconfined on that one container only, non-root, only SETUID/SETGID; the lab
   # container is unchanged. Image: the GHCR default (D-251). 1Gi memory and 2Gi of BuildKit state per build run, no CPU
@@ -400,13 +386,11 @@ spec:
             - { name: config, mountPath: /etc/seo-agent/config, readOnly: true }
             - { name: job, mountPath: /etc/seo-agent/job, readOnly: true }
             - { name: lab-jobs, mountPath: /etc/seo-agent/lab-templates, readOnly: true }
-            - { name: lab-vcluster, mountPath: /etc/seo-agent/lab-vcluster, readOnly: true }
       volumes:
         - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
         - { name: config, configMap: { name: seo-agent-config } }
         - { name: job, configMap: { name: seo-agent-flow-job } }
         - { name: lab-jobs, configMap: { name: seo-agent-lab-jobs } }
-        - { name: lab-vcluster, configMap: { name: seo-agent-lab-vcluster } }
 ---
 apiVersion: v1
 kind: Service
@@ -456,9 +440,6 @@ spec:
       ports: [{ port: 8090, protocol: TCP }]
     - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }, podSelector: { matchLabels: { app: roboshop-prometheus } } }]
       ports: [{ port: 8080, protocol: TCP }]
-    # KEDA's operator reads GET /internal/lab/demand for the lab tool cache's scale to zero (moks-cms D-237, KAN-105).
-    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: keda } }, podSelector: { matchLabels: { app: keda-operator } } }]
-      ports: [{ port: 8080, protocol: TCP }]
   egress:
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
@@ -467,8 +448,6 @@ spec:
     - to: [{ podSelector: { matchLabels: { app: jithendar-com-worker } } }]
       ports: [{ port: 9465, protocol: TCP }]
     - to: [{ podSelector: { matchLabels: { app: seo-agent } } }]
-      ports: [{ port: 8080, protocol: TCP }]
-    - to: [{ podSelector: { matchLabels: { app: lab-tool-cache } } }]
       ports: [{ port: 8080, protocol: TCP }]
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: rag } }, podSelector: { matchLabels: { app: litellm } } }]
       ports: [{ port: 4000, protocol: TCP }]
@@ -554,7 +533,7 @@ spec:
   ports: [{ name: metrics, port: 8080, targetPort: http, protocol: TCP }]
 ---
 # Ephemeral sandbox lab pods (namespace jithendar): deny-all ingress; egress ONLY to kube-dns, seo-agent:8080 (for the
-# one-time-token callback) and the tool cache (lab-tool-cache:8080, D-225). No internet, no Postgres, no Kubernetes API. Their Istio sidecar's own traffic
+# one-time-token callback). No internet, no Postgres, no Kubernetes API. Their Istio sidecar's own traffic
 # (istiod, Prometheus) is NetworkPolicy istio-sidecars (75-mesh.yaml): mTLS is STRICT, so the callback needs it.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -570,16 +549,6 @@ spec:
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
     - to: [{ podSelector: { matchLabels: { app: seo-agent } } }]
       ports: [{ port: 8080, protocol: TCP }]
-    - to: [{ podSelector: { matchLabels: { app: lab-tool-cache } } }]
-      ports: [{ port: 8080, protocol: TCP }]
-    # The shared emulator pool (seo-agent-55-lab-pool.yaml, moks-cms D-238); its pods run only when the owner scales them up.
-    - to: [{ podSelector: { matchLabels: { app.kubernetes.io/component: lab-pool } } }]
-      # Every shared-pool emulator's port (moks-cms D-243/D-245/D-251/D-259); the D-240 ones were missing.
-      ports: [{ port: 389, protocol: TCP }, { port: 3000, protocol: TCP }, { port: 4222, protocol: TCP }, { port: 4317, protocol: TCP }, { port: 4318, protocol: TCP }, { port: 4566, protocol: TCP }, { port: 5556, protocol: TCP }, { port: 5672, protocol: TCP }, { port: 8080, protocol: TCP }, { port: 8082, protocol: TCP }, { port: 8085, protocol: TCP }, { port: 8086, protocol: TCP }, { port: 8123, protocol: TCP }, { port: 9000, protocol: TCP }, { port: 9090, protocol: TCP }, { port: 9092, protocol: TCP }, { port: 9200, protocol: TCP }, { port: 15672, protocol: TCP }]
-    # The run's own Kubernetes cluster (moks-cms D-302, D-325): a vCluster control plane's API port in its slot namespace
-    # (SEO_LAB_VCLUSTER_NAMESPACES).
-    - to: [{ namespaceSelector: { matchExpressions: [{ key: kubernetes.io/metadata.name, operator: In, values: [moks-lab-1, moks-lab-2, moks-lab-3, moks-lab-4] }] }, podSelector: { matchLabels: { app: vcluster } } }]
-      ports: [{ port: 8443, protocol: TCP }]
 ---
 # Lab research pods (moks-cms D-232): egress ONLY to kube-dns, seo-agent:8080 (the run's research tools over MCP and the
 # callback) and LiteLLM (namespace rag, port 4000; moks-rag's AuthorizationPolicy litellm-callers admits namespace

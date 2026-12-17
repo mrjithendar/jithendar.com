@@ -32,10 +32,10 @@ NAMESPACE = "jithendar"
 APPLY = {
     ("apps", "Deployment"),
     ("apps", "StatefulSet"),
-    ("apps", "DaemonSet"),  # the lab browser's image keeper (seo-agent-55-lab-pool.yaml, moks-cms D-274)
+    ("apps", "DaemonSet"),  # none since the Lab pool was retired (moks-cms D-444)
     ("", "Service"),
     ("", "ConfigMap"),
-    ("", "PersistentVolumeClaim"),  # the lab tool cache's volume; CI never deletes one
+    ("", "PersistentVolumeClaim"),  # none since the Lab tool cache was retired (moks-cms D-444); CI never deletes one
     ("networking.k8s.io", "Ingress"),
     ("networking.k8s.io", "NetworkPolicy"),
     ("policy", "PodDisruptionBudget"),

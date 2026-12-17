@@ -172,13 +172,8 @@ class RealManifests(unittest.TestCase):
         for d in site.values():
             self.assertEqual([CATALOG, f"{WEB}@{DIGESTS[WEB + ':latest']}"], images(d))
         agent = [d for d in files.read("agent") if d.get("kind") == "Deployment"]
-        pool = ["lab-pool-localstack", "lab-pool-redpanda", "lab-pool-opensearch", "lab-pool-keycloak", "lab-pool-gcp", *(f"lab-pool-{n}" for n in ("rabbitmq", "nats", "clickhouse", "dex", "openldap", "prometheus", "otel", "kafka", "elasticsearch", "browser"))]
-        self.assertEqual(["seo-agent", "lab-tool-cache", *pool], [d["metadata"]["name"] for d in agent])
-        for d in agent[2:]:  # the emulator pool (moks-cms D-245): KEDA owns the count, images only the GHCR copies
-            self.assertNotIn("replicas", d["spec"])
-            self.assertTrue(all(c["image"].startswith("ghcr.io/mrjithendar/lab-emulators:") and "@sha256:" in c["image"] for c in d["spec"]["template"]["spec"]["containers"]))
-        # The lab's tool cache (moks-cms D-225) runs the lab image, which the deploy does not pin: it keeps :latest.
-        self.assertEqual(["ghcr.io/mrjithendar/moks-cms-lab:latest"], images(agent[1]))
+        # The Lab's tool cache and emulator pool are retired (moks-cms D-444): the agent is the only Deployment.
+        self.assertEqual(["seo-agent"], [d["metadata"]["name"] for d in agent])
         self.assertEqual([f"{CREWS}@{DIGESTS[CREWS + ':latest']}"], images(agent[0]))
         self.assertIsNotNone(annotation(agent[0]), "a change to seo-agent-config rolls the agent")
         # The flow run pod's template (a ConfigMap) keeps sha-{build}: the agent fills in its own build.

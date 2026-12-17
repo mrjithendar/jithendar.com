@@ -5,11 +5,10 @@
 #   site               kustomization.yaml (00-… to 85-…): the site, routing, mesh, CI accounts
 #   seo-agent          seo-agent-*.yaml: SEO v4 agent service + the flow dispatcher CronJob (CI applies it since 2026-12-01)
 #   flow-runs          flow-runs-*.yaml: the ServiceAccounts of the agent and its flow run pods, and the agent's right to
-#                      make them; the lab's vCluster slot namespaces moks-lab-1..4 (flow-runs-20, moks-cms D-302, D-325). By hand, or
-#                      k8s-deployments "Contabo k3s CI access"; never this repository's CI.
-#   lab                lab-*.yaml: the Lab's execution namespace moks-lab (its pods run on worker-4 only, D-440), its reader,
-#                      operator and executor identities, quotas, network rules and admission policies (moks-cms D-405,
-#                      KAN-191). By hand, with cluster-admin; never CI.
+#                      make them. By hand, or k8s-deployments "Contabo k3s CI access"; never this repository's CI.
+#
+# The Lab's own manifests (the vCluster slots moks-lab-1..4, the namespace moks-lab, the tool cache and the emulator
+# pool) are retired: the Ubuntu desktop on worker-4 is the only Lab (moks-cms D-444, 2026-12-18).
 #
 #   scripts/manifests.sh site | kubectl apply -f -
 #   scripts/manifests.sh seo-agent | kubectl diff -f -
@@ -28,7 +27,7 @@ case "$group" in
     # site.json and config/ live at the repository root, outside kubernetes/ (configMapGenerator in kustomization.yaml).
     kubectl kustomize --load-restrictor=LoadRestrictionsNone "$dir"
     ;;
-  seo-agent | flow-runs | lab)
+  seo-agent | flow-runs)
     shopt -s nullglob
     files=("$dir/$group"-*.yaml)
     [[ ${#files[@]} -gt 0 ]] || { echo "No kubernetes/$group-*.yaml files" >&2; exit 1; }
@@ -39,7 +38,7 @@ case "$group" in
     done
     ;;
   *)
-    echo "usage: $0 site|seo-agent|flow-runs|lab" >&2
+    echo "usage: $0 site|seo-agent|flow-runs" >&2
     exit 2
     ;;
 esac
