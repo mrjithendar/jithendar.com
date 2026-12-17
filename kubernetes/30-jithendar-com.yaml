@@ -82,6 +82,22 @@ spec:
           value: http://otel-collector.observability:4318
         - name: OTEL_SERVICE_NAME
           value: jithendar-com
+        # KAN-188 switches turned on by the owner (D-435). Each only allows a feature that still needs a person's approval
+        # (drafts, rollouts); none creates cloud accounts, starts cloud resources or sends anything outside. An admin can
+        # override each one in Admin settings. Left off on purpose: LAB_CLOUD_CREDENTIALS, LAB_CLOUD_PROVISIONING (real
+        # AWS), DISTRIBUTION_LIVE_ADAPTERS (outside delivery). Lineage spans go only to the in-cluster collector, redacted.
+        - name: LAB_EVIDENCE_DRAFTS
+          value: "on"
+        - name: LAB_LEARNING_SUGGESTIONS
+          value: "on"
+        - name: LAB_EVIDENCE_REUSE
+          value: "on"
+        - name: LAB_COST_FORECAST
+          value: "on"
+        - name: MODEL_OPT_TRIALS
+          value: "on"
+        - name: LINEAGE_EXPORT_ENABLED
+          value: "on"
         # Deployment switch for Ask the Blog (widget and /api/ask). It only allows the feature: an admin turns it on, and
         # chooses signed-in readers or everyone, in Admin → Automation & AI → Ask the Blog. Set here (not in
         # jithendar-com-public) so it is in Git; "false" switches the widget and /api/ask off whatever is saved.
@@ -408,6 +424,22 @@ spec:
           value: http://otel-collector.observability:4318
         - name: OTEL_SERVICE_NAME
           value: jithendar-com
+        # KAN-188 switches turned on by the owner (D-435). Each only allows a feature that still needs a person's approval
+        # (drafts, rollouts); none creates cloud accounts, starts cloud resources or sends anything outside. An admin can
+        # override each one in Admin settings. Left off on purpose: LAB_CLOUD_CREDENTIALS, LAB_CLOUD_PROVISIONING (real
+        # AWS), DISTRIBUTION_LIVE_ADAPTERS (outside delivery). Lineage spans go only to the in-cluster collector, redacted.
+        - name: LAB_EVIDENCE_DRAFTS
+          value: "on"
+        - name: LAB_LEARNING_SUGGESTIONS
+          value: "on"
+        - name: LAB_EVIDENCE_REUSE
+          value: "on"
+        - name: LAB_COST_FORECAST
+          value: "on"
+        - name: MODEL_OPT_TRIALS
+          value: "on"
+        - name: LINEAGE_EXPORT_ENABLED
+          value: "on"
         # Deployment switch for Ask the Blog (widget and /api/ask). It only allows the feature: an admin turns it on, and
         # chooses signed-in readers or everyone, in Admin → Automation & AI → Ask the Blog. Set here (not in
         # jithendar-com-public) so it is in Git; "false" switches the widget and /api/ask off whatever is saved.
