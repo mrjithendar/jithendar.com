@@ -1,4 +1,4 @@
-# Synthetic fixtures for the Lab's isolation on the dedicated linux-lab worker (moks-cms D-405, KAN-191): nothing here
+# Synthetic fixtures for the Lab's isolation on worker-4 (moks-cms D-440, which replaces D-405; KAN-188, KAN-191): nothing here
 # comes from a real run, an article or a secret. Two readers:
 #   scripts/tests/test_lab_isolation.py     without a cluster: checks each case against the rules of
 #                                           kubernetes/lab-*.yaml as written (a reference model, not the API server)
@@ -11,7 +11,7 @@
 #   operator  system:serviceaccount:moks-lab:moks-lab-operator (what seo-agent will act as)
 #   admin     the person running the script, with no impersonation: admission alone, RBAC aside
 # denied: expect is part of the refusal: a policy's message, or "cannot" when RBAC refuses before admission.
-# warned: admitted, with expect in a warning (moks-lab-placement starts with Warn and Audit).
+# warned: admitted, with expect in a warning. None since D-440: worker-4 has no Lab taint, so moks-lab-placement is gone.
 image: ghcr.io/mrjithendar/lab-emulators:alpine-3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
 
 bases:
@@ -31,8 +31,7 @@ bases:
           enableServiceLinks: false
           restartPolicy: Never
           priorityClassName: moks-lab-batch
-          nodeSelector: { moks.io/workload: lab, moks.io/gui: "true", moks.io/platform: linux }
-          tolerations: [{ key: moks.io/dedicated, operator: Equal, value: lab, effect: NoSchedule }]
+          nodeSelector: { kubernetes.io/hostname: worker-4, moks.io/gui: "true" }
           securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
           containers:
             - name: lab
@@ -65,6 +64,9 @@ bases:
 
 allowed:
   - { name: executor-job, base: executor-job, as: operator }
+  # D-440: worker-4 is an ordinary worker with no Lab taint; a workload elsewhere that tolerates the old taint is no
+  # longer anyone's concern (it changes nothing on worker-4).
+  - { name: outside-workload-tolerating-old-lab-taint, base: outside-deployment, as: admin }
   - name: reader-job
     base: executor-job
     as: operator
@@ -141,14 +143,16 @@ denied:
   - { name: executor-token-unset, base: executor-job, as: operator, set: { spec.template.spec.automountServiceAccountToken: null }, expect: "automountServiceAccountToken: false" }
   - { name: no-role-label, base: executor-job, as: operator, set: { spec.template.metadata.labels: {} }, expect: "runs as moks-lab-executor" }
   # Placement on the lab node only
-  - { name: no-node-selector, base: executor-job, as: operator, set: { spec.template.spec.nodeSelector: null }, expect: "select moks.io/workload=lab" }
-  - { name: wrong-node-selector, base: executor-job, as: operator, set: { spec.template.spec.nodeSelector: { moks.io/workload: web, moks.io/platform: linux } }, expect: "select moks.io/workload=lab" }
-  - { name: no-toleration, base: executor-job, as: operator, set: { spec.template.spec.tolerations: null }, expect: "tolerate moks.io/dedicated=lab:NoSchedule" }
+  - { name: no-node-selector, base: executor-job, as: operator, set: { spec.template.spec.nodeSelector: null }, expect: "select kubernetes.io/hostname=worker-4" }
+  - { name: gui-label-only, base: executor-job, as: operator, set: { spec.template.spec.nodeSelector: { moks.io/gui: "true" } }, expect: "select kubernetes.io/hostname=worker-4" }
+  - { name: another-worker, base: executor-job, as: operator, set: { spec.template.spec.nodeSelector: { kubernetes.io/hostname: worker-3, moks.io/gui: "true" } }, expect: "select kubernetes.io/hostname=worker-4" }
+  - { name: old-dedicated-selector, base: executor-job, as: operator, set: { spec.template.spec.nodeSelector: { moks.io/workload: lab, moks.io/gui: "true", moks.io/platform: linux } }, expect: "select kubernetes.io/hostname=worker-4" }
+  - { name: old-lab-toleration, base: executor-job, as: operator, set: { spec.template.spec.tolerations: [{ key: moks.io/dedicated, operator: Equal, value: lab, effect: NoSchedule }] }, expect: "no Lab or wildcard toleration" }
   - name: wildcard-toleration
     base: executor-job
     as: operator
-    set: { spec.template.spec.tolerations: [{ key: moks.io/dedicated, operator: Equal, value: lab, effect: NoSchedule }, { operator: Exists }] }
-    expect: "no wildcard toleration"
+    set: { spec.template.spec.tolerations: [{ operator: Exists }] }
+    expect: "no Lab or wildcard toleration"
   - { name: node-name, base: executor-job, as: operator, set: { spec.template.spec.nodeName: some-node }, expect: "no nodeName" }
   # Priority classes and the one-GUI rule
   - { name: no-priority-class, base: executor-job, as: operator, set: { spec.template.spec.priorityClassName: null }, expect: "moks-lab-batch" }
@@ -227,15 +231,9 @@ denied:
             image: IMAGE
             resources: { limits: { cpu: 100m, memory: 64Mi } }
             securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
-    expect: "select moks.io/workload=lab"
+    expect: "select kubernetes.io/hostname=worker-4"
 
-warned:
-  - { name: outside-workload-tolerating-lab, base: outside-deployment, as: admin, expect: "may tolerate the lab taint" }
-  - name: outside-wildcard-toleration
-    base: outside-deployment
-    as: admin
-    set: { spec.template.spec.tolerations: [{ operator: Exists }] }
-    expect: "may tolerate the lab taint"
+warned: []
 
 # kubectl auth can-i: [identity, allowed, verb, resource, subresource, name, namespace ("" = all namespaces)]
 # identities: operator, reader, executor (moks-lab), agent (jithendar/seo-agent-manager)

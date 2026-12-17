@@ -1,4 +1,4 @@
-"""The Lab's isolation on the dedicated linux-lab worker (moks-cms D-405, Jira KAN-191): kubernetes/lab-*.yaml.
+"""The Lab's isolation on worker-4 (moks-cms D-440, which replaces D-405; Jira KAN-188, KAN-191): kubernetes/lab-*.yaml.
 
   python3 -m unittest discover -s scripts/tests -p 'test_*.py'      (needs PyYAML)
 
@@ -31,8 +31,9 @@ CASES = CASES_SCRIPT.load()
 NS = "moks-lab"
 LAB_FILES = sorted(p.name for p in KUBERNETES.glob("lab-*.yaml"))
 GROUP_PREFIXES = ("seo-agent-", "flow-runs-", "lab-")
-TAINT = {"key": "moks.io/dedicated", "value": "lab", "effect": "NoSchedule"}
-NODE_LABELS = {"moks.io/workload": "lab", "moks.io/gui": "true", "moks.io/platform": "linux"}
+# D-440: worker-4 by its hostname label and the GUI capability label; no Lab taint and no Lab toleration.
+NODE_LABELS = {"kubernetes.io/hostname": "worker-4", "moks.io/gui": "true"}
+DEFAULT_TOLERATIONS = ("node.kubernetes.io/not-ready", "node.kubernetes.io/unreachable")
 # The large run size (moks-cms D-288), as in test_lab_vcluster.py.
 LARGE = {"cpu": "2", "memory": "2Gi"}
 IDENTITIES = {
@@ -184,13 +185,11 @@ def lab_pod_refusals(obj: dict, operation: str = "CREATE") -> list[str]:
     if spec.get("runtimeClassName"):
         out.append(m("default runtime class"))
     selector = spec.get("nodeSelector") or {}
-    if not (selector.get("moks.io/workload") == "lab" and selector.get("moks.io/platform") == "linux" and (not gui or selector.get("moks.io/gui") == "true")):
-        out.append(m("select moks.io/workload=lab"))
+    if not all(selector.get(k) == v for k, v in NODE_LABELS.items()):
+        out.append(m("select kubernetes.io/hostname=worker-4"))
     tolerations = spec.get("tolerations") or []
-    if not any(t.get("key") == TAINT["key"] and t.get("effect", "") in ("", "NoSchedule") and (t.get("operator") == "Exists" or t.get("value") == "lab") for t in tolerations):
-        out.append(m("tolerate moks.io/dedicated=lab:NoSchedule"))
-    if not all(t.get("key") in ("moks.io/dedicated", "node.kubernetes.io/not-ready", "node.kubernetes.io/unreachable") for t in tolerations):
-        out.append(m("no wildcard toleration"))
+    if not all(t.get("key") in DEFAULT_TOLERATIONS for t in tolerations):
+        out.append(m("no Lab or wildcard toleration"))
     if spec.get("nodeName") and not (obj["kind"] == "Pod" and operation == "UPDATE"):
         out.append(m("no nodeName"))
     if spec.get("priorityClassName") != ("moks-lab-gui" if gui else "moks-lab-batch"):
@@ -200,13 +199,8 @@ def lab_pod_refusals(obj: dict, operation: str = "CREATE") -> list[str]:
     return out
 
 
-def tolerates_lab(spec: dict) -> bool:
-    return any(t.get("effect", "") in ("", "NoSchedule") and (t.get("key") == TAINT["key"] or (not t.get("key") and t.get("operator") == "Exists"))
-               for t in spec.get("tolerations") or [])
-
-
 def admission(obj: dict, identity: str | None) -> tuple[list[str], list[str]]:
-    """(refusals, warnings) of the five policies for a CREATE of `obj` by `identity` (None: an admin)."""
+    """(refusals, warnings) of the four policies for a CREATE of `obj` by `identity` (None: an admin)."""
     ns = obj["metadata"].get("namespace", "")
     refused, warned = [], []
     group = obj["apiVersion"].rpartition("/")[0] if "/" in obj["apiVersion"] else ""
@@ -236,10 +230,6 @@ def admission(obj: dict, identity: str | None) -> tuple[list[str], list[str]]:
         reviewed = {("ClusterRoleBinding", None, "moks-lab-reader"), ("RoleBinding", NS, "moks-lab-operator")}
         if (obj["kind"], obj["metadata"].get("namespace"), obj["metadata"]["name"]) not in reviewed:
             refused.append(message("moks-lab-rbac-subjects", "Lab identities are bound only by"))
-    if ns != NS and obj["kind"] in ("Pod", "Job", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet") and tolerates_lab(pod_spec(obj)[1]):
-        reviewed = yaml.safe_load(POLICIES["moks-lab-placement"]["spec"]["variables"][0]["expression"])
-        if not (obj["kind"] == "DaemonSet" and f"{ns}/{obj['metadata']['name']}" in reviewed):
-            warned.append(message("moks-lab-placement", "may tolerate the lab taint"))
     return refused, warned
 
 
@@ -432,13 +422,12 @@ class Network(unittest.TestCase):
 
 
 class AdmissionPolicies(unittest.TestCase):
-    def test_the_five_policies_their_failure_policy_and_actions(self) -> None:
+    def test_the_four_policies_their_failure_policy_and_actions(self) -> None:
         expected = {
             "moks-lab-pods": ("Fail", ["Deny"]),
             "moks-lab-identities": ("Fail", ["Deny"]),
             "moks-lab-rbac": ("Fail", ["Deny"]),
             "moks-lab-rbac-subjects": ("Ignore", ["Deny"]),
-            "moks-lab-placement": ("Fail", ["Warn", "Audit"]),
         }
         self.assertEqual(set(expected), set(POLICIES))
         self.assertEqual(set(expected), set(BINDINGS))
@@ -473,19 +462,16 @@ class AdmissionPolicies(unittest.TestCase):
                     self.assertIn(used, defined, f"{name}: {v['name']} uses {used}")
                 defined.append(v["name"])
 
-    def test_the_lab_taint_and_node_labels_match_the_worker_contract(self) -> None:
+    def test_the_node_labels_match_the_worker_contract_and_no_lab_taint_is_left(self) -> None:
         text = "\n".join(v["expression"] for v in POLICIES["moks-lab-pods"]["spec"]["validations"])
         for key, value in NODE_LABELS.items():
             self.assertIn(f"'{key}'", text)
             self.assertIn(f"'{value}'", text)
-        self.assertIn(f"'{TAINT['key']}'", text)
-        self.assertIn("'NoSchedule'", text)
-
-    def test_the_reviewed_daemonsets_are_the_readmes(self) -> None:
-        reviewed = yaml.safe_load(POLICIES["moks-lab-placement"]["spec"]["variables"][0]["expression"])
-        readme = (KUBERNETES / "README.md").read_text(encoding="utf-8")
-        for item in reviewed:
-            self.assertTrue(f"`{item}`" in readme, f"README.md does not list `{item}`")
+        admission = (KUBERNETES / "lab-30-admission.yaml").read_text(encoding="utf-8")
+        for old in ("'moks.io/dedicated'", "'moks.io/workload'", "'moks.io/platform'", "name: moks-lab-placement"):
+            self.assertNotIn(old, admission)
+        # The same selector as the Lab Manager (moks-cms seo-agent/app/execution/lab_placement.py, D-440).
+        self.assertEqual({"kubernetes.io/hostname": "worker-4", "moks.io/gui": "true"}, NODE_LABELS)
 
 
 class Cases(unittest.TestCase):
@@ -512,12 +498,12 @@ class Cases(unittest.TestCase):
                 self.assertEqual([], refused)
                 self.assertTrue(any(case["expect"] in w for w in warned), warned)
 
-    def test_the_reviewed_daemonsets_are_admitted_without_a_warning(self) -> None:
-        ds = {"apiVersion": "apps/v1", "kind": "DaemonSet", "metadata": {"name": "binfmt", "namespace": "binfmt"},
+    def test_daemonsets_outside_moks_lab_are_not_the_labs_business_any_more(self) -> None:
+        # D-440: worker-4 is an ordinary worker with no Lab taint, so a DaemonSet that tolerates every taint is neither
+        # refused nor warned about by the Lab's policies (binfmt and istio-cni stay off worker-4 by their own selectors).
+        ds = {"apiVersion": "apps/v1", "kind": "DaemonSet", "metadata": {"name": "node-agent", "namespace": "monitoring"},
               "spec": {"template": {"spec": {"tolerations": [{"operator": "Exists"}], "containers": [{"name": "c", "image": "x"}]}}}}
         self.assertEqual(([], []), admission(ds, None))
-        ds["metadata"]["name"] = "node-agent"
-        self.assertTrue(admission(ds, None)[1])
 
     def test_the_cases_cover_every_rule_of_the_lab_pod_policy(self) -> None:
         expects = {c["expect"] for c in CASES["denied"]}
@@ -550,12 +536,12 @@ class Phase20(unittest.TestCase):
         spec["serviceAccountName"] = "moks-lab-reader" if role == "reader" else "moks-lab-executor"
         spec["priorityClassName"] = "moks-lab-gui" if gui else "moks-lab-batch"
         spec["nodeSelector"] = dict(NODE_LABELS)
-        spec["tolerations"] = [{"key": TAINT["key"], "operator": "Equal", "value": TAINT["value"], "effect": TAINT["effect"]}]
+        spec.pop("tolerations", None)
         return job
 
     def test_todays_sandbox_template_is_refused_in_moks_lab(self) -> None:
         refused = lab_pod_refusals(self.job("sandbox-job.yaml"))
-        for phrase in ("runs as moks-lab-executor", "select moks.io/workload=lab", "tolerate moks.io/dedicated", "take PriorityClass"):
+        for phrase in ("runs as moks-lab-executor", "select kubernetes.io/hostname=worker-4", "take PriorityClass"):
             self.assertTrue(any(phrase in r for r in refused), phrase)
 
     def test_the_sandbox_and_k3s_ro_templates_are_admitted_with_the_phase_20_changes(self) -> None:

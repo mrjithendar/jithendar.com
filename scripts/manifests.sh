@@ -7,7 +7,7 @@
 #   flow-runs          flow-runs-*.yaml: the ServiceAccounts of the agent and its flow run pods, and the agent's right to
 #                      make them; the lab's vCluster slot namespaces moks-lab-1..4 (flow-runs-20, moks-cms D-302, D-325). By hand, or
 #                      k8s-deployments "Contabo k3s CI access"; never this repository's CI.
-#   lab                lab-*.yaml: the Lab's execution namespace moks-lab on the dedicated linux-lab worker, its reader,
+#   lab                lab-*.yaml: the Lab's execution namespace moks-lab (its pods run on worker-4 only, D-440), its reader,
 #                      operator and executor identities, quotas, network rules and admission policies (moks-cms D-405,
 #                      KAN-191). By hand, with cluster-admin; never CI.
 #

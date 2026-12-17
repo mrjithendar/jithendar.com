@@ -1,6 +1,6 @@
 # Network rules of the Lab's namespace moks-lab (moks-cms D-405, KAN-191): every pod there is denied everything, in and
 # out, and gets back only what its role needs (label moks.io/lab-role, which lab-30-admission.yaml requires). No
-# internet, no database, no other namespace's services, no node addresses (the owner's desktop shares linux-lab). Only
+# internet, no database, no other namespace's services, no node addresses (the owner's desktop shares worker-4). Only
 # the reader reaches the Kubernetes API. Recipes that need more (the browser's proxy, an emulator) add a rule of their
 # own here, reviewed (Phase 21).
 #
