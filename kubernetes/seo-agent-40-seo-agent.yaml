@@ -95,6 +95,11 @@ data:
   NEWS_IMAGE_PROVIDER: template
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.observability:4318
   OTEL_SERVICE_NAME: seo-agent
+  # KAN-205 article lineage (moks-cms D-410, KAN-188 item 38): the agent carries the article, draft, Calendar item, run,
+  # stage and attempt ids on its spans, LiteLLM metadata and Lab Job env, behind a redacting exporter. The web app's
+  # LINEAGE_EXPORT_ENABLED is already on (D-435); without this one the trace of an article stops at the kickoff.
+  # Spans go only to the in-cluster collector above. "off" turns it off at the agent's next restart.
+  LINEAGE_EXPORT_ENABLED: "on"
   LOG_LEVEL: INFO
   # Ephemeral lab verification (namespace jithendar): new_article_flow runs read-only kubectl commands via k3s-ro/sandbox pods.
   SEO_LAB_VERIFICATION_ENABLED: "true"
