@@ -1,5 +1,5 @@
 # Admission for the Lab on worker-4 (moks-cms D-440, which replaces D-405's dedicated linux-lab worker; KAN-188,
-# KAN-191), checked by the API server whoever asks: ValidatingAdmissionPolicy (CEL, built in; k3s v1.37). Four policies:
+# KAN-191), checked by the API server whoever asks: ValidatingAdmissionPolicy (CEL, built in; k3s v1.37). Five policies:
 #
 #   moks-lab-pods            Pods and pod templates in moks-lab: restricted pods only, on worker-4 only (nodeSelector
 #                            kubernetes.io/hostname=worker-4 and moks.io/gui=true, no Lab toleration), no Secret or
@@ -11,6 +11,9 @@
 #                            ephemeral containers into any pod, production's included                 Deny
 #   moks-lab-rbac            Roles and RoleBindings in moks-lab: only the two reviewed ones           Deny
 #   moks-lab-rbac-subjects   any binding, anywhere, that names a Lab identity: only the reviewed ones Deny
+#   moks-lab-jithendar-pods  until Phase 20 moves them to moks-lab, the Lab Job pods seo-agent makes in jithendar
+#                            (app seo-lab-sandbox, seo-lab-k3s-ro, seo-lab-research): on worker-4 only, no host
+#                            access or privilege, their own ServiceAccount, no token but k3s-ro's (KAN-188 review) Deny
 #
 # worker-4 is an ordinary K3s worker that also runs normal workloads (D-440): it has no Lab taint, so the former fifth
 # policy, moks-lab-placement (who may tolerate moks.io/dedicated=lab), is gone. A cluster that still has it from an
@@ -25,6 +28,10 @@
 # must hold before Phase 20 sends any Lab Job here); a rule that does not evaluate on this cluster fails closed there and
 # nowhere else. moks-lab-rbac-subjects looks at every binding in the cluster, so it fails open (failurePolicy Ignore):
 # moks-lab-identities and RBAC's own escalation check still stop a Lab identity from binding itself.
+#
+# moks-lab-jithendar-pods reaches only new pods in jithendar whose app label is one of the three Lab Job apps, so it
+# fails closed for Lab runs alone; the site's own pods never match. seo-agent pins these pods itself (moks-cms
+# seo-agent/app/execution/lab_placement.py, D-440); this makes the API server hold the same line whoever creates them.
 #
 # These rules were written without an API server to try them on. scripts/lab-isolation-verify.sh runs the synthetic
 # fixtures in scripts/tests/fixtures/lab-isolation/ against the cluster (server dry-run) once this is applied.
@@ -302,4 +309,91 @@ metadata:
   labels: { app.kubernetes.io/part-of: jithendar-com }
 spec:
   policyName: moks-lab-rbac-subjects
+  validationActions: ["Deny"]
+---
+# The Lab Job pods that still run in jithendar (seo-agent's sandbox, k3s-ro and research templates, ConfigMap
+# seo-agent-lab-templates in seo-agent-40-seo-agent.yaml) until Phase 20 (KAN-193) starts them in moks-lab. The same
+# placement and host rules as moks-lab-pods, for pods only (the Job's own spec is seo-agent's), CREATE only (a running
+# pod's nodeSelector cannot change).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: moks-lab-jithendar-pods
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions: [{ key: kubernetes.io/metadata.name, operator: In, values: [jithendar] }]
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: lab-job-pod
+      expression: >-
+        has(object.metadata.labels) && 'app' in object.metadata.labels &&
+        object.metadata.labels['app'] in ['seo-lab-sandbox', 'seo-lab-k3s-ro', 'seo-lab-research']
+  variables:
+    - name: app
+      expression: "object.metadata.labels['app']"
+    - name: serviceAccount
+      expression: "has(object.spec.serviceAccountName) ? object.spec.serviceAccountName : ''"
+    - name: containers
+      expression: "object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])"
+  validations:
+    - expression: >-
+        has(object.spec.nodeSelector) &&
+        'kubernetes.io/hostname' in object.spec.nodeSelector && object.spec.nodeSelector['kubernetes.io/hostname'] == 'worker-4' &&
+        'moks.io/gui' in object.spec.nodeSelector && object.spec.nodeSelector['moks.io/gui'] == 'true'
+      message: "Lab Job pods in jithendar select kubernetes.io/hostname=worker-4 and moks.io/gui=true (D-440): they run on worker-4 only"
+    - expression: "!has(object.spec.nodeName) || object.spec.nodeName == ''"
+      message: "Lab Job pods in jithendar are placed by the scheduler: no nodeName"
+    - expression: >-
+        !has(object.spec.tolerations) || object.spec.tolerations.all(t, has(t.key) &&
+        t.key in ['node.kubernetes.io/not-ready', 'node.kubernetes.io/unreachable'])
+      message: "Lab Job pods in jithendar tolerate only the default not-ready and unreachable taints"
+    - expression: >-
+        (variables.app == 'seo-lab-k3s-ro' && variables.serviceAccount == 'seo-lab-k3s-ro') ||
+        (variables.app != 'seo-lab-k3s-ro' && variables.serviceAccount == 'flow-runner' &&
+        has(object.spec.automountServiceAccountToken) && object.spec.automountServiceAccountToken == false)
+      message: "Lab Job pods in jithendar run as seo-lab-k3s-ro (k3s-ro) or as flow-runner with automountServiceAccountToken: false (sandbox, research)"
+    - expression: >-
+        !(has(object.spec.hostNetwork) && object.spec.hostNetwork) &&
+        !(has(object.spec.hostPID) && object.spec.hostPID) &&
+        !(has(object.spec.hostIPC) && object.spec.hostIPC) &&
+        variables.containers.all(c, !has(c.ports) || c.ports.all(p, !has(p.hostPort) || p.hostPort == 0)) &&
+        (!has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.hostPath)))
+      message: "Lab Job pods in jithendar use no host network, PID, IPC, port or hostPath volume"
+    # Every container: not privileged, drop ALL. All but one also set allowPrivilegeEscalation: false and add nothing.
+    # The one is the rootless BuildKit sidecar of a sandbox run (moks-cms seo-agent/app/execution/lab_build.py, D-262):
+    # rootlesskit's newuidmap needs privilege escalation and SETUID/SETGID, so `buildkitd` in a seo-lab-sandbox pod may
+    # have those two and nothing more, and only as a non-root user.
+    - expression: >-
+        variables.containers.all(c, has(c.securityContext) &&
+        (!has(c.securityContext.privileged) || !c.securityContext.privileged) &&
+        has(c.securityContext.capabilities) && has(c.securityContext.capabilities.drop) &&
+        c.securityContext.capabilities.drop.exists(d, d == 'ALL') &&
+        ((has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation &&
+        (!has(c.securityContext.capabilities.add) || size(c.securityContext.capabilities.add) == 0)) ||
+        (variables.app == 'seo-lab-sandbox' && c.name == 'buildkitd' &&
+        has(c.securityContext.runAsNonRoot) && c.securityContext.runAsNonRoot &&
+        has(c.securityContext.runAsUser) && c.securityContext.runAsUser != 0 &&
+        (!has(c.securityContext.capabilities.add) || c.securityContext.capabilities.add.all(a, a in ['SETUID', 'SETGID'])))))
+      message: "Lab Job containers in jithendar are not privileged, drop ALL capabilities, set allowPrivilegeEscalation: false and add none (only a sandbox run's non-root buildkitd may escalate with SETUID and SETGID)"
+    - expression: >-
+        has(object.spec.securityContext) && has(object.spec.securityContext.runAsNonRoot) &&
+        object.spec.securityContext.runAsNonRoot &&
+        (!has(object.spec.securityContext.runAsUser) || object.spec.securityContext.runAsUser != 0) &&
+        variables.containers.all(c, !has(c.securityContext) || !has(c.securityContext.runAsUser) || c.securityContext.runAsUser != 0)
+      message: "Lab Job pods in jithendar run as non-root"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: moks-lab-jithendar-pods
+  labels: { app.kubernetes.io/part-of: jithendar-com }
+spec:
+  policyName: moks-lab-jithendar-pods
   validationActions: ["Deny"]

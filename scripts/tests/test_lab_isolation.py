@@ -34,6 +34,8 @@ GROUP_PREFIXES = ("seo-agent-", "flow-runs-", "lab-")
 # D-440: worker-4 by its hostname label and the GUI capability label; no Lab taint and no Lab toleration.
 NODE_LABELS = {"kubernetes.io/hostname": "worker-4", "moks.io/gui": "true"}
 DEFAULT_TOLERATIONS = ("node.kubernetes.io/not-ready", "node.kubernetes.io/unreachable")
+# The Lab Job pods seo-agent starts in jithendar until Phase 20 (seo-agent-40-seo-agent.yaml, seo-agent-lab-jobs).
+JITHENDAR_LAB_APPS = ("seo-lab-sandbox", "seo-lab-k3s-ro", "seo-lab-research")
 # The large run size (moks-cms D-288), as in test_lab_vcluster.py.
 LARGE = {"cpu": "2", "memory": "2Gi"}
 IDENTITIES = {
@@ -199,8 +201,50 @@ def lab_pod_refusals(obj: dict, operation: str = "CREATE") -> list[str]:
     return out
 
 
+def jithendar_lab_pod_refusals(pod: dict) -> list[str]:
+    """moks-lab-jithendar-pods, for a new Pod in jithendar (after the sidecar injector): [] when it does not match."""
+    labels = pod["metadata"].get("labels") or {}
+    app = labels.get("app")
+    if app not in JITHENDAR_LAB_APPS:
+        return []
+    m = lambda phrase: message("moks-lab-jithendar-pods", phrase)  # noqa: E731
+    spec = pod["spec"]
+    containers = list(spec.get("containers") or []) + list(spec.get("initContainers") or [])
+    out = []
+    selector = spec.get("nodeSelector") or {}
+    if any(selector.get(k) != v for k, v in NODE_LABELS.items()):
+        out.append(m("run on worker-4 only"))
+    if spec.get("nodeName"):
+        out.append(m("placed by the scheduler"))
+    if any(t.get("key") not in DEFAULT_TOLERATIONS for t in spec.get("tolerations") or []):
+        out.append(m("tolerate only the default"))
+    sa = spec.get("serviceAccountName", "")
+    if not ((app == "seo-lab-k3s-ro" and sa == "seo-lab-k3s-ro") or
+            (app != "seo-lab-k3s-ro" and sa == "flow-runner" and spec.get("automountServiceAccountToken") is False)):
+        out.append(m("run as seo-lab-k3s-ro"))
+    if (spec.get("hostNetwork") or spec.get("hostPID") or spec.get("hostIPC")
+            or any(p.get("hostPort") for c in containers for p in c.get("ports") or [])
+            or any("hostPath" in v for v in spec.get("volumes") or [])):
+        out.append(m("use no host network"))
+    for c in containers:
+        sc = c.get("securityContext")
+        caps = (sc or {}).get("capabilities") or {}
+        base = sc is not None and not sc.get("privileged") and "ALL" in (caps.get("drop") or [])
+        plain = sc is not None and sc.get("allowPrivilegeEscalation") is False and not caps.get("add")
+        build = (sc is not None and app == "seo-lab-sandbox" and c["name"] == "buildkitd" and sc.get("runAsNonRoot") is True
+                 and sc.get("runAsUser") not in (None, 0) and set(caps.get("add") or []) <= {"SETUID", "SETGID"})
+        if not (base and (plain or build)):
+            out.append(m("are not privileged"))
+            break
+    psc = spec.get("securityContext") or {}
+    if not (psc.get("runAsNonRoot") is True and psc.get("runAsUser") != 0
+            and all((c.get("securityContext") or {}).get("runAsUser") != 0 for c in containers)):
+        out.append(m("run as non-root"))
+    return out
+
+
 def admission(obj: dict, identity: str | None) -> tuple[list[str], list[str]]:
-    """(refusals, warnings) of the four policies for a CREATE of `obj` by `identity` (None: an admin)."""
+    """(refusals, warnings) of the policies for a CREATE of `obj` by `identity` (None: an admin)."""
     ns = obj["metadata"].get("namespace", "")
     refused, warned = [], []
     group = obj["apiVersion"].rpartition("/")[0] if "/" in obj["apiVersion"] else ""
@@ -222,6 +266,8 @@ def admission(obj: dict, identity: str | None) -> tuple[list[str], list[str]]:
             refused.append(im("are ClusterIP"))
     if ns == NS and obj["kind"] in ("Pod", "Job", "CronJob", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet"):
         refused += lab_pod_refusals(obj)
+    if ns == "jithendar" and obj["kind"] == "Pod":
+        refused += jithendar_lab_pod_refusals(obj)
     if ns == NS and obj["kind"] in ("Role", "RoleBinding") and obj["metadata"]["name"] not in ("moks-lab-operator", "moks-lab-token-requester"):
         refused.append(message("moks-lab-rbac", "only the reviewed Roles"))
     if obj["kind"] in ("RoleBinding", "ClusterRoleBinding") and any(
@@ -422,9 +468,10 @@ class Network(unittest.TestCase):
 
 
 class AdmissionPolicies(unittest.TestCase):
-    def test_the_four_policies_their_failure_policy_and_actions(self) -> None:
+    def test_the_five_policies_their_failure_policy_and_actions(self) -> None:
         expected = {
             "moks-lab-pods": ("Fail", ["Deny"]),
+            "moks-lab-jithendar-pods": ("Fail", ["Deny"]),
             "moks-lab-identities": ("Fail", ["Deny"]),
             "moks-lab-rbac": ("Fail", ["Deny"]),
             "moks-lab-rbac-subjects": ("Ignore", ["Deny"]),
@@ -514,6 +561,126 @@ class Cases(unittest.TestCase):
         # Rules a dry-run of a Job cannot reach (ephemeral containers, an Unconfined AppArmor profile, sysctls, the
         # runtime class, limits on a bare Pod) are covered by the model only.
         self.assertLessEqual(len(uncovered), 6, uncovered)
+
+
+class JithendarLabPods(unittest.TestCase):
+    """moks-lab-jithendar-pods: until Phase 20 the Lab Job pods run in jithendar, pinned to worker-4 (KAN-188 review)."""
+
+    # What istiod injects into a jithendar pod (istio CNI: no istio-init), as on the live seo-agent pod 2026-12-17.
+    SIDECARS = [
+        {"name": "istio-validation", "securityContext": {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}, "privileged": False,
+                                                         "readOnlyRootFilesystem": True, "runAsGroup": 1337, "runAsNonRoot": True, "runAsUser": 1337}},
+        {"name": "istio-proxy", "restartPolicy": "Always",
+         "securityContext": {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}, "privileged": False,
+                             "readOnlyRootFilesystem": True, "runAsGroup": 1337, "runAsNonRoot": True, "runAsUser": 1337}},
+    ]
+    # The rootless BuildKit sidecar seo-agent adds to a sandbox run that builds an image (moks-cms lab_build.py, D-262).
+    BUILDKITD = {"name": "buildkitd", "restartPolicy": "Always",
+                 "securityContext": {"runAsNonRoot": True, "runAsUser": 1000, "runAsGroup": 1000, "privileged": False, "allowPrivilegeEscalation": True,
+                                     "capabilities": {"drop": ["ALL"], "add": ["SETUID", "SETGID"]},
+                                     "seccompProfile": {"type": "Unconfined"}, "appArmorProfile": {"type": "Unconfined"}}}
+
+    @classmethod
+    def pod(cls, template: str) -> dict:
+        """The template's pod as the Lab Manager pins it (moks-cms lab_placement.py apply_placement) and istiod injects it."""
+        data = one("ConfigMap", "seo-agent-lab-jobs", documents("seo-agent-40-seo-agent.yaml"))["data"]
+        tmpl = yaml.safe_load(data[template])["spec"]["template"]
+        spec = copy.deepcopy(tmpl["spec"])
+        spec["nodeSelector"] = dict(NODE_LABELS)
+        spec["initContainers"] = copy.deepcopy(cls.SIDECARS)
+        spec["tolerations"] = [{"key": k, "operator": "Exists", "effect": "NoExecute", "tolerationSeconds": 300} for k in DEFAULT_TOLERATIONS]
+        return {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "lab-run", "namespace": "jithendar", "labels": dict(tmpl["metadata"]["labels"])}, "spec": spec}
+
+    def test_it_reaches_new_lab_job_pods_in_jithendar_only(self) -> None:
+        spec = POLICIES["moks-lab-jithendar-pods"]["spec"]
+        self.assertEqual([{"key": "kubernetes.io/metadata.name", "operator": "In", "values": ["jithendar"]}],
+                         spec["matchConstraints"]["namespaceSelector"]["matchExpressions"])
+        self.assertEqual([{"apiGroups": [""], "apiVersions": ["v1"], "operations": ["CREATE"], "resources": ["pods"]}],
+                         spec["matchConstraints"]["resourceRules"])
+        condition = spec["matchConditions"][0]["expression"]
+        for app in JITHENDAR_LAB_APPS:
+            self.assertIn(f"'{app}'", condition)
+        # The same apps as the templates, and no site pod.
+        data = one("ConfigMap", "seo-agent-lab-jobs", documents("seo-agent-40-seo-agent.yaml"))["data"]
+        self.assertEqual(set(JITHENDAR_LAB_APPS), {yaml.safe_load(t)["spec"]["template"]["metadata"]["labels"]["app"] for t in data.values()})
+        for d in documents("seo-agent-40-seo-agent.yaml"):
+            if d["kind"] == "Deployment":
+                self.assertNotIn(d["spec"]["template"]["metadata"]["labels"].get("app"), JITHENDAR_LAB_APPS)
+
+    def test_the_node_labels_match_the_lab_managers(self) -> None:
+        text = "\n".join(v["expression"] for v in POLICIES["moks-lab-jithendar-pods"]["spec"]["validations"])
+        for key, value in NODE_LABELS.items():
+            self.assertIn(f"'{key}'", text)
+            self.assertIn(f"'{value}'", text)
+
+    def test_the_three_templates_as_pinned_and_injected_are_admitted(self) -> None:
+        for template in ("sandbox-job.yaml", "k3s-ro-job.yaml", "research-job.yaml"):
+            with self.subTest(template):
+                self.assertEqual(([], []), admission(self.pod(template), None))
+
+    def test_a_sandbox_run_with_the_build_sidecar_is_admitted(self) -> None:
+        pod = self.pod("sandbox-job.yaml")
+        copy_init = {"name": "buildctl-copy", "securityContext": {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}}}
+        pod["spec"]["initContainers"] += [copy_init, copy.deepcopy(self.BUILDKITD)]
+        self.assertEqual([], jithendar_lab_pod_refusals(pod))
+
+    def test_the_build_exception_is_for_a_non_root_sandbox_buildkitd_only(self) -> None:
+        def refused(mutate) -> list[str]:
+            pod = self.pod("sandbox-job.yaml")
+            pod["spec"]["initContainers"].append(copy.deepcopy(self.BUILDKITD))
+            mutate(pod)
+            return jithendar_lab_pod_refusals(pod)
+        reason = message("moks-lab-jithendar-pods", "are not privileged")
+        build = lambda pod: pod["spec"]["initContainers"][-1]["securityContext"]  # noqa: E731
+        cases = {
+            "in a research pod": lambda pod: pod["metadata"]["labels"].update(app="seo-lab-research"),
+            "under another name": lambda pod: pod["spec"]["initContainers"][-1].update(name="helper"),
+            "as root": lambda pod: build(pod).update(runAsUser=0),
+            "with NET_ADMIN": lambda pod: build(pod)["capabilities"]["add"].append("NET_ADMIN"),
+            "privileged": lambda pod: build(pod).update(privileged=True),
+            "keeping every capability": lambda pod: build(pod)["capabilities"].update(drop=[]),
+        }
+        for name, mutate in cases.items():
+            with self.subTest(name):
+                self.assertIn(reason, refused(mutate))
+
+    def test_each_rule_refuses_for_its_own_reason(self) -> None:
+        def lab(pod: dict) -> dict:
+            return next(c for c in pod["spec"]["containers"] if c["name"] == "lab")
+        cases = {
+            "run on worker-4 only": lambda pod: pod["spec"].pop("nodeSelector"),
+            "placed by the scheduler": lambda pod: pod["spec"].update(nodeName="worker-1"),
+            "tolerate only the default": lambda pod: pod["spec"]["tolerations"].append({"key": "node-role.kubernetes.io/control-plane", "operator": "Exists"}),
+            "run as seo-lab-k3s-ro": lambda pod: pod["spec"].update(automountServiceAccountToken=True),
+            "use no host network": lambda pod: pod["spec"].update(hostNetwork=True),
+            "are not privileged": lambda pod: lab(pod)["securityContext"].update(privileged=True),
+            "run as non-root": lambda pod: pod["spec"]["securityContext"].update(runAsUser=0),
+        }
+        for phrase, mutate in cases.items():
+            with self.subTest(phrase):
+                pod = self.pod("sandbox-job.yaml")
+                mutate(pod)
+                self.assertEqual([message("moks-lab-jithendar-pods", phrase)], jithendar_lab_pod_refusals(pod))
+        k3s = self.pod("k3s-ro-job.yaml")
+        k3s["spec"]["serviceAccountName"] = "flow-runner"
+        self.assertEqual([message("moks-lab-jithendar-pods", "run as seo-lab-k3s-ro")], jithendar_lab_pod_refusals(k3s))
+        # Every validation of the policy is exercised above.
+        phrases = set(cases)
+        for v in POLICIES["moks-lab-jithendar-pods"]["spec"]["validations"]:
+            self.assertTrue(any(p in v["message"] for p in phrases), v["message"])
+
+    def test_other_pods_in_jithendar_are_not_its_business(self) -> None:
+        pod = self.pod("sandbox-job.yaml")
+        pod["metadata"]["labels"]["app"] = "flow-run"
+        pod["spec"].pop("nodeSelector")
+        self.assertEqual(([], []), admission(pod, None))
+
+    def test_the_verify_script_checks_it_on_the_cluster(self) -> None:
+        script = (ROOT / "scripts" / "lab-isolation-verify.sh").read_text(encoding="utf-8")
+        self.assertIn("moks-lab-jithendar-pods; do", script)
+        for phrase in ("run on worker-4 only", "are not privileged"):
+            self.assertIn(phrase, script)
+            message("moks-lab-jithendar-pods", phrase)
 
 
 class Phase20(unittest.TestCase):

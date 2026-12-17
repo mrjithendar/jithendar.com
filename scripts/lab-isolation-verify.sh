@@ -10,7 +10,9 @@
 #   2. kubectl create --dry-run=server of every case, as the operator or as you: allowed cases are admitted, denied
 #      ones refused for the reason they name (a policy's message, or RBAC's "cannot"). A dry-run runs authorization and
 #      admission and stores nothing;
-#   3. with --live, as the operator: the allowed Job runs to completion on worker-4 and
+#   3. until Phase 20, seo-agent's three Lab Job templates as Pods in jithendar (moks-lab-jithendar-pods): admitted
+#      when pinned to worker-4, refused unpinned or privileged (server dry-run, as you);
+#   4. with --live, as the operator: the allowed Job runs to completion on worker-4 and
 #      is deleted; the ClusterIP Service is created, read back and deleted; a second GUI Job gets no pod while the
 #      first runs ("exceeded quota"), and both are deleted.
 # Needs cluster-admin (it impersonates the Lab identities with --as), PyYAML, and the lab group applied:
@@ -65,7 +67,7 @@ admitted_with() { [[ "$1" -eq 0 && "$2" == *"$3"* ]]; }
 
 echo "== Preconditions"
 check "namespace $ns exists" "apply the lab group first" kubectl get namespace "$ns" -o name
-for p in moks-lab-pods moks-lab-identities moks-lab-rbac moks-lab-rbac-subjects; do
+for p in moks-lab-pods moks-lab-identities moks-lab-rbac moks-lab-rbac-subjects moks-lab-jithendar-pods; do
   check "admission policy $p is bound" "" kubectl get validatingadmissionpolicybinding "$p" -o name
 done
 # D-440: worker-4 is the Lab worker, chosen by its name and the GUI label; it is an ordinary worker with no Lab taint.
@@ -102,6 +104,43 @@ while IFS='|' read -r section name who expect file; do
     warned) check "warned: $name (as $who)" "$out" admitted_with "$rc" "$out" "$expect" ;;
   esac
 done < "$work/index"
+
+# Until Phase 20, seo-agent starts Lab Job pods in jithendar (moks-lab-jithendar-pods): its three templates as the Lab
+# Manager pins them are admitted (with the injected sidecar); unpinned or privileged ones are refused.
+echo "== Lab Job pods in jithendar (server dry-run)"
+python3 - "$here/../kubernetes/seo-agent-40-seo-agent.yaml" "$work" > "$work/jithendar-index" <<'EOF'
+import sys, yaml
+docs = [d for d in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")) if isinstance(d, dict)]
+data = next(d for d in docs if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "seo-agent-lab-jobs")["data"]
+def pod(template):
+    tmpl = yaml.safe_load(data[template])["spec"]["template"]
+    spec = tmpl["spec"]
+    spec["nodeSelector"] = {"kubernetes.io/hostname": "worker-4", "moks.io/gui": "true"}
+    spec["restartPolicy"] = "Never"
+    meta = {"name": "lab-verify", "namespace": "jithendar", "labels": tmpl["metadata"]["labels"]}
+    return {"apiVersion": "v1", "kind": "Pod", "metadata": meta, "spec": spec}
+cases = [(f"allowed: {t} as the Lab Manager pins it", pod(t), "") for t in ("sandbox-job.yaml", "k3s-ro-job.yaml", "research-job.yaml")]
+unpinned = pod("sandbox-job.yaml")
+unpinned["spec"].pop("nodeSelector")
+cases.append(("denied: a sandbox pod without the worker-4 selector", unpinned, "run on worker-4 only"))
+privileged = pod("sandbox-job.yaml")
+privileged["spec"]["containers"][0]["securityContext"]["privileged"] = True
+cases.append(("denied: a privileged sandbox pod", privileged, "are not privileged"))
+for i, (label, obj, expect) in enumerate(cases):
+    path = f"{sys.argv[2]}/jithendar-{i}.yaml"
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(yaml.safe_dump(obj, sort_keys=False))
+    print(f"{label}|{expect}|{path}")
+EOF
+while IFS='|' read -r label expect file; do
+  rc=0
+  out="$(kubectl create --dry-run=server -f "$file" 2>&1)" || rc=$?
+  if [[ -z "$expect" ]]; then
+    check "$label" "$out" test "$rc" -eq 0
+  else
+    check "$label: $expect" "$out" refused_with "$rc" "$out" "$expect"
+  fi
+done < "$work/jithendar-index"
 
 if [[ $live -eq 1 ]]; then
   echo "== Live: create, verify, delete (as the operator)"
