@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check the Lab's isolation on a cluster where the lab group is applied (moks-cms D-405, Jira KAN-191):
+# Check the Lab's isolation on a cluster where the lab group is applied (moks-cms D-440 on worker-4; Jira KAN-188, KAN-191):
 #
 #   KUBE_CONTEXT=<context> scripts/lab-isolation-verify.sh            read-only: grants and server dry-runs
 #   KUBE_CONTEXT=<context> scripts/lab-isolation-verify.sh --live     also creates, verifies and deletes one Lab Job,
@@ -8,9 +8,9 @@
 # What it runs, from scripts/tests/fixtures/lab-isolation/cases.yaml (synthetic, no real data):
 #   1. kubectl auth can-i for each identity (operator, reader, executor, the agent): what each may and may not do;
 #   2. kubectl create --dry-run=server of every case, as the operator or as you: allowed cases are admitted, denied
-#      ones refused for the reason they name (a policy's message, or RBAC's "cannot"), warned ones admitted with
-#      moks-lab-placement's warning. A dry-run runs authorization and admission and stores nothing;
-#   3. with --live, as the operator: the allowed Job runs to completion on the node labelled moks.io/workload=lab and
+#      ones refused for the reason they name (a policy's message, or RBAC's "cannot"). A dry-run runs authorization and
+#      admission and stores nothing;
+#   3. with --live, as the operator: the allowed Job runs to completion on worker-4 and
 #      is deleted; the ClusterIP Service is created, read back and deleted; a second GUI Job gets no pod while the
 #      first runs ("exceeded quota"), and both are deleted.
 # Needs cluster-admin (it impersonates the Lab identities with --as), PyYAML, and the lab group applied:
@@ -65,17 +65,17 @@ admitted_with() { [[ "$1" -eq 0 && "$2" == *"$3"* ]]; }
 
 echo "== Preconditions"
 check "namespace $ns exists" "apply the lab group first" kubectl get namespace "$ns" -o name
-for p in moks-lab-pods moks-lab-identities moks-lab-rbac moks-lab-rbac-subjects moks-lab-placement; do
+for p in moks-lab-pods moks-lab-identities moks-lab-rbac moks-lab-rbac-subjects; do
   check "admission policy $p is bound" "" kubectl get validatingadmissionpolicybinding "$p" -o name
 done
-lab_nodes="$(kubectl get nodes -l moks.io/workload=lab,moks.io/gui=true,moks.io/platform=linux -o name)"
-if [[ "$(grep -c . <<<"$lab_nodes" || true)" == 1 ]]; then
-  ok "exactly one node carries the three lab labels"
-  taints="$(kubectl get "$lab_nodes" -o jsonpath='{range .spec.taints[*]}{.key}={.value}:{.effect}{"\n"}{end}')"
-  check "the lab node is tainted moks.io/dedicated=lab:NoSchedule" "$taints" grep -Fqx 'moks.io/dedicated=lab:NoSchedule' <<<"$taints"
-else
-  bad "exactly one node carries the three lab labels" "$lab_nodes"
-fi
+# D-440: worker-4 is the Lab worker, chosen by its name and the GUI label; it is an ordinary worker with no Lab taint.
+gui_nodes="$(kubectl get nodes -l moks.io/gui=true -o name)"
+check "worker-4 carries moks.io/gui=true" "$gui_nodes" grep -Fqx 'node/worker-4' <<<"$gui_nodes"
+check "no other node carries moks.io/gui=true" "$gui_nodes" test "$(grep -c . <<<"$gui_nodes" || true)" = 1
+host="$(kubectl get node worker-4 -o jsonpath='{.metadata.labels.kubernetes\.io/hostname}' 2>/dev/null || true)"
+check "worker-4's hostname label is worker-4" "got: ${host:-none}" test "$host" = worker-4
+taints="$(kubectl get node worker-4 -o jsonpath='{range .spec.taints[*]}{.key}={.value}:{.effect}{"\n"}{end}' 2>/dev/null || true)"
+check "worker-4 has no taint that would stop Lab pods" "$taints" test -z "$(grep -v '^node.kubernetes.io/' <<<"$taints" | grep -E ':(NoSchedule|NoExecute)$' || true)"
 
 echo "== Grants (kubectl auth can-i)"
 while IFS='|' read -r who want verb resource sub name where; do
@@ -116,8 +116,7 @@ if [[ $live -eq 1 ]]; then
       bad "Job fixture completes" "$(kubectl -n "$ns" get events --field-selector involvedObject.name=fixture -o name 2>&1 | head -5)"
     fi
     node="$(kubectl -n "$ns" get pods -l job-name=fixture -o jsonpath='{.items[0].spec.nodeName}' "${op[@]}")"
-    workload="$(kubectl get node "$node" -o jsonpath='{.metadata.labels.moks\.io/workload}' 2>/dev/null || true)"
-    check "its pod ran on the lab node" "node ${node:-none}" test "$workload" = lab
+    check "its pod ran on worker-4" "node ${node:-none}" test "$node" = worker-4
     check "operator deletes Job fixture" "" kubectl -n "$ns" delete job fixture --wait=true "${op[@]}"
   else
     bad "operator creates Job fixture"

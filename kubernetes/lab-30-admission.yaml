@@ -1,17 +1,22 @@
-# Admission for the Lab on the dedicated linux-lab worker (moks-cms D-405, KAN-191), checked by the API server whoever
-# asks: ValidatingAdmissionPolicy (CEL, built in; k3s v1.37). Five policies:
+# Admission for the Lab on worker-4 (moks-cms D-440, which replaces D-405's dedicated linux-lab worker; KAN-188,
+# KAN-191), checked by the API server whoever asks: ValidatingAdmissionPolicy (CEL, built in; k3s v1.37). Four policies:
 #
-#   moks-lab-pods            Pods and pod templates in moks-lab: restricted pods only, on the lab node only
-#                            (nodeSelector and toleration), no Secret or ConfigMap by any path, the right identity, no
-#                            token for the executor, one of the two Lab priority classes             Deny
+#   moks-lab-pods            Pods and pod templates in moks-lab: restricted pods only, on worker-4 only (nodeSelector
+#                            kubernetes.io/hostname=worker-4 and moks.io/gui=true, no Lab toleration), no Secret or
+#                            ConfigMap by any path, the right identity, no token for the executor, one of the two Lab
+#                            priority classes                                                         Deny
 #   moks-lab-identities      every write by a Lab identity (system:serviceaccount:moks-lab:*), in every namespace: only
 #                            the operator writes, only in moks-lab, only Jobs, Deployments and ClusterIP Services; no
 #                            RBAC, Secrets, ConfigMaps, ServiceAccounts or tokens; no exec, attach, port-forward or
 #                            ephemeral containers into any pod, production's included                 Deny
 #   moks-lab-rbac            Roles and RoleBindings in moks-lab: only the two reviewed ones           Deny
 #   moks-lab-rbac-subjects   any binding, anywhere, that names a Lab identity: only the reviewed ones Deny
-#   moks-lab-placement       any pod or workload outside moks-lab that tolerates the lab taint (by its key, or a
-#                            wildcard toleration): only the reviewed DaemonSets                       Warn, Audit
+#
+# worker-4 is an ordinary K3s worker that also runs normal workloads (D-440): it has no Lab taint, so the former fifth
+# policy, moks-lab-placement (who may tolerate moks.io/dedicated=lab), is gone. A cluster that still has it from an
+# earlier apply drops it with:
+#   kubectl delete validatingadmissionpolicybinding moks-lab-placement
+#   kubectl delete validatingadmissionpolicy moks-lab-placement
 #
 # Admission never sees reads (get, list, watch): RBAC alone keeps Lab identities from reading Secrets and ConfigMaps
 # (lab-10-moks-lab.yaml). It does not see impersonation either: no Lab identity has the impersonate verb.
@@ -19,12 +24,7 @@
 # The first four only reach moks-lab and Lab identities, where nothing runs yet, so they deny from the start (Phase 18
 # must hold before Phase 20 sends any Lab Job here); a rule that does not evaluate on this cluster fails closed there and
 # nowhere else. moks-lab-rbac-subjects looks at every binding in the cluster, so it fails open (failurePolicy Ignore):
-# moks-lab-identities and RBAC's own escalation check still stop a Lab identity from binding itself. moks-lab-placement
-# looks at every pod in the cluster and starts with Warn and Audit, as 81-ci-deployer-admission.yaml did: the DaemonSets
-# already running there must be reviewed first (README "Lab isolation", DaemonSets and tolerations). After the review
-# and a week with only enforcement_action="allow" for it in
-#   kubectl get --raw /metrics | grep 'apiserver_validating_admission_policy_check_total.*moks-lab-placement'
-# change its binding's validationActions to ["Deny"] and apply this file again.
+# moks-lab-identities and RBAC's own escalation check still stop a Lab identity from binding itself.
 #
 # These rules were written without an API server to try them on. scripts/lab-isolation-verify.sh runs the synthetic
 # fixtures in scripts/tests/fixtures/lab-isolation/ against the cluster (server dry-run) once this is applied.
@@ -156,23 +156,19 @@ spec:
     # Until a sandboxed RuntimeClass exists (gVisor, KAN-132, finding F3) and is added here, the default runtime only.
     - expression: "!has(variables.spec.runtimeClassName) || variables.spec.runtimeClassName == ''"
       message: "Lab pods use the default runtime class"
-    # Placement: the lab node only. The nodeSelector names the node, the toleration lets the pod onto its taint; no
-    # toleration of anything else (no wildcard), and no nodeName, which would skip the scheduler and the taint.
+    # Placement (D-440): worker-4 only, by its hostname label and the GUI capability label. worker-4 has no Lab taint,
+    # so Lab pods tolerate none: no toleration but the default not-ready and unreachable ones (no wildcard), so a taint
+    # put on worker-4 stops Lab pods instead of being worked around. No nodeName, which would skip the scheduler.
+    # The Lab Manager also checks the node object's own name after placement (a kubelet can label itself, not rename).
     - expression: >-
         has(variables.spec.nodeSelector) &&
-        'moks.io/workload' in variables.spec.nodeSelector && variables.spec.nodeSelector['moks.io/workload'] == 'lab' &&
-        'moks.io/platform' in variables.spec.nodeSelector && variables.spec.nodeSelector['moks.io/platform'] == 'linux' &&
-        (!variables.gui || ('moks.io/gui' in variables.spec.nodeSelector && variables.spec.nodeSelector['moks.io/gui'] == 'true'))
-      message: "Lab pods select moks.io/workload=lab and moks.io/platform=linux (GUI pods also moks.io/gui=true)"
-    - expression: >-
-        has(variables.spec.tolerations) && variables.spec.tolerations.exists(t, has(t.key) && t.key == 'moks.io/dedicated' &&
-        (!has(t.effect) || t.effect == '' || t.effect == 'NoSchedule') &&
-        ((has(t.operator) && t.operator == 'Exists') || (has(t.value) && t.value == 'lab')))
-      message: "Lab pods tolerate moks.io/dedicated=lab:NoSchedule"
+        'kubernetes.io/hostname' in variables.spec.nodeSelector && variables.spec.nodeSelector['kubernetes.io/hostname'] == 'worker-4' &&
+        'moks.io/gui' in variables.spec.nodeSelector && variables.spec.nodeSelector['moks.io/gui'] == 'true'
+      message: "Lab pods select kubernetes.io/hostname=worker-4 and moks.io/gui=true (D-440): they run on worker-4 only"
     - expression: >-
         !has(variables.spec.tolerations) || variables.spec.tolerations.all(t, has(t.key) &&
-        t.key in ['moks.io/dedicated', 'node.kubernetes.io/not-ready', 'node.kubernetes.io/unreachable'])
-      message: "Lab pods tolerate only the lab taint (and the default not-ready and unreachable ones): no wildcard toleration"
+        t.key in ['node.kubernetes.io/not-ready', 'node.kubernetes.io/unreachable'])
+      message: "Lab pods tolerate only the default not-ready and unreachable taints: no Lab or wildcard toleration"
     - expression: "!has(variables.spec.nodeName) || (variables.isPod && request.operation == 'UPDATE')"
       message: "Lab pods are placed by the scheduler: no nodeName"
     - expression: >-
@@ -307,60 +303,3 @@ metadata:
 spec:
   policyName: moks-lab-rbac-subjects
   validationActions: ["Deny"]
----
-# Nothing outside moks-lab may tolerate the lab taint, except the DaemonSets reviewed for linux-lab (README "Lab
-# isolation", DaemonSets and tolerations). A wildcard toleration (operator Exists with no key) tolerates it too. Checked
-# on the workload (DaemonSets and the rest) and on its pods; a DaemonSet pod is recognised by its owner reference.
-# A pod created with nodeName set skips the taint as well: such pods are listed in the review, not matched here.
-apiVersion: admissionregistration.k8s.io/v1
-kind: ValidatingAdmissionPolicy
-metadata:
-  name: moks-lab-placement
-  labels: { app.kubernetes.io/part-of: jithendar-com }
-spec:
-  failurePolicy: Fail
-  matchConstraints:
-    namespaceSelector:
-      matchExpressions: [{ key: kubernetes.io/metadata.name, operator: NotIn, values: [moks-lab] }]
-    resourceRules:
-      - apiGroups: [""]
-        apiVersions: ["v1"]
-        operations: ["CREATE"]
-        resources: ["pods"]
-      - apiGroups: ["apps"]
-        apiVersions: ["v1"]
-        operations: ["CREATE", "UPDATE"]
-        resources: ["daemonsets", "deployments", "replicasets", "statefulsets"]
-      - apiGroups: ["batch"]
-        apiVersions: ["v1"]
-        operations: ["CREATE", "UPDATE"]
-        resources: ["jobs"]
-  matchConditions:
-    - name: tolerates-the-lab-taint
-      expression: >-
-        request.resource.resource == 'pods' ?
-        (has(object.spec.tolerations) && object.spec.tolerations.exists(t,
-        (!has(t.effect) || t.effect == '' || t.effect == 'NoSchedule') &&
-        ((has(t.key) && t.key == 'moks.io/dedicated') || ((!has(t.key) || t.key == '') && has(t.operator) && t.operator == 'Exists')))) :
-        (has(object.spec.template.spec.tolerations) && object.spec.template.spec.tolerations.exists(t,
-        (!has(t.effect) || t.effect == '' || t.effect == 'NoSchedule') &&
-        ((has(t.key) && t.key == 'moks.io/dedicated') || ((!has(t.key) || t.key == '') && has(t.operator) && t.operator == 'Exists'))))
-  variables:
-    # Reviewed for linux-lab, as namespace/name (README "Lab isolation"). Provisional until the owner's review.
-    - name: reviewed
-      expression: "['binfmt/binfmt', 'istio-system/istio-cni-node']"
-  validations:
-    - expression: >-
-        (request.resource.resource == 'daemonsets' && (request.namespace + '/' + object.metadata.name) in variables.reviewed) ||
-        (request.resource.resource == 'pods' && has(object.metadata.ownerReferences) && object.metadata.ownerReferences.exists(o,
-        o.kind == 'DaemonSet' && (request.namespace + '/' + o.name) in variables.reviewed))
-      message: "Only the Lab (namespace moks-lab) and the reviewed DaemonSets may tolerate the lab taint moks.io/dedicated (or every taint)"
----
-apiVersion: admissionregistration.k8s.io/v1
-kind: ValidatingAdmissionPolicyBinding
-metadata:
-  name: moks-lab-placement
-  labels: { app.kubernetes.io/part-of: jithendar-com }
-spec:
-  policyName: moks-lab-placement
-  validationActions: ["Warn", "Audit"]

@@ -1,7 +1,7 @@
-# The Lab's execution namespace on the dedicated linux-lab worker (moks-cms D-405, Jira KAN-188; this file is Phase 18,
-# KAN-191). Every Lab Job (CLI, browser, GUI, benchmark, verification, their retries and helpers) is to run here, on the
-# one K3s worker labelled moks.io/workload=lab, moks.io/gui=true, moks.io/platform=linux and tainted
-# moks.io/dedicated=lab:NoSchedule (k8s-deployments contabo-k3s/ansible/vars/linux-lab-worker.yml). Nothing runs here
+# The Lab's execution namespace (moks-cms D-405, Jira KAN-188; this file is Phase 18, KAN-191). Every Lab Job (CLI,
+# browser, GUI, benchmark, verification, their retries and helpers) is to run here, on worker-4 only: an ordinary K3s
+# worker with the label moks.io/gui=true and no Lab taint, picked by kubernetes.io/hostname=worker-4 (moks-cms D-440,
+# which replaces the dedicated, tainted linux-lab node). Never on worker-1, worker-2 or worker-3. Nothing runs here
 # yet: seo-agent still starts today's Lab Jobs in namespace jithendar until Phase 20 (KAN-193) moves them.
 #
 # Three identities, kept apart (lab-architecture.md section 7):
@@ -28,7 +28,7 @@
 # may still exist with that decision's Roles and Secrets. Delete it first (README "Lab isolation"), so nothing old
 # survives inside the new namespace.
 #
-# Numbers: provisional, from the capacity plan (lab-architecture.md section 6) and linux-lab-worker.yml's kubelet
+# Numbers: provisional, from the capacity plan (lab-architecture.md section 6) and the old linux-lab-worker.yml's kubelet
 # reservations (system-reserved 3.5 CPU / 8Gi, kube-reserved 250m / 512Mi, eviction at 500Mi): roughly 2.25 CPU and
 # 2.7Gi allocatable on the 6 CPU / 11.7Gi VPS, less the reviewed DaemonSets. To be measured with a personal RDP session
 # active (README "Lab isolation", capacity) and changed here.
@@ -58,7 +58,7 @@ metadata:
 value: 100
 preemptionPolicy: Never
 globalDefault: false
-description: "Lab Jobs on linux-lab without a display (moks-cms D-405, KAN-191). Never preempts."
+description: "Lab Jobs on worker-4 without a display (moks-cms D-405, KAN-191). Never preempts."
 ---
 apiVersion: scheduling.k8s.io/v1
 kind: PriorityClass
@@ -68,7 +68,7 @@ metadata:
 value: 100
 preemptionPolicy: Never
 globalDefault: false
-description: "Lab Jobs on linux-lab that use a display (label moks.io/gui=true); at most one runs (ResourceQuota moks-lab-gui)."
+description: "Lab Jobs on worker-4 that use a display (label moks.io/gui=true); at most one runs (ResourceQuota moks-lab-gui)."
 ---
 # The namespace's own default ServiceAccount: no token. Lab pods may not use it (lab-30-admission.yaml).
 apiVersion: v1
@@ -265,7 +265,7 @@ roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: moks-lab-token
 subjects:
   - { kind: ServiceAccount, name: seo-agent-manager, namespace: jithendar }
 ---
-# Everything the Lab runs at once, together: provisional, about what linux-lab can give (header). One large run
+# Everything the Lab runs at once, together: provisional, about what worker-4 can give (header). One large run
 # (2 CPU / 2Gi limits) fills it. No Secret may exist here and no ConfigMap but kube-root-ca.crt (the cluster makes it in
 # every namespace); no volume claims, NodePorts or load balancers.
 apiVersion: v1
