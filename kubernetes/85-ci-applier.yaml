@@ -40,7 +40,7 @@ rules:
 - apiGroups: [""]
   resources: ["services", "configmaps"]
   verbs: ["get", "list", "watch", "create", "patch", "update"]
-# The lab tool cache's volume (seo-agent-45-lab-tool-cache.yaml). No delete: a claim is removed by hand.
+# Volumes. No manifest has one since the Lab tool cache was retired (moks-cms D-444). No delete: a claim is removed by hand.
 - apiGroups: [""]
   resources: ["persistentvolumeclaims"]
   verbs: ["get", "list", "watch", "create", "patch", "update"]
