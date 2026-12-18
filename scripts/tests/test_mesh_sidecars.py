@@ -4,8 +4,8 @@
 
 Namespace jithendar injects an Istio sidecar into every pod (istio-injection=enabled) and mTLS is STRICT. A pod whose
 egress a NetworkPolicy restricts needs istio-system:15012, from its own policy or from NetworkPolicy istio-sidecars
-(75-mesh.yaml); otherwise the proxy never becomes ready and the application never starts. That was the lab pods until
-2026-12-04: every lab Job timed out after 45 s with only istio-proxy started.
+(75-mesh.yaml); otherwise the proxy never becomes ready and the application never starts. That was the (now retired)
+Lab pods until 2026-12-04: every Lab Job timed out after 45 s with only istio-proxy started.
 """
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ def injected(template: dict) -> bool:
 
 
 def pod_templates(docs: list[dict]) -> dict[str, dict]:
-    """app label → pod template, for workloads and for the Job templates kept as text in ConfigMaps (lab pods)."""
+    """app label → pod template, for workloads and for any Job template kept as text in a ConfigMap."""
     out: dict[str, dict] = {}
 
     def add(obj: dict) -> None:
@@ -91,13 +91,13 @@ class Sidecars(unittest.TestCase):
                     missing.append(f"{app} (NetworkPolicy {p['metadata']['name']})")
         self.assertEqual([], sorted(set(missing)), "add these apps to NetworkPolicy istio-sidecars in 75-mesh.yaml")
 
-    def test_the_lab_pods_are_meshed_and_reach_istiod(self) -> None:
-        templates = pod_templates(documents())
+    def test_the_retired_lab_pods_stay_out(self) -> None:
+        # The Lab pods are retired (moks-cms D-444, 2026-12-18): no Job template, NetworkPolicy or mesh entry for them.
+        names = {(d.get("kind"), (d.get("metadata") or {}).get("name") or "") for d in documents()}
+        self.assertFalse({n for n in names if n[1].startswith("seo-lab") or n[1] == "seo-agent-lab-jobs"})
+        self.assertFalse({a for a in pod_templates(documents()) if a.startswith("seo-lab")})
         sidecars = next(d for d in documents() if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "istio-sidecars")
-        for app in ("seo-lab-sandbox", "seo-lab-k3s-ro", "seo-lab-research"):
-            self.assertIn(app, templates)
-            self.assertTrue(injected(templates[app]), f"{app}: STRICT mTLS, so the callback to the agent needs the sidecar")
-            self.assertIn(app, apps(sidecars["spec"]["podSelector"]))
+        self.assertFalse({a for a in apps(sidecars["spec"]["podSelector"]) if a.startswith("seo-lab")})
 
 
 if __name__ == "__main__":
