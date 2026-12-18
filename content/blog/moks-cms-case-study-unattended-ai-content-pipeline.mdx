@@ -1,0 +1,142 @@
+---
+title: "Case Study: Making an AI Content Pipeline Safe to Run Unattended"
+slug: moks-cms-case-study-unattended-ai-content-pipeline
+description: "How I fixed faults that could let MOKS-CMS publish unapproved text, spend LLM budget twice, hide failed runs or ship an older build."
+seoTitle: "Case Study: Running an AI Content Pipeline Unattended"
+seoDescription: "Content-bound approval, run-id claims, idempotency keys, advisory-lock budget holds, a LiteLLM spend alert and a release guard for an AI pipeline."
+author: jithendar-dharmapuri
+category: ai-agents
+tags: [Case Studies, AI Agents, SRE, Reliability, Kubernetes, PostgreSQL, LiteLLM, GitHub Actions, CrewAI]
+contentType: analysis
+status: draft
+related:
+  - blog/moks-cms-case-study-ai-research-evidence-checks
+  - blog/moks-cms-case-study-self-maintaining-technical-articles
+  - blog/four-ai-systems-one-cluster
+  - blog/how-i-built-jithendar-com
+sources:
+  - title: "Twelve workflow faults (pull request #574)"
+    url: https://github.com/mrjithendar/moks-cms/pull/574
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Soft failures end failed; stuck queued runs swept (pull request #578)"
+    url: https://github.com/mrjithendar/moks-cms/pull/578
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "LiteLLM spend alert (pull request #585)"
+    url: https://github.com/mrjithendar/moks-cms/pull/585
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Idempotency keys on retried calls (pull request #593)"
+    url: https://github.com/mrjithendar/moks-cms/pull/593
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Database connection run-out names the setting (pull request #596)"
+    url: https://github.com/mrjithendar/moks-cms/pull/596
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Lab research and vision calls under the run's cap (pull request #604)"
+    url: https://github.com/mrjithendar/moks-cms/pull/604
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Duplicate migration number fix (pull request #607)"
+    url: https://github.com/mrjithendar/moks-cms/pull/607
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Backup and schedule alerts (pull request #615)"
+    url: https://github.com/mrjithendar/moks-cms/pull/615
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Release guard (pull request #624)"
+    url: https://github.com/mrjithendar/moks-cms/pull/624
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Implementation tracker"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/docs/engineering/implementation-progress.md
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Production readiness report"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/docs/engineering/production-readiness-report.md
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Enterprise readiness report"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/docs/engineering/enterprise-readiness-report.md
+    publisher: GitHub (mrjithendar/moks-cms)
+---
+
+<Todo>Case study draft, written by Claude on 2026-12-16 from the merged pull requests, the implementation tracker and the readiness reports, and brought up to date on 2026-12-18. Every number comes from one of the sources listed with the article; nothing was run against production to write it. The alert-delivery line comes from a read-only check of the cluster on 2026-12-18.
+
+Before publishing:
+1. Read it as yours: it is written in your voice and says "I built". Change anything you would say differently.
+2. The paragraph about AI coding agents building the phases in parallel is a choice: keep it if you want employers to see how you work, or cut it.
+3. Check "What is still open" on the day you publish. If you have set a mail provider, imported the ruleset or run the restore rehearsal, move those lines to results.</Todo>
+
+**Last updated: 18 December 2026.** MOKS-CMS runs AI agent crews as Kubernetes jobs on a schedule, with every model call going through a LiteLLM gateway on a fixed budget. In December 2026 I fixed the faults that could let it publish unapproved text, spend the same budget twice, hide failures or roll back production by accident, each with a test that fails on the old code.
+
+::toc
+
+## The problem
+
+The pipeline worked on a good day and failed quietly on a bad one.
+
+- **Twelve workflow faults.** When I rechecked them, nine still existed in full and three in part. An edit saved between the approval check and the publish could go live unapproved, a banned admin's approval still counted, a lost claim answer stranded a publication, concurrent runs could spend the same DataForSEO budget, and a job whose worker kept dying was requeued forever ([#574](https://github.com/mrjithendar/moks-cms/pull/574)).
+- **Failures that looked like success.** Runs that ended in research failed or images failed showed as succeeded in history, metrics and alerts, and a pod run that never got a pod held its slot forever ([#578](https://github.com/mrjithendar/moks-cms/pull/578)).
+- **Double spending.** When a call timed out after reaching the site, the retry could start the same job a second time and pay the model cost twice ([#593](https://github.com/mrjithendar/moks-cms/pull/593)).
+- **A budget with no warning.** The LiteLLM team budget stood at $84.51 of $100 with no reset period, and nothing warned before it ran out. The one alert rule for it watched a metric nothing emitted ([#585](https://github.com/mrjithendar/moks-cms/pull/585)).
+- **Uncounted cost.** Lab research runs cost money that never showed in the run's cost, and image-review calls had no per-run limit ([#604](https://github.com/mrjithendar/moks-cms/pull/604)).
+- **Release race.** Every merge ran its own release, and whichever publish finished last became `:latest`, even from an older merge ([#624](https://github.com/mrjithendar/moks-cms/pull/624)).
+
+## Constraints I worked within
+
+- Permissions, state changes, scheduling and money limits stay in deterministic code, never in a model's hands.
+- The budget is read, never changed by the platform. Raising or resetting it is my decision as the owner.
+- No new infrastructure at first: alerts used the site's existing email path, because Prometheus rules were generated but not applied in the cluster and there was no Alertmanager yet.
+- Additive migrations with rollback scripts, so the application can be rolled back first.
+
+## The design and why
+
+1. **Approval bound to the content.** Approval, eligibility and publishing run in one database transaction over the locked calendar row, so text changed after approval is refused rather than published.
+2. **Claims carry the run id.** The same run can recover a lost answer inside its lease, and no other run can take an active claim.
+3. **Idempotency keys.** The job relay, news dispatch, weekly fan-out and custom-flow children carry a key, so a retried call gets back the run the first call started.
+4. **Honest run outcomes.** Soft failures now end as failed, and a pod run still queued after 3 hours is failed and frees its slot.
+5. **Shared budgets under a lock.** Concurrent runs take DataForSEO budget holds under a PostgreSQL advisory lock, so two runs cannot spend the same remainder.
+6. **One replica per round.** Alert and draft rounds are claimed by one pod, so two replicas never send the same email or start the same draft twice.
+7. **Spend alert that only reads.** Every 15 minutes the worker reads the LiteLLM budgets and emails at 80, 90, 95 and 100% of a maximum, once per threshold, re-arming when spend falls. The reading is also exported as Prometheus gauges.
+8. **Every model call under the run's cap.** Lab research cost and tokens count toward the run's token cap, the research model URL must be on the LiteLLM host, and image review stops at the cap, leaving images for a person rather than passing them.
+9. **Release guard.** Releases share one concurrency group, only the newest `master` commit is released, and `:latest` moves only to a commit that is the release's own or a descendant of what it holds.
+
+I built these phases with several AI coding agents working in parallel, one per phase, each opening its own pull request. Two of them once claimed the same migration number, which broke `master` until [#607](https://github.com/mrjithendar/moks-cms/pull/607) fixed it. That is part of why the release guard exists and why I now merge only with every check green.
+
+## What I built
+
+| Pull request | What it fixed | Merged (UTC) |
+|---|---|---|
+| [#574](https://github.com/mrjithendar/moks-cms/pull/574) | Twelve workflow faults; migration 0099 | 2026-12-15 15:48 |
+| [#578](https://github.com/mrjithendar/moks-cms/pull/578) | Soft failures end failed; stuck queued runs swept | 2026-12-15 20:02 |
+| [#585](https://github.com/mrjithendar/moks-cms/pull/585) | LiteLLM spend alert, read only | 2026-12-15 20:33 |
+| [#593](https://github.com/mrjithendar/moks-cms/pull/593) | Idempotency keys on retried calls | 2026-12-16 01:19 |
+| [#596](https://github.com/mrjithendar/moks-cms/pull/596) | Database connection run-out names the setting that holds runs back | 2026-12-16 01:26 |
+| [#604](https://github.com/mrjithendar/moks-cms/pull/604) | Lab research and vision calls under the run's cap | 2026-12-16 01:47 |
+| [#624](https://github.com/mrjithendar/moks-cms/pull/624) | Release only the newest commit; `:latest` never moves back | 2026-12-16 03:07 |
+
+## How I tested it
+
+- #574: tests for concurrent editing, cancellation during publish, revoked and banned approvers, same-run claim replay, concurrent publish callbacks, a transaction failure then retry, and concurrent budget use. 6 of the 10 new publication tests and both new run-state tests failed on the old code. Migration 0099 has a test that applies, re-applies, rolls back and re-applies it.
+- #578: 7 new or changed tests, all failing on the old code.
+- #585: 13 tests in `tests/llm-spend-alert.test.ts`. #593: 110 passed in the affected test files.
+- #624: 9 release-guard tests in `scripts/tests`, and actionlint clean on the workflow.
+- Every Phase 02 pull request through #612 was rolled out by the release workflow (implementation tracker); #624 changes the release workflow itself and is exercised by its own merge release.
+
+## Results so far
+
+- **A real incident explained:** on 2026-12-14, 8 runs failed with database pool timeouts and 3 pods exited before recording a result. A run that fails this way now records which setting holds runs back ([#596](https://github.com/mrjithendar/moks-cms/pull/596)).
+- **Stuck work ends visibly:** after the backup and schedule alerts in [#615](https://github.com/mrjithendar/moks-cms/pull/615), a backup stuck "running" since 2026-12-15 20:49 UTC was marked failed at 2026-12-16 02:49 UTC with a message saying to start it again.
+- **No duplicate publications seen:** the 100 newest published posts have no duplicate addresses (production readiness report).
+- **Release race closed before it bit:** recent publish order matched merge order, so no wrong image was observed live. The review found the race in code, and #624 closed it.
+- **Alerts now reach the site:** I added Alertmanager after the first review, and since 17 December it delivers alerts to the site's webhook.
+
+## What is still open
+
+- The site has no mail provider set up yet, so alerts that reach it are logged but no email goes out. That includes the spend alert.
+- Automatic retries stay off by my own choice, because each retry spends model budget. Recovery is manual.
+- Concurrency tests run on a one-connection PostgreSQL emulator, not against real lock contention.
+- `master` has no required checks yet. The ruleset that adds them is written and tested, and waits for me to import it.
+- Restoring a full backup into an isolated namespace has passed in code, but not yet on a real archive.
+
+## Trade-offs
+
+- **Retries off:** no double spending on a nearly spent budget, at the cost of a person restarting failed work.
+- **Honest failure counts:** soft failures now count as failed, so failure numbers went up while nothing got worse.
+- **Email first, Alertmanager second:** email worked with what existed on day one. Alertmanager adds routing, silencing and grouping, but it is one more thing to run.
+- **Serial releases:** one release at a time is slower when many changes merge together, and it never deploys an older commit.
+
+Decision records D-340, D-345, D-352, D-362 and D-374 under `docs/seo/decisions/` in the moks-cms repository explain each choice.

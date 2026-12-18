@@ -1,0 +1,132 @@
+---
+title: "Case Study: Technical Articles That Check and Repair Themselves"
+slug: moks-cms-case-study-self-maintaining-technical-articles
+description: "How each MOKS-CMS article lists its dependencies, re-runs its commands in a sandbox Lab when one changes, and gets only tested fixes."
+seoTitle: "Case Study: Self-Maintaining Technical Articles"
+seoDescription: "Verification records, a How we tested this section, dependency signals and Lab-tested fixes for Kubernetes, AWS and Terraform tutorials."
+author: jithendar-dharmapuri
+category: devops-sre
+tags: [Case Studies, Technical Writing, Kubernetes, Testing, PostgreSQL, Content Maintenance, AI Engineering]
+contentType: analysis
+status: draft
+related:
+  - blog/moks-cms-case-study-ai-research-evidence-checks
+  - blog/moks-cms-case-study-unattended-ai-content-pipeline
+  - blog/how-i-built-jithendar-com
+  - blog/four-ai-systems-one-cluster
+sources:
+  - title: "Verification records and How we tested this (pull request #595)"
+    url: https://github.com/mrjithendar/moks-cms/pull/595
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Re-verify starts no pod when nothing is due (pull request #602)"
+    url: https://github.com/mrjithendar/moks-cms/pull/602
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Dependency inventory, statuses and Lab-tested corrections (pull request #613)"
+    url: https://github.com/mrjithendar/moks-cms/pull/613
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "How we tested this: hide cluster names, state the environment truthfully (pull request #629)"
+    url: https://github.com/mrjithendar/moks-cms/pull/629
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Publishing record for optimization drafts and corrections (pull request #630)"
+    url: https://github.com/mrjithendar/moks-cms/pull/630
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "A pass needs the lab manager's signature (pull request #638)"
+    url: https://github.com/mrjithendar/moks-cms/pull/638
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Lab attestation v2 signs output, runtime and article (pull request #676)"
+    url: https://github.com/mrjithendar/moks-cms/pull/676
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Implementation tracker"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/docs/engineering/implementation-progress.md
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Production readiness report"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/docs/engineering/production-readiness-report.md
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Enterprise readiness report"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/docs/engineering/enterprise-readiness-report.md
+    publisher: GitHub (mrjithendar/moks-cms)
+---
+
+<Todo>Case study draft, written by Claude on 2026-12-16 from the merged pull requests, the implementation tracker and the readiness reports, and brought up to date on 2026-12-18. Every number comes from one of the sources listed with the article; nothing was run against production to write it. The line on the daily maintenance run comes from the site's job history, read on 2026-12-18.
+
+Before publishing:
+1. Read it as yours: it is written in your voice and says "I built". Change anything you would say differently.
+2. "What my own review found" describes a reader-page problem that is now fixed. Keep it if you want to show how you handle findings, or shorten it.
+3. If a Lab run or Re-verify has happened since 18 December, check one article's "How we tested this" box and add what it shows.</Todo>
+
+**Last updated: 18 December 2026.** Every published article in MOKS-CMS now has a list of what it depends on and a maintenance status. When a dependency changes, the article's commands are re-run in the Lab, and a fix is proposed only after it passes there. Nothing changes a live article until an editor approves it. I built this in December 2026 across three pull requests, then fixed what my own review found in four more.
+
+::toc
+
+## The problem
+
+Tutorials on Kubernetes, AWS and Terraform go stale quietly, and readers find out first.
+
+- The weekly Lab re-verification noticed commands that now fail, but nothing tied an article to the packages, APIs, docs and releases it depends on, nothing noticed an upstream change, and nothing proposed a fix ([#613](https://github.com/mrjithendar/moks-cms/pull/613)).
+- The Lab kept a transcript, but no per-example record of the revision, tool versions or image it ran on. Outcomes like "skipped" had no fixed meaning, and readers saw nothing about how an article was tested ([#595](https://github.com/mrjithendar/moks-cms/pull/595)).
+- The hourly re-verify schedule started a run pod every hour, and in production every one of those runs ended with nothing due ([#602](https://github.com/mrjithendar/moks-cms/pull/602)).
+
+## Constraints I worked within
+
+- No model writes a correction. Only mechanical fixes are proposed automatically.
+- A live article never changes without an editor's approval, and a person's edit always wins over a pending correction.
+- Reuse what exists: the re-verify callbacks, the stored golden outputs, the release registries, the link check and the existing draft review path.
+- Additive migration with a rollback script, and no production change while building.
+
+## The design and why
+
+1. **A verification record per example.** Each marked command block gets a record: article, revision, command, environment, tool versions, image digest, exit status, sanitized output, expected and actual result, duration and checksum.
+2. **Seven fixed outcomes, decided by the trusted collector.** Skipped, unsupported or unavailable is never a pass, and a pass older than 30 days shows as evidence expired.
+3. **"How we tested this" for readers.** A live article with records shows an expandable section, and it says "all examples passed" only when every runnable example did.
+4. **A flagship demo in CI.** A PostgreSQL backup and recovery tutorial runs end to end on two private servers, with verified cleanup, and deliberately broken variants of it never pass.
+5. **Check before starting a pod.** The scheduler asks the web app whether anything is due without claiming it. Nothing due means no pod, and the slot is recorded as skipped. If that check fails, the flow starts as before, so a due article is never missed.
+6. **Dependency inventory and signals.** Each article lists its technologies, versions, docs, commands and Kubernetes APIs. Signals cover outdated versions, deprecated or removed APIs, moved docs, broken references, new GitHub releases, failed commands, changed output, overdue verification and search decline.
+7. **Eight maintenance statuses:** Current, Verification due, Potentially outdated, Broken example, Documentation changed, Refresh recommended, Correction proposed and Awaiting approval.
+8. **Lab-first corrections.** Where a mechanical fix exists (a pinned version, a removed Kubernetes API, `docker-compose`), the corrected commands run in the Lab first. Only a passing correction reaches the review queue, and an edit by a person sets aside a correction built on the old text.
+
+I kept models out of the repair loop on purpose. A wrong fix in a tutorial costs a reader time on a live system, and a narrow mechanical fix that a sandbox has run is something an editor can approve with confidence.
+
+## What I built
+
+| Pull request | What it added | Merged (UTC) |
+|---|---|---|
+| [#595](https://github.com/mrjithendar/moks-cms/pull/595) | Verification records, seven outcomes, "How we tested this", PostgreSQL flagship in CI | 2026-12-16 01:29 |
+| [#602](https://github.com/mrjithendar/moks-cms/pull/602) | Re-verify starts no pod when nothing is due; migration 0103 | 2026-12-16 01:45 |
+| [#613](https://github.com/mrjithendar/moks-cms/pull/613) | Dependency inventory, eight statuses, Lab-tested corrections; migration 0105 | 2026-12-16 02:49 |
+
+## How I tested it
+
+- #613's main test follows an article that passes, breaks after a simulated dependency change, gets a correction tested in the Lab, is approved and passes re-verification again. Further tests cover a person's edit discarding a correction, rejected corrections not coming back, failed corrections and idempotency. The full web suite ran 3,261 passed on that PR.
+- #595: the seo-agent suite ran 1,906 passed, and the flagship's 6 tests passed as a non-root user against PostgreSQL 16.15. CI runs the flagship as a required test.
+- #602: 65 passed, including a schedule test against PostgreSQL with the migration applied, and a test that the "is anything due" check claims nothing.
+- CI passed on every check for #595, #602 and #613 (implementation tracker).
+
+## What my own review found, and the fixes
+
+I ran an end-to-end review (Phase 15) and it rated this work "partly met". I am listing what it found because it is part of the honest picture.
+
+- **The reader section said too much and trusted too easily.** For examples that run read-only against the site's own cluster rather than a throwaway one, the section could show infrastructure details, and it still said every test ran on disposable systems. It also trusted a stored "passed" without checking who wrote it. [#629](https://github.com/mrjithendar/moks-cms/pull/629) now withholds that output, states the environment truthfully and checks the record before showing a pass.
+- **A pass now needs a signature.** [#638](https://github.com/mrjithendar/moks-cms/pull/638) shows a pass only with the lab manager's keyed signature for that command, and [#676](https://github.com/mrjithendar/moks-cms/pull/676) extends the signature to the output, the runtime facts and the article. Editing stored output turns a pass into "not verified", and older records show as partially attested until the Lab runs them again.
+- **Corrections now leave a record.** Corrections used to publish through the draft approval path, outside the append-only publishing record. [#630](https://github.com/mrjithendar/moks-cms/pull/630) records them like any other publish and requires a person signed in as themselves to approve or roll one back.
+- **Still open:** a correction under test can hold back the live article's weekly verification.
+
+## Results so far
+
+- **Deployed:** #595 rolled out at 01:40 UTC, #602 at 02:24 UTC and #613 at 02:57 UTC on 2026-12-16. The review fixes were merged the same day.
+- **Running in production:** the daily content maintenance job runs on its schedule, and its 17 December run succeeded.
+- **Idle pods removed in code:** the hourly runs that always found nothing due no longer start a pod. I have not yet measured the saving in production.
+- **Not checked on a live article yet:** as of the 16 December readiness report, no Lab run or Re-verify had happened since the signature change, so no live "How we tested this" box has been read with the new rules.
+
+## What is still open
+
+- The production Lab image has no PostgreSQL programs, so the flagship runs in CI only. That is my choice for now, to keep the image unchanged.
+- Merging the five RAG indexing paths into one, and removing a dead news crew, are still to do.
+- Search-decline and best-practice findings only recommend a refresh; nothing writes one.
+
+## Trade-offs
+
+- **Narrow fixes:** only mechanical corrections are proposed, so most staleness still needs a person. In return, nothing unsafe reaches a live tutorial.
+- **Slower but proven:** testing a correction in the Lab before review adds time, and an editor only ever sees fixes that ran.
+- **Outside dependencies:** registry lookups depend on the registries being up. A failed lookup is skipped and retried after 20 hours.
+
+Decision records D-349, D-354, D-356 and D-382 under `docs/seo/decisions/` in the moks-cms repository explain each choice.
