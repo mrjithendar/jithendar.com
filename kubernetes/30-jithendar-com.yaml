@@ -98,6 +98,11 @@ spec:
           value: "on"
         - name: LINEAGE_EXPORT_ENABLED
           value: "on"
+        # KAN-238 claim verification pilot, turned on by the owner on 2026-12-18 (moks-cms D-445). It only lets editors opt a
+        # draft in from its review page; an opted-in draft is not published while in the pilot. Rollback: "off", or Off in
+        # Admin settings (AI & SEO > ML & retrieval > Claim verification pilot).
+        - name: CLAIM_VERIFICATION_PILOT
+          value: "on"
         # Deployment switch for Ask the Blog (widget and /api/ask). It only allows the feature: an admin turns it on, and
         # chooses signed-in readers or everyone, in Admin → Automation & AI → Ask the Blog. Set here (not in
         # jithendar-com-public) so it is in Git; "false" switches the widget and /api/ask off whatever is saved.
@@ -439,6 +444,11 @@ spec:
         - name: MODEL_OPT_TRIALS
           value: "on"
         - name: LINEAGE_EXPORT_ENABLED
+          value: "on"
+        # KAN-238 claim verification pilot, turned on by the owner on 2026-12-18 (moks-cms D-445). It only lets editors opt a
+        # draft in from its review page; an opted-in draft is not published while in the pilot. Rollback: "off", or Off in
+        # Admin settings (AI & SEO > ML & retrieval > Claim verification pilot).
+        - name: CLAIM_VERIFICATION_PILOT
           value: "on"
         # Deployment switch for Ask the Blog (widget and /api/ask). It only allows the feature: an admin turns it on, and
         # chooses signed-in readers or everyone, in Admin → Automation & AI → Ask the Blog. Set here (not in
