@@ -185,16 +185,12 @@ class ByHand(unittest.TestCase):
                 ("ServiceAccount", "seo-agent-manager", "jithendar"),
                 ("Role", "flow-run-manager", "jithendar"),
                 ("RoleBinding", "flow-run-manager", "jithendar"),
-                ("ServiceAccount", "seo-lab-k3s-ro", "jithendar"),
-                ("ClusterRole", "seo-lab-k3s-ro", None),
-                ("ClusterRoleBinding", "seo-lab-k3s-ro", None),
             ],
             got,
         )
-        lab_role = next(d for d in parsed if d["kind"] == "ClusterRole" and d["metadata"]["name"] == "seo-lab-k3s-ro")
-        for rule in lab_role["rules"]:
-            self.assertTrue(set(rule["verbs"]) <= {"get", "list"})
-            self.assertFalse(set(rule["resources"]) & {"secrets", "configmaps", "pods/exec", "pods/portforward", "pods/attach"})
+        # The Lab pods are retired (moks-cms D-444, 2026-12-18): their read-only ServiceAccount and ClusterRole must not
+        # come back with a deploy.
+        self.assertFalse([n for _, n, _ in got if n.startswith("seo-lab")])
 
 
 if __name__ == "__main__":

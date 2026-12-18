@@ -106,8 +106,13 @@ lab no other pods should needed". So no Lab pod runs in the cluster any more:
 - `seo-agent-40-seo-agent.yaml` sets `SEO_LAB_DISPATCH_PAUSED=1` (the agent creates no Lab Job; a run that asks for one
   is refused as "paused"), `SEO_LAB_VERIFICATION_ENABLED=false` (the article flow runs no Lab code check and says so on
   the draft) and `SEO_LAB_RESEARCH_CREW=false`, and no longer sets the tool cache, the emulator pool or the vCluster
-  slots. The Lab Job templates (`seo-agent-lab-jobs`) and their NetworkPolicies stay, so the CMS Lab page reports the
-  Lab as paused; nothing uses them while dispatch is paused.
+  slots. Since the second change of 2026-12-18 it has no Lab Job templates either, so the agent's Lab Manager is not
+  configured and every Lab endpoint answers "not configured"; the three switches stay off as a second guard.
+- The Lab Job templates (ConfigMap `seo-agent-lab-jobs`, its mount and the agent's `POD_IP`), the Lab pods'
+  NetworkPolicies (`seo-lab-sandbox`, `seo-lab-research`, `seo-lab-k3s-ro`, `seo-lab-k3s-ro-kube-api`), their place in
+  NetworkPolicy `istio-sidecars`, the agent's way to Docling (only Lab research used it) and the read-only account
+  `seo-lab-k3s-ro` (ServiceAccount, ClusterRole, ClusterRoleBinding in `flow-runs-10-access.yaml`) are gone too, so
+  no deploy brings them back.
 - The manifests of the tool cache (`seo-agent-45-lab-tool-cache.yaml`), the emulator pool and its browser image keeper
   (`seo-agent-55-lab-pool.yaml`), the vCluster template (`seo-agent-42-lab-vcluster.yaml`), the vCluster slot namespaces
   (`flow-runs-20-moks-lab.yaml`) and the never-applied Lab isolation group (`lab-*.yaml`, D-405) are gone from this
@@ -135,6 +140,23 @@ This removes the tool cache's volume (`lab-tool-cache`, 10Gi of cached Lab tools
 emulator Deployments and their KEDA ScaledObjects, the browser image DaemonSet (one pod per node), the vCluster
 template and the namespaces `moks-lab`, `moks-lab-1`..`moks-lab-4`. It touches no node (worker-3 included), no site
 workload, `page-cache` (the site's own page cache) or the practice sandboxes.
+
+The second change (Lab Job templates, policies and account) leaves these objects behind. Delete them **after** the
+deploy of that change has rolled `seo-agent` (until then the old pod still mounts `seo-agent-lab-jobs`):
+
+```bash
+kubectl -n jithendar rollout status deploy/seo-agent        # the new agent pod is up first
+kubectl -n jithendar get deploy/seo-agent -o yaml | grep -c seo-agent-lab-jobs   # expect 0
+kubectl -n jithendar delete --ignore-not-found networkpolicy seo-lab-sandbox seo-lab-research seo-lab-k3s-ro seo-lab-k3s-ro-kube-api
+kubectl -n jithendar delete --ignore-not-found configmap seo-agent-lab-jobs
+kubectl -n jithendar delete --ignore-not-found serviceaccount seo-lab-k3s-ro
+kubectl delete --ignore-not-found clusterrolebinding seo-lab-k3s-ro
+kubectl delete --ignore-not-found clusterrole seo-lab-k3s-ro
+kubectl -n jithendar get networkpolicy,cm,sa | grep -E 'seo-lab|lab-jobs'   # expect nothing
+```
+
+Flow-runs objects (`flow-runs-10-access.yaml`) are applied by hand or by k8s-deployments "Contabo k3s CI access",
+never by this repository's CI, so a later run of that workflow no longer applies `seo-lab-k3s-ro` either.
 
 Roll back: revert this change and merge it (CI applies the agent's settings and the seo-agent group again), then
 apply the vCluster slots by hand or with k8s-deployments "Contabo k3s CI access" (`git show dea3d13:kubernetes/flow-runs-20-moks-lab.yaml | kubectl apply -f -`).
