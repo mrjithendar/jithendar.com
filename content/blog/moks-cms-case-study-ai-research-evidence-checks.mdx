@@ -1,0 +1,145 @@
+---
+title: "Case Study: AI Research That Has to Prove Its Claims"
+slug: moks-cms-case-study-ai-research-evidence-checks
+description: "How I made MOKS-CMS count an AI research claim as verified only when retrieved text supports it, checked by code instead of another model, and what two reviews then found."
+seoTitle: "Case Study: Evidence Checks for AI Research Claims"
+seoDescription: "Deterministic support checks, claim-to-evidence verdicts and critical blockers for AI drafts in MOKS-CMS: design, tests, review findings, open gaps."
+author: jithendar-dharmapuri
+category: ai-engineering
+tags: [Case Studies, AI Engineering, RAG, LLM Evaluation, Fact Checking, CrewAI, LiteLLM, Python, TypeScript]
+contentType: analysis
+status: draft
+related:
+  - blog/moks-cms-case-study-unattended-ai-content-pipeline
+  - blog/moks-cms-case-study-self-maintaining-technical-articles
+  - blog/crewai-flows-crews-jithendar-com-seo-agent
+  - blog/moks-rag-and-skills-design
+sources:
+  - title: "Evidence ledger, support check, source tiers and staleness (pull request #583)"
+    url: https://github.com/mrjithendar/moks-cms/pull/583
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Claim-to-evidence checks and critical blockers (pull request #598)"
+    url: https://github.com/mrjithendar/moks-cms/pull/598
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Lab research and vision calls under the run's cap (pull request #604)"
+    url: https://github.com/mrjithendar/moks-cms/pull/604
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Evidence records in the admin Calendar (pull request #620)"
+    url: https://github.com/mrjithendar/moks-cms/pull/620
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Evaluation questions with evidence phrases (pull request #628)"
+    url: https://github.com/mrjithendar/moks-cms/pull/628
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Citation support and retrieval metrics (moks-rag pull request #49)"
+    url: https://github.com/mrjithendar/moks-rag/pull/49
+    publisher: GitHub (mrjithendar/moks-rag)
+  - title: "Source credibility scores and fail-closed evidence checks (pull request #700)"
+    url: https://github.com/mrjithendar/moks-cms/pull/700
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "A figure supports a claim only when it is of the same thing (pull request #716)"
+    url: https://github.com/mrjithendar/moks-cms/pull/716
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Tie each figure to its entity, role, metric, scope and time (pull request #728)"
+    url: https://github.com/mrjithendar/moks-cms/pull/728
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Implementation tracker"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/docs/engineering/implementation-progress.md
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Quality baseline report"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/docs/quality/baseline/report.md
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Production readiness report"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/docs/engineering/production-readiness-report.md
+    publisher: GitHub (mrjithendar/moks-cms)
+  - title: "Enterprise readiness report"
+    url: https://github.com/mrjithendar/moks-cms/blob/master/docs/engineering/enterprise-readiness-report.md
+    publisher: GitHub (mrjithendar/moks-cms)
+---
+
+<Todo>Case study draft, written by Claude on 2026-12-16 from the merged pull requests, the implementation tracker, the quality baseline and the two readiness reports, and brought up to date on 2026-12-18. Every number comes from one of the sources listed with the article; nothing was run against production to write it.
+
+Before publishing:
+1. Read it as yours: it is written in your voice and says "I built". Change anything you would say differently.
+2. Check the "Where it stands now" section against the enterprise readiness report on the day you publish. If a research run has happened since, add what it showed.
+3. Decide whether to say that AI coding agents wrote most of the code under your direction. The second case study says so; keep the three consistent.</Todo>
+
+**Last updated: 18 December 2026.** In MOKS-CMS, the platform behind jithendar.com, an AI research agent's claim counts as verified only when text it actually retrieved supports it, and code makes that call, not another model. I built the first version in December 2026 across six pull requests, so AI-written drafts with unbacked claims can no longer be approved or published. Two independent reviews then found cases the checker still got wrong, and I fixed those too.
+
+::toc
+
+## The problem
+
+The research step trusted links, and the quality step trusted the model's own fact-checking.
+
+- A research brief marked a claim "verified" as soon as it named a source URL. Nothing compared the claim with the page, so a link the model remembered, or a quote the page does not contain, counted as evidence ([#583](https://github.com/mrjithendar/moks-cms/pull/583)).
+- Nothing tied each factual sentence of a draft to evidence. A draft could say "latency dropped 40%" or cite a page no research ever retrieved and still pass the quality rules ([#598](https://github.com/mrjithendar/moks-cms/pull/598)).
+- The retrieval evaluation in moks-rag reported recall@K and MRR, but it could not say whether a returned passage actually supports an answer ([moks-rag #49](https://github.com/mrjithendar/moks-rag/pull/49)).
+
+## Constraints I worked within
+
+- No model decides whether a claim is supported. A second model grading the first repeats the failure I was trying to remove.
+- Every model call goes through the LiteLLM gateway. The team budget stood at $84.51 of $100 during this work, so I did not spend on model-based evaluations (implementation tracker, Phase 02 budget record).
+- No new vector database: reuse moks-rag and its Qdrant collection.
+- Additive database migrations only, each with a tested rollback.
+- Articles I wrote myself must not be blocked. Only AI-written drafts are gated.
+
+## The design and why
+
+1. **Evidence ledger per research run.** Every text the researcher's tools return (documentation pages, site articles, package registry answers, moks-rag passages) is recorded for that run (`seo-agent/app/research_evidence.py`).
+2. **Deterministic support check.** A claim is supported when the researcher's verbatim quote appears in retrieved text and carries the claim's words, or when a retrieved passage does. Every number and version the claim states must appear in the passage, and a negation conflict fails it. Otherwise the claim is partial, unsupported, not retrieved or without a source, and the reason is stored.
+3. **Source priority and freshness.** Sources rank as official docs, release notes, original research, publications, internal knowledge, site articles, then other. Versions are read from documentation URLs, sources older than 24 months (6 for news) are marked stale, and version mismatches are flagged.
+4. **Claim-to-evidence quality checks.** Every figure, version, dated event, production claim and first-hand claim in a draft is extracted and judged against stored evidence (Lab output, retrieved excerpts, research quotes, author notes). There are six verdicts: supported, contradicted, unsupported, outdated, opinion and needs review. The TypeScript and Python sides share one pattern file so they extract the same claims.
+5. **Critical blockers.** In an AI draft, an unbacked claim, an invented citation, failed or missing Lab output, or a contradicted version holds approval and publishing until it is backed, fixed or accepted by an admin. Both approval paths refuse while a blocker stands, and the quality score is shown but never overrides a blocker.
+6. **Evidence editors can inspect.** The Calendar row shows each claim with its retrieved excerpt, source tier, version and retrieval time, with filters and server-side paging ([#620](https://github.com/mrjithendar/moks-cms/pull/620)).
+7. **Cost inside the run's cap.** Lab research runs and image-review calls count toward the run's token cap, and the research model URL must sit on the LiteLLM host ([#604](https://github.com/mrjithendar/moks-cms/pull/604)).
+8. **Retrieval metrics that measure support.** moks-rag reports precision@K, nDCG@K, citation support@K, no-answer accuracy with the false-abstention rate, the duplicate evidence rate and reranking deltas. A metric whose input is missing reads null, never "supported".
+
+I chose deterministic checks because they are free to run, give the same answer every time and can be audited line by line. The cost is that matching is lexical, which I cover under trade-offs.
+
+## What I built
+
+| Pull request | What it added | Merged (UTC) |
+|---|---|---|
+| [moks-rag #49](https://github.com/mrjithendar/moks-rag/pull/49) | Citation support, precision, nDCG, no-answer accuracy and duplicate-evidence metrics | 2026-12-15 20:09 |
+| [#583](https://github.com/mrjithendar/moks-cms/pull/583) | Evidence ledger, support check, source tiers, staleness; migration 0100 | 2026-12-16 01:11 |
+| [#598](https://github.com/mrjithendar/moks-cms/pull/598) | Claim-to-evidence checks, seven rule checks, critical blockers; migration 0101 | 2026-12-16 01:45 |
+| [#604](https://github.com/mrjithendar/moks-cms/pull/604) | Lab research and vision calls under the run's cost and token cap | 2026-12-16 01:47 |
+| [#620](https://github.com/mrjithendar/moks-cms/pull/620) | Evidence records shown in the admin Calendar | 2026-12-16 02:58 |
+| [#628](https://github.com/mrjithendar/moks-cms/pull/628) | 30 evaluation questions with evidence phrases, so citation support can be measured | 2026-12-16 03:18 |
+
+## How I tested it
+
+- `seo-agent/tests/test_research_evidence.py` covers Kubernetes, AWS, Terraform, Python and AI claims, URL-only claims, contradicted quotes, version mismatches, stale docs, duplicates and unpublished site passages. On #583 the seo-agent suite ran 1,845 passed and 25 skipped, and the web suite 3,141 passed.
+- #598 added 19 claim tests (`tests/quality-claims.test.ts`) and an apply-and-rollback test for migration 0101; the web suite ran 3,253 passed and 1 skipped. Migration 0100 has the same kind of rollback test.
+- #620 added 7 tests, including one that fails if the browser bundle imports server code.
+- #628 checks every evidence phrase against frozen copies of the articles, and the test fails when a phrase changes (confirmed by mutating one).
+- CI passed on the final heads of #583 and #604. #598 merged before its numbering check finished, and that check then failed on a duplicate decision number. I fixed it in [#607](https://github.com/mrjithendar/moks-cms/pull/607) and since then merge only with every check green.
+
+## What the reviews found
+
+After the first version went live I had the work reviewed end to end, twice. Both reviews found the same kind of hole, and it is the most useful lesson in this project.
+
+- **A matching number is not support.** The check accepted a claim when its number appeared in the passage, even when that number described something else: memory instead of storage, the server instead of the client, the API instead of the worker, a primary instead of a replica, latency instead of error rate, or the value before an update instead of after it. Those cases came back as *supported, high confidence, not blocking* (enterprise readiness report, defects D1 and D12).
+- **The fix ties each figure to what it measures.** A figure now supports a claim only when it belongs to the same entity, role, metric, scope and time ([#716](https://github.com/mrjithendar/moks-cms/pull/716), [#728](https://github.com/mrjithendar/moks-cms/pull/728)), and an old value is never support for a current one ([#729](https://github.com/mrjithendar/moks-cms/pull/729)).
+- **The reviews' cases became a regression dataset.** It holds 198 cases, and on 16 December all 198 passed, with no expected failures. Its 39 association cases run through both the TypeScript checker and the Python one in CI ([#722](https://github.com/mrjithendar/moks-cms/pull/722)).
+- **Two gaps from my own list closed.** A caller that sends no support field can no longer mark a claim verified, and switching the quality gate off no longer hides missing mandatory evidence. Sources also carry credibility scores now ([#700](https://github.com/mrjithendar/moks-cms/pull/700)), and research sources that disagree are recorded as a conflict that holds any draft taking a side ([#703](https://github.com/mrjithendar/moks-cms/pull/703)).
+
+## Results so far
+
+- **Baseline over real content:** I ran the rule checks over 136 article revisions from the jithendar.com repository, at no model cost. They found 881 checkable claims in 122 revisions: 436 numbers, 276 versions, 93 dates and 106 first-hand claims. All 881 read "needs review", because I wrote those articles in Git and no evidence is on record for them. Had an AI crew produced the same text without evidence, every one would hold approval (`docs/quality/baseline/report.md`).
+- **Independent review:** the Phase 15 production readiness review rated evidence research "mostly met" and quality and accuracy "partly met".
+- **Deployed, not yet proven on real drafts:** every fix above is merged and deployed. The enterprise readiness report of 16 December still rates the platform "not ready", because none of the new checks has been read from a real research run yet. Editorial automation has been paused since 15 December to protect the budget, so those production checks wait on the next run.
+
+## What is still open
+
+- No retrieval metric has been measured against the live collection yet. The weekly evaluation job can measure citation support once moks-rag's copy of the question file is updated.
+- The baseline is thin: 133 of its 136 rows come from one commit, and model-based checks were not run, to protect the budget.
+- A person still has to score 20 AI drafts against a written rubric before I call this accepted. That needs new drafts, which spend budget.
+
+## Trade-offs
+
+- **Lexical matching:** a paraphrase can read as unsupported, and "contradicted" is a heuristic a person confirms. I chose more human review over unbacked claims reaching readers.
+- **Stricter research fails more often:** briefs that leaned on URL-only citations now stop at "Research failed" more often. That is the intended rule, and the failure counts need watching.
+- **Budget over coverage:** I left model-based evaluation unrun rather than spend the last of a fixed budget.
+
+Decision records D-347, D-352, D-355, D-361, D-379 and D-380 under `docs/seo/decisions/` in the moks-cms repository explain each choice.
